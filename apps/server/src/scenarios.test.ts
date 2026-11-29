@@ -305,7 +305,7 @@ describe('hold-to-jog', () => {
   it('caps Z per press and is reserved for the workspace', async () => {
     const h = await homed();
     const r = await h.act('jog_hold_start', { axis: 'Z', direction: -1, feedRateMmPerMin: 250 });
-    expect(r.json.distanceMm).toBeLessThanOrEqual(10);
+    expect(r.json.maxDistanceMm).toBeLessThanOrEqual(10);
     await h.act('cancel_jog');
     const agent = await h.act(
       'jog_hold_start',

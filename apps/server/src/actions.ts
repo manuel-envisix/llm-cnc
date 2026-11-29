@@ -98,6 +98,10 @@ type Handlers = { [N in ActionName]: Handler<N> };
 
 /** Hold-to-jog: stop when no keep-alive arrived for this long (button released, tab frozen…). */
 const HOLD_TIMEOUT_MS = 350;
+/** Hold-to-jog: queued motion runs at most this far ahead of wall time (stop latency bound). */
+const HOLD_LEAD_S = 0.35;
+/** Hold-to-jog: smallest segment worth queueing. */
+const HOLD_MIN_SEGMENT_S = 0.05;
 /** Hold-to-jog: one press moves at most this long (at the effective feed)… */
 const HOLD_MAX_SECONDS = 20;
 /** …and Z at most this far (no Z switch: its envelope is not trusted). */
@@ -212,23 +216,32 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       throw err;
     }
   };
-  // Hold-to-jog dead-man: keep-alives from the held button; silence stops the jog.
+  // Hold-to-jog: short jog segments are queued while keep-alives arrive. The queued motion never
+  // runs more than HOLD_LEAD_S of wall time ahead, so silence (button released, frozen browser,
+  // network or server gone) stops the axis within that time; the dead-man also cancels at once.
   const clock = runtime.operatorClock;
   const hold = (() => {
-    let active = false;
-    let last = 0;
-    let started = 0;
+    let state: {
+      axis: Axis;
+      direction: 1 | -1;
+      feed: number;
+      started: number;
+      last: number;
+      planned: number;
+      limit: number;
+      actor: Actor;
+    } | null = null;
     let timer: ReturnType<typeof clock.setInterval> | null = null;
     const stop = (cancelJog: boolean, reason?: string) => {
-      if (!active) return;
-      active = false;
+      if (!state) return;
+      state = null;
       if (timer !== null) clock.clearInterval(timer);
       timer = null;
       if (cancelJog) {
         try {
           controller.jogCancel(cmd(LOCAL_OPERATOR));
         } catch {
-          // Not jogging any more.
+          // Already standing.
         }
       }
       if (reason) {
@@ -240,22 +253,44 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
         });
       }
     };
+    /** Queues the next segment so the planned motion reaches HOLD_LEAD_S past now. */
+    const extend = async () => {
+      const h = state;
+      if (!h) return;
+      const elapsed = (clock.now() - h.started) / 1000;
+      const target = Math.min(h.limit, (h.feed / 60) * (elapsed + HOLD_LEAD_S));
+      const segment = target - h.planned;
+      if (segment < (h.feed / 60) * HOLD_MIN_SEGMENT_S && target < h.limit) return;
+      if (segment < 0.001) return;
+      h.planned = target;
+      try {
+        await controller.jog(cmd(h.actor), {
+          distance: { [h.axis]: h.direction * segment },
+          feedRateMmPerMin: h.feed,
+        });
+      } catch (err) {
+        stop(true);
+        throw err;
+      }
+    };
     return {
-      start() {
-        active = true;
-        last = started = clock.now();
+      async start(axis: Axis, direction: 1 | -1, feed: number, limit: number, actor: Actor) {
+        stop(true);
+        const now = clock.now();
+        state = { axis, direction, feed, started: now, last: now, planned: 0, limit, actor };
         timer = clock.setInterval(() => {
-          const now = clock.now();
-          if (now - last > HOLD_TIMEOUT_MS) stop(true, 'dead-man: no keep-alive from the button');
-          else if (now - started > 1000 && controller.getSnapshot().state !== 'JOGGING') {
-            stop(false); // reached the capped distance or the end of travel
+          if (state && clock.now() - state.last > HOLD_TIMEOUT_MS) {
+            stop(true, 'dead-man: no keep-alive from the button');
           }
         }, 50);
+        await extend();
       },
       stop,
-      keepAlive() {
-        if (active) last = clock.now();
-        return active;
+      async keepAlive() {
+        if (!state) return false;
+        state.last = clock.now();
+        await extend();
+        return state !== null;
       },
     };
   })();
@@ -526,46 +561,35 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
     },
     cancel_jog: (_a, actor) => {
       hold.stop(false);
-      controller.jogCancel(cmd(actor));
+      // Releasing a hold-to-jog button after the axis already stopped is not an error.
+      const state = controller.getSnapshot().state;
+      if (state === 'JOGGING' || state === 'HOLD') controller.jogCancel(cmd(actor));
       return { ok: true };
     },
     jog_hold_start: async ({ axis, direction, feedRateMmPerMin }, actor) => {
-      hold.stop(true);
       const snap = controller.getSnapshot();
       const feed = controller.effectiveJogFeed([axis], feedRateMmPerMin);
-      // Last line of defence if every stop fails: GRBL ends the jog after this distance.
-      let distance = (feed * HOLD_MAX_SECONDS) / 60;
-      if (axis === 'Z') distance = Math.min(distance, HOLD_MAX_Z_MM);
+      // Per press at most HOLD_MAX_SECONDS of motion; Z (no switch) at most HOLD_MAX_Z_MM.
+      let limit = (feed * HOLD_MAX_SECONDS) / 60;
+      if (axis === 'Z') limit = Math.min(limit, HOLD_MAX_Z_MM);
       const status = snap.status;
       if (snap.flags.xyHomed && status && (axis !== 'Z' || profile.safety.zEnvelopeTrusted)) {
         const range = machineEnvelope(profile)[axis];
         const pos = status.mpos[axis.toLowerCase() as 'x' | 'y' | 'z'];
         const room = direction > 0 ? range.max - pos : pos - range.min;
-        distance = Math.min(distance, room - HOLD_ENVELOPE_MARGIN_MM);
+        limit = Math.min(limit, room - HOLD_ENVELOPE_MARGIN_MM);
       }
-      if (distance < 0.05) {
+      if (limit < 0.05) {
         throw new ActionError('AT_TRAVEL_END', `${axis} is at the end of its travel`);
       }
-      const jog = controller.jog(cmd(actor), {
-        distance: { [axis]: direction * distance },
-        feedRateMmPerMin: feed,
-      });
-      hold.start();
-      jog.catch(() => undefined);
-      // Validation errors surface at once; the motion itself continues after this returns.
-      try {
-        await Promise.race([jog, new Promise((resolve) => setTimeout(resolve, 100))]);
-      } catch (err) {
-        hold.stop(false);
-        throw err;
-      }
+      await hold.start(axis, direction, feed, limit, actor);
       return {
-        distanceMm: Math.round(distance * 1000) / 1000,
+        maxDistanceMm: Math.round(limit * 1000) / 1000,
         feedRateMmPerMin: feed,
         deadManMs: HOLD_TIMEOUT_MS,
       };
     },
-    jog_hold_keepalive: () => ({ active: hold.keepAlive() }),
+    jog_hold_keepalive: async () => ({ active: await hold.keepAlive() }),
     set_work_zero: async ({ axes }, actor) => {
       if (axes.includes('Z')) {
         const snapshot = controller.getSnapshot();

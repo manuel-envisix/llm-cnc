@@ -70,7 +70,8 @@ export const COMMAND_LEGALITY: Readonly<Record<MachineCommandName, readonly Mach
   readSettings: ['CONNECTED_UNKNOWN', 'ALARM', 'IDLE', 'BLOCKED'],
   home: ['CONNECTED_UNKNOWN', 'IDLE', 'ALARM'],
   unlock: ['ALARM'],
-  jog: ['IDLE', 'CONNECTED_UNKNOWN'],
+  // JOGGING: GRBL queues further jogs (hold-to-jog sends short segments back to back).
+  jog: ['IDLE', 'CONNECTED_UNKNOWN', 'JOGGING'],
   jogCancel: ['JOGGING', 'HOLD'],
   setWorkZero: ['IDLE'],
   feedHold: ['RUNNING', 'JOGGING', 'HOMING', 'PROBING'],
