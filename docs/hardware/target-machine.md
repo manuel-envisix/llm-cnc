@@ -33,6 +33,12 @@ post-processor, mm, mm/min); Estlcam's "program controller" fails because its bo
 - Z probe input on A5, electrically tested OK. Physical touch plate **not yet installed**.
 - Hardware emergency stop behaviour **not yet verified**.
 
+The digital twin shows the front-right X/Y homing position after the configured 5 mm pull-off.
+The front-left corner of the virtual stock is the intended G54 work origin. Its position in the
+simulation comes from the virtual setup. The digital twin's tool tip and the GRBL machine and work
+coordinates are shown separately so a controller reset or lost steps can be seen without moving the
+virtual bed. The exact machine coordinates and mechanical clearances remain open measurements.
+
 ## Consequences for the software
 
 - After start-up there is no reliable absolute Z reference; Z must be referenced by probe or manual

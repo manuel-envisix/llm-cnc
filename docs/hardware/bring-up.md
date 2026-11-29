@@ -22,13 +22,19 @@ virtual stock view in hardware mode: you jog and zero like on the real machine.
 
 ## 1. Start in hardware mode (Windows, native)
 
+From a running simulation, disconnect the simulated controller and choose **Switch mode** in the
+status bar. Choose the real serial port from the discovered ports or enter it manually, then choose
+**Switch to live**. Discovery reads the OS port inventory. Live starts disarmed and
+disconnected. To return to simulation, disconnect the live controller and use the same menu.
+
 Docker Desktop cannot pass COM ports through, so run natively on the workshop PC:
 
 ```powershell
 $env:ENVISIX_MACHINE_MODE='hardware'; $env:ENVISIX_SERIAL_PORT='COM3'; pnpm dev
 ```
 
-`GET /api/hardware/ports` lists available ports without opening them (FTDI FT230X, `0403:6015`).
+**Switch mode** lists available ports without opening them (action `list_serial_ports`; the
+profile's FTDI FT230X `0403:6015` is suggested).
 On Linux use `/dev/ttyUSB0` (user in group `dialout`) or `docker compose --profile hardware up`.
 
 ## 2. First connection (no motion)
@@ -36,10 +42,16 @@ On Linux use `/dev/ttyUSB0` (user in group `dialout`) or `docker compose --profi
 1. Spindle **off** at its own switch. Hand on the E-stop.
 2. In the UI: **Arm hardware** (explicit, per server session) → **Connect**.
 3. Expect `ALARM` (GRBL homing lock) and the banner `Grbl 1.1h`.
-4. Compare settings: `GET /api/machine/settings/compare` must return no mismatches against the
-   machine profile. Any mismatch is resolved by editing the profile or the controller — never
-   ignored.
-5. Console: `$#` and `$I` (read-only) and save the output (open question H9).
+4. Console: `$$`, `$#`, `$I` and `$N` (all read-only) and save the output as a backup of the
+   controller configuration (open question H9). Do this before anything else.
+5. Compare settings: ask the chat *compare machine settings*, or
+   `Invoke-RestMethod -Method Post http://127.0.0.1:4100/api/actions/compare_machine_settings`.
+   It must return no mismatches against the machine profile. Any mismatch is resolved by editing
+   the profile or the controller — never ignored.
+
+Envisix never writes GRBL settings by itself. The console is the only place where a `$n=value`,
+`$RST=…` or `$N…=` line could change the controller's EEPROM; do not type such lines during
+bring-up.
 
 ## 3. Homing and jogging
 
@@ -57,6 +69,8 @@ On Linux use `/dev/ttyUSB0` (user in group `dialout`) or `docker compose --profi
 3. Measure the touch plate thickness with calipers, place the plate under the tool, connect the
    probe clip, lower Z to ~10 mm above the plate, then **Probe Z** with the measured thickness.
    Test the probe input first: touching the plate must show `Probe ON` in the Position panel.
+   For a manual reference, choose **Manual**, position the installed tool tip at the desired
+   Z zero, confirm its position, then choose **Confirm and zero Z**.
 
 ## 5. Air cut, then real cut
 

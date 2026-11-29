@@ -60,6 +60,14 @@ you can click, you can ask for.
   for status, the setup sequence, engraving jobs, run/stop). For free-form requests set
   `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `OPENROUTER_API_KEY` before `pnpm dev`, or connect a
   provider, Ollama or a **ChatGPT subscription** in the chat under *Settings → Agent*.
+- **Images.** Paste or attach a logo (PNG/JPEG) in the chat and ask to engrave it ("engrave this
+  logo 0.5 mm deep"); the Envisix server traces its shapes and builds the job. In the
+  **Artwork** tab (or by chat) each shape is cut as **outline**, **pocket** (exact edge, where the
+  tool fits), **V-carve** (V-bit: depth follows the stroke width, sharp corners) or skipped. The
+  analysis shows stroke widths, what the installed tool loses, suggested modes and a V-bit depth
+  for the bit's angle (adjustable V-bits: set the current angle in *Workpiece & tools*; a job made
+  for another angle fails validation). Chat attachments are stored on local disk (`apps/agent/data/…/uploads`, Docker:
+  the agent's `/data/uploads`; `ENVISIX_UPLOAD_DIR`), no S3 or Builder storage needed.
 - **MCP.** The sidecar serves MCP at `http://127.0.0.1:4200/mcp` with the same actions and approvals.
 - **Login.** None on localhost (`AUTH_DISABLED`); do not expose port 4200.
 

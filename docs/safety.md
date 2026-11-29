@@ -91,8 +91,14 @@ The UI must never label a software control as "Emergency stop".
 ## 7. Hardware activation guard
 
 - Simulation is the default mode. Simulation code paths cannot open a serial port.
-- Hardware mode requires `ENVISIX_MACHINE_MODE=hardware` **and** an explicit arming action in the UI per
-  server session. A Docker Compose `hardware` profile only makes the device available; it does not arm.
+- Live mode can be selected at startup with `ENVISIX_MACHINE_MODE=hardware` or, on a loopback-bound
+  server, through the operating-mode action while the controller is disconnected. Each new live
+  session starts disarmed and disconnected. The operator must arm and connect it explicitly. A Docker Compose `hardware` profile
+  makes the device available for the operator to connect.
+- Changing operating mode or serial port invalidates pending and approved jobs. Tool and touch-plate
+  records are scoped to the selected live port or simulator.
+- Manual Z zero requires an installed tool, a fresh idle position, and the operator's explicit
+  confirmation that the tool tip is at the intended work Z zero. It writes the work offset.
 - Tests and CI never use hardware mode; a test helper asserts this.
 - Coding agents must not connect to hardware without explicit user approval (see `AGENTS.md`).
 

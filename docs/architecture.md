@@ -110,10 +110,11 @@ the operator does it in the Jobs panel).
 | Mode | Adapter | Serial access | Default |
 |---|---|---|---|
 | `simulation` | `SimulatedMachineAdapter` | never opened | **yes** |
-| `hardware` | `GrblMachineAdapter` | via CNCjs sidecar | no |
+| `hardware` | `GrblMachineAdapter` | direct GRBL serial transport | no |
 
-Mode is chosen by configuration (`ENVISIX_MACHINE_MODE`) and is displayed permanently in the UI.
-Hardware mode additionally requires an in-app **arming** step before any motion command; see
+Configuration (`ENVISIX_MACHINE_MODE`) chooses the initial mode. The UI displays the active mode
+and can switch it while the controller is disconnected. The server replaces the runtime and
+invalidates approvals at the transition. Live mode requires an explicit **arming** step; see
 [safety.md](safety.md).
 
 ## 7. Cross-cutting concerns

@@ -62,3 +62,5 @@ answer into the relevant doc or ADR and delete the entry.
 |---|---|
 | S1 | Reuse `grbl-sim` (C) or cncjs-org `gcode-interpreter`/`gcode-toolpath` vs own TypeScript twin? |
 | S2 | Heightmap resolution vs performance for a 270 × 300 mm bed in the browser |
+| S3 | Measure the spoilboard height, stock position and clearances, and the actual spindle and gantry geometry. The digital twin currently uses virtual fixture clearances, a virtual start position, and generic spindle geometry. |
+| S4 | Compare a timed X/Y homing trace to the twin's seek, locate and pull-off phases. The phase motion uses an idealized constant rate per axis and does not model acceleration or switch hysteresis. |
