@@ -9,6 +9,10 @@ export const tools = sqliteTable('tools', {
   feedRateMmPerMin: real('feed_rate_mm_per_min'),
   plungeRateMmPerMin: real('plunge_rate_mm_per_min'),
   depthPerPassMm: real('depth_per_pass_mm'),
+  /** V-bit included angle (adjustable bits: the current setting). */
+  angleDeg: real('angle_deg'),
+  /** V-bit flat tip diameter (0 for a sharp tip). */
+  tipDiameterMm: real('tip_diameter_mm'),
   notes: text('notes'),
   createdAt: text('created_at').notNull(),
 });

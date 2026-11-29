@@ -69,6 +69,39 @@ describe('SimulatedMachineAdapter: target machine fidelity', () => {
     expect(t.sim.physicalPosition().z).toBeCloseTo(-30);
   });
 
+  it('seeks both switches, locates them again, then backs off without moving Z', async () => {
+    const t = setup({ powerOnPosition: { x: -100, y: -120, z: -30 } });
+    await t.run(t.sim.connect());
+    const home = t.sim.home();
+    await t.clock.advanceAsync(7_000);
+    expect(t.sim.physicalPosition()).toMatchObject({ x: 0, z: -30 });
+    expect(t.sim.physicalPosition().y).toBeLessThan(-120);
+    expect(t.sim.physicalPosition().y).toBeGreaterThan(-300);
+    expect((await t.status()).pins).toMatchObject({ limitX: true, limitY: false });
+    await t.clock.advanceAsync(4_700);
+    const locating = t.sim.physicalPosition();
+    expect(locating.x).toBeGreaterThan(-5);
+    expect(locating.x).toBeLessThan(0);
+    await t.run(home);
+    expect(t.sim.physicalPosition()).toEqual({ x: -5, y: -295, z: -30 });
+    expect((await t.status()).pins).toMatchObject({ limitX: false, limitY: false });
+  });
+
+  it('keeps the physical position when homing is interrupted and reconnect resets the DRO', async () => {
+    const t = setup();
+    await t.run(t.sim.connect());
+    const interrupted = t.sim.home().catch((error: unknown) => error);
+    await t.clock.advanceAsync(3_000);
+    const physical = t.sim.physicalPosition();
+    await t.sim.disconnect();
+    expect(await interrupted).toBeInstanceOf(AdapterCommandError);
+    await t.run(t.sim.connect());
+    const status = await t.status();
+    expect(status.activeState).toBe('Alarm');
+    expect(status.mpos).toEqual({ x: 0, y: 0, z: 0 });
+    expect(t.sim.physicalPosition()).toEqual(physical);
+  });
+
   it('triggers a hard limit alarm when jogging into the X switch', async () => {
     const t = setup();
     await t.run(t.sim.connect());

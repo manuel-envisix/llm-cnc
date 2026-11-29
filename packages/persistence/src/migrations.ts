@@ -90,4 +90,9 @@ export const MIGRATIONS: readonly string[] = [
   CREATE INDEX approvals_revision ON approvals(revision_id);
   CREATE INDEX executions_job ON executions(job_id);
   `,
+  // V-bit geometry.
+  `
+  ALTER TABLE tools ADD COLUMN angle_deg REAL;
+  ALTER TABLE tools ADD COLUMN tip_diameter_mm REAL;
+  `,
 ];

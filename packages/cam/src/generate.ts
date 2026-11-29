@@ -6,6 +6,7 @@ import {
   type Operation,
   type Shape,
 } from './spec.ts';
+import { artworkGeometry, artworkToolpaths } from './artwork.ts';
 import { svgToPolylines } from './svg.ts';
 
 export interface CamDiagnostic {
@@ -21,6 +22,10 @@ export interface CutPath {
   closed: boolean;
   depthMm: number;
   operation: number;
+  /** Cutting order within the job (lower first); paths of one stage are ordered by distance. */
+  stage?: number;
+  /** Cut directly at `depthMm` without stepping down (the path is already incremental). */
+  singlePass?: boolean;
 }
 
 export interface CamResult {
@@ -229,14 +234,65 @@ function operationPaths(
         operation: index,
       }));
     }
+    case 'engrave-artwork': {
+      let geometry;
+      try {
+        geometry = artworkGeometry(op.svg, op.widthMm);
+      } catch (err) {
+        diags.push({
+          severity: 'error',
+          code: 'SVG_INVALID',
+          message: err instanceof Error ? err.message : String(err),
+          operation: index,
+        });
+        return [];
+      }
+      const origin = center(geometry.widthMm, geometry.heightMm, op.placement);
+      const result = artworkToolpaths(geometry, {
+        tool: spec.tool,
+        depthMm: op.depthMm,
+        depthPerPassMm: spec.cutting.depthPerPassMm,
+        stepoverPercent: op.stepoverPercent,
+        modes: op.regionModes,
+        defaultMode: op.defaultMode,
+      });
+      for (const d of result.diagnostics) {
+        diags.push({ severity: d.severity, code: d.code, message: d.message, operation: index });
+      }
+      return result.paths.map((p) => ({
+        points: p.points.map(([x, y]) => [x + origin.x, y + origin.y] as Point2),
+        closed: p.closed,
+        depthMm: p.depthMm,
+        operation: index,
+        stage: index * 1e9 + p.stage,
+        singlePass: p.singlePass,
+      }));
+    }
   }
 }
 
-/** Orders paths greedily by nearest start point (reversing open paths when shorter). */
+/**
+ * Orders paths by stage, and within a stage greedily by nearest start point (reversing open paths
+ * when shorter).
+ */
 function orderPaths(paths: CutPath[]): CutPath[] {
-  const remaining = [...paths];
+  const stages = new Map<number, CutPath[]>();
+  for (const p of paths) stages.set(p.stage ?? 0, [...(stages.get(p.stage ?? 0) ?? []), p]);
   const out: CutPath[] = [];
   let cursor: Point2 = [0, 0];
+  for (const stage of [...stages.keys()].sort((a, b) => a - b)) {
+    const ordered = orderStage(stages.get(stage)!, cursor);
+    out.push(...ordered);
+    const last = ordered[ordered.length - 1];
+    cursor = last?.points[last.points.length - 1] ?? cursor;
+  }
+  return out;
+}
+
+function orderStage(paths: CutPath[], start: Point2): CutPath[] {
+  const remaining = [...paths];
+  const out: CutPath[] = [];
+  let cursor: Point2 = start;
   while (remaining.length > 0) {
     let best = 0;
     let bestDist = Infinity;
@@ -377,8 +433,10 @@ export function generateJob(input: MachiningSpecInput): CamResult {
   let cursor: Point2 = [0, 0];
   for (const path of paths) {
     const levels: number[] = [];
-    for (let d = cutting.depthPerPassMm; d < path.depthMm - 1e-9; d += cutting.depthPerPassMm)
-      levels.push(d);
+    if (!path.singlePass) {
+      for (let d = cutting.depthPerPassMm; d < path.depthMm - 1e-9; d += cutting.depthPerPassMm)
+        levels.push(d);
+    }
     levels.push(path.depthMm);
     let pts = path.points;
     const start = pts[0];

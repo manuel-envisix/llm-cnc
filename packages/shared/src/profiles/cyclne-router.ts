@@ -54,7 +54,13 @@ export function createCyclneRouterProfile(): MachineProfile {
     name: 'Cyclne GRBL router 270×300×100',
     description:
       'Custom three-axis router, Cyclne GRBL Controller v1.1, belt X/Y, lead-screw Z, no Z limit switch, manual spindle.',
-    controller: { type: 'grbl', firmwareVersion: '1.1h', baudRate: 115200, portHint: 'COM3' },
+    controller: {
+      type: 'grbl',
+      firmwareVersion: '1.1h',
+      baudRate: 115200,
+      portHint: 'COM3',
+      usb: { vendorId: '0403', productId: '6015' },
+    },
     axes: {
       X: axisFromGrblSettings(settings, 'X', {
         limitSwitch: true,

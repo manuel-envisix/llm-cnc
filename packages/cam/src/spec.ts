@@ -77,6 +77,22 @@ export const OperationSchema = z.discriminatedUnion('type', [
     depthMm: positiveMm,
     placement: PlacementSchema.default({ anchor: 'center' }),
   }),
+  z.object({
+    /** A drawing split into shapes, each cut as outline, pocket, V-carve or skipped. */
+    type: z.literal('engrave-artwork'),
+    svg: z.string().min(10).max(2_000_000),
+    widthMm: positiveMm,
+    /** Outline and pocket depth; maximum depth for V-carving. */
+    depthMm: positiveMm,
+    /** Mode per shape (index in reading order); missing entries use `defaultMode`. */
+    regionModes: z
+      .array(z.enum(['outline', 'pocket', 'vcarve', 'skip']))
+      .max(2000)
+      .default([]),
+    defaultMode: z.enum(['outline', 'pocket', 'vcarve', 'skip']).default('outline'),
+    stepoverPercent: z.number().min(10).max(90).default(40),
+    placement: PlacementSchema.default({ anchor: 'center' }),
+  }),
 ]);
 export type Operation = z.infer<typeof OperationSchema>;
 
@@ -94,7 +110,12 @@ export const MachiningSpecSchema = z.object({
     id: z.string().optional(),
     name: z.string().optional(),
     type: z.enum(['flat-end-mill', 'ball-end-mill', 'v-bit']).default('flat-end-mill'),
+    /** For v-bits: the largest cutting diameter. */
     diameterMm: positiveMm.max(50),
+    /** V-bit included angle (degrees). */
+    angleDeg: z.number().min(10).max(170).optional(),
+    /** V-bit flat tip diameter, 0 = sharp. */
+    tipDiameterMm: z.number().min(0).max(10).optional(),
   }),
   cutting: z.object({
     feedRateMmPerMin: positiveMm.max(20_000),

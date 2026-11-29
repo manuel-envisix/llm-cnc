@@ -1,0 +1,679 @@
+import { isoContoursMulti, signedArea, simplifyClosed, type Pt } from './contour.ts';
+import { svgToPolylines } from './svg.ts';
+
+/**
+ * Artwork engraving: a drawing (closed outlines, e.g. a traced logo) split into shapes ("regions":
+ * an outer outline with its holes). Each region is cut in one of these modes:
+ *
+ * - `outline`: the tool centre follows the outlines (classic line engraving).
+ * - `pocket`:  the inside is cleared; the tool stays inside, so the outer edge is exact. With a
+ *              V-bit this is a V-carve capped at the depth (sharp walls, flat bottom).
+ * - `vcarve`:  V-bit only. The depth follows the local width of the shape, so the groove meets the
+ *              outline exactly and corners stay sharp. Depth is capped; wider areas get a flat bottom.
+ * - `skip`:    not cut.
+ *
+ * Pockets and V-carving use a Euclidean distance field of each region: toolpaths are iso-contours
+ * of the distance to the outline (offset curves for arbitrary shapes with holes).
+ */
+export type RegionMode = 'outline' | 'pocket' | 'vcarve' | 'skip';
+export const REGION_MODES = ['outline', 'pocket', 'vcarve', 'skip'] as const;
+
+export interface ArtworkTool {
+  type: 'flat-end-mill' | 'ball-end-mill' | 'v-bit';
+  diameterMm: number;
+  angleDeg?: number | undefined;
+  tipDiameterMm?: number | undefined;
+}
+
+export interface ArtworkRegion {
+  index: number;
+  /** Outer outline first, then its holes. Closed (last point equals first). mm, Y up. */
+  loops: Pt[][];
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  areaMm2: number;
+}
+
+export interface ArtworkGeometry {
+  regions: ArtworkRegion[];
+  /** Open polylines of the drawing (always engraved as lines). */
+  lines: Pt[][];
+  widthMm: number;
+  heightMm: number;
+}
+
+export interface ArtworkPath {
+  points: Pt[];
+  closed: boolean;
+  depthMm: number;
+  /** Cutting order: lower stages first. */
+  stage: number;
+  /** Cut at `depthMm` in one pass (V-carve levels are already incremental). */
+  singlePass: boolean;
+}
+
+export interface ArtworkDiagnostic {
+  severity: 'error' | 'warning' | 'info';
+  code: string;
+  message: string;
+  region?: number;
+}
+
+/** Parses the drawing, scales it to `widthMm` (origin bottom-left, Y up) and groups regions. */
+export function artworkGeometry(svg: string, widthMm: number): ArtworkGeometry {
+  const parsed = svgToPolylines(svg);
+  const w = parsed.maxX - parsed.minX;
+  const scale = w > 0 ? widthMm / w : 1;
+  const loops: Pt[][] = [];
+  const lines: Pt[][] = [];
+  for (const pl of parsed.polylines) {
+    const pts = pl.map(([x, y]): Pt => [(x - parsed.minX) * scale, (y - parsed.minY) * scale]);
+    const first = pts[0]!;
+    const last = pts[pts.length - 1]!;
+    const closed = pts.length > 3 && Math.hypot(first[0] - last[0], first[1] - last[1]) < 1e-6;
+    if (closed && Math.abs(signedArea(pts)) > 1e-6) loops.push(close(pts));
+    else lines.push(pts);
+  }
+
+  // Nesting depth: even = outer outline of a region, odd = hole of its smallest container.
+  const boxes = loops.map(bbox);
+  const areas = loops.map((l) => Math.abs(signedArea(l)));
+  const containers = loops.map((loop, i) => {
+    const p = loop[0]!;
+    const out: number[] = [];
+    loops.forEach((other, j) => {
+      if (j === i || areas[j]! <= areas[i]!) return;
+      const b = boxes[j]!;
+      if (p[0] < b.minX || p[0] > b.maxX || p[1] < b.minY || p[1] > b.maxY) return;
+      if (pointInPolygon(p, other)) out.push(j);
+    });
+    return out;
+  });
+  const roots: number[] = [];
+  const holesOf = new Map<number, number[]>();
+  loops.forEach((_, i) => {
+    const depth = containers[i]!.length;
+    if (depth % 2 === 0) {
+      roots.push(i);
+      return;
+    }
+    const parent = containers[i]!.reduce((best, j) => (areas[j]! < areas[best]! ? j : best));
+    holesOf.set(parent, [...(holesOf.get(parent) ?? []), i]);
+  });
+  const regions = roots
+    .map((i) => {
+      const regionLoops = [loops[i]!, ...(holesOf.get(i) ?? []).map((h) => loops[h]!)];
+      const b = boxes[i]!;
+      const holeArea = (holesOf.get(i) ?? []).reduce((a, h) => a + areas[h]!, 0);
+      return { loops: regionLoops, ...b, areaMm2: areas[i]! - holeArea };
+    })
+    // Reading order: left to right, then top to bottom.
+    .sort((a, b) => Math.round(a.minX) - Math.round(b.minX) || b.maxY - a.maxY)
+    .map((r, index) => ({ index, ...r }));
+  const height = parsed.maxY - parsed.minY;
+  return { regions, lines, widthMm: w * scale, heightMm: height * scale };
+}
+
+// ---- distance field ----------------------------------------------------------------------------
+
+interface RegionField {
+  /** Signed-ish distance to the outline (mm): > 0 inside, < 0 outside. */
+  d: Float32Array;
+  w: number;
+  h: number;
+  ox: number;
+  oy: number;
+  cell: number;
+  maxD: number;
+  inside: number;
+}
+
+const INF = 1e20;
+
+/** Rasterises a region (even-odd fill of its loops) and computes the inside distance field. */
+function regionField(loops: Pt[][], cell: number): RegionField {
+  const b = loops.map(bbox).reduce((a, c) => ({
+    minX: Math.min(a.minX, c.minX),
+    minY: Math.min(a.minY, c.minY),
+    maxX: Math.max(a.maxX, c.maxX),
+    maxY: Math.max(a.maxY, c.maxY),
+  }));
+  const pad = 2 * cell;
+  const ox = b.minX - pad;
+  const oy = b.minY - pad;
+  const w = Math.ceil((b.maxX - b.minX + 2 * pad) / cell) + 1;
+  const h = Math.ceil((b.maxY - b.minY + 2 * pad) / cell) + 1;
+  const mask = new Uint8Array(w * h);
+  const xs: number[] = [];
+  for (let j = 0; j < h; j++) {
+    const y = oy + j * cell;
+    xs.length = 0;
+    for (const loop of loops) {
+      for (let k = 0; k + 1 < loop.length; k++) {
+        const [ax, ay] = loop[k]!;
+        const [bx, by] = loop[k + 1]!;
+        if (ay <= y !== by <= y) xs.push(ax + ((y - ay) * (bx - ax)) / (by - ay));
+      }
+    }
+    xs.sort((p, q) => p - q);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const from = Math.max(0, Math.ceil((xs[k]! - ox) / cell));
+      const to = Math.min(w - 1, Math.floor((xs[k + 1]! - ox) / cell));
+      for (let i = from; i <= to; i++) mask[j * w + i] = 1;
+    }
+  }
+  const sq = edt(mask, w, h, (inside) => (inside ? INF : 0));
+  const d = new Float32Array(w * h);
+  let maxD = 0;
+  let inside = 0;
+  for (let i = 0; i < d.length; i++) {
+    if (mask[i]) {
+      // Distance to the nearest outside grid point, minus half a cell: distance to the outline.
+      const v = Math.sqrt(sq[i]!) * cell - cell / 2;
+      d[i] = v;
+      if (v > maxD) maxD = v;
+      inside++;
+    } else d[i] = -cell;
+  }
+  return { d, w, h, ox, oy, cell, maxD, inside };
+}
+
+/** Squared Euclidean distance transform (Felzenszwalb–Huttenlocher), in grid units². */
+function edt(mask: Uint8Array, w: number, h: number, init: (set: boolean) => number): Float64Array {
+  const grid = new Float64Array(w * h);
+  for (let i = 0; i < grid.length; i++) grid[i] = init(mask[i] === 1);
+  const n = Math.max(w, h);
+  const f = new Float64Array(n);
+  const out = new Float64Array(n);
+  const v = new Int32Array(n);
+  const z = new Float64Array(n + 1);
+  const pass = (len: number, get: (k: number) => number, set: (k: number, x: number) => void) => {
+    for (let k = 0; k < len; k++) f[k] = get(k);
+    let m = 0;
+    v[0] = 0;
+    z[0] = -INF;
+    z[1] = INF;
+    for (let q = 1; q < len; q++) {
+      let s = (f[q]! + q * q - (f[v[m]!]! + v[m]! * v[m]!)) / (2 * q - 2 * v[m]!);
+      while (s <= z[m]!) {
+        m--;
+        s = (f[q]! + q * q - (f[v[m]!]! + v[m]! * v[m]!)) / (2 * q - 2 * v[m]!);
+      }
+      m++;
+      v[m] = q;
+      z[m] = s;
+      z[m + 1] = INF;
+    }
+    m = 0;
+    for (let q = 0; q < len; q++) {
+      while (z[m + 1]! < q) m++;
+      out[q] = (q - v[m]!) ** 2 + f[v[m]!]!;
+    }
+    for (let k = 0; k < len; k++) set(k, out[k]!);
+  };
+  for (let i = 0; i < w; i++) {
+    pass(
+      h,
+      (k) => grid[k * w + i]!,
+      (k, x) => (grid[k * w + i] = x),
+    );
+  }
+  for (let j = 0; j < h; j++) {
+    pass(
+      w,
+      (k) => grid[j * w + k]!,
+      (k, x) => (grid[j * w + k] = x),
+    );
+  }
+  return grid;
+}
+
+/** Offset loops of a region at several distances from its outline (one pass over the grid). */
+function levelLoops(field: RegionField, levels: number[]): Pt[][][] {
+  return isoContoursMulti(field.d, field.w, field.h, levels).map((loops) =>
+    loops
+      .map((loop) =>
+        loop.map(([i, j]): Pt => [field.ox + i * field.cell, field.oy + j * field.cell]),
+      )
+      .map((loop) => simplifyClosed(loop, field.cell / 2))
+      .filter((loop) => loop.length >= 3)
+      .map(close),
+  );
+}
+
+/** Share of the region's area a flat tool of radius r cannot reach when pocketing. */
+function pocketLoss(field: RegionField, r: number): number {
+  const centres = new Uint8Array(field.d.length);
+  let any = false;
+  for (let i = 0; i < centres.length; i++) {
+    if (field.d[i]! >= r) {
+      centres[i] = 1;
+      any = true;
+    }
+  }
+  if (!any) return 1;
+  const sq = edt(centres, field.w, field.h, (centre) => (centre ? 0 : INF));
+  const reach = (r + field.cell / 2) / field.cell;
+  let covered = 0;
+  for (let i = 0; i < centres.length; i++) {
+    if (field.d[i]! > 0 && sq[i]! <= reach * reach) covered++;
+  }
+  return field.inside ? 1 - covered / field.inside : 0;
+}
+
+/** Typical stroke width: twice the median distance on the ridge (centre line) of the shape. */
+function strokeWidth(field: RegionField): number {
+  const { d, w, h, cell } = field;
+  const ridge: number[] = [];
+  for (let j = 1; j < h - 1; j++) {
+    for (let i = 1; i < w - 1; i++) {
+      const v = d[j * w + i]!;
+      if (v <= cell) continue;
+      if (
+        v >= d[j * w + i - 1]! &&
+        v >= d[j * w + i + 1]! &&
+        v >= d[(j - 1) * w + i]! &&
+        v >= d[(j + 1) * w + i]!
+      )
+        ridge.push(v);
+    }
+  }
+  if (!ridge.length) return 2 * field.maxD;
+  ridge.sort((a, b) => a - b);
+  return 2 * ridge[Math.floor(ridge.length / 2)]!;
+}
+
+function cellSize(
+  region: { minX: number; minY: number; maxX: number; maxY: number },
+  fine: number,
+) {
+  const area = (region.maxX - region.minX + 1) * (region.maxY - region.minY + 1);
+  // Keep each region below ~2.5 M cells.
+  return Math.max(fine, Math.sqrt(area / 2_500_000));
+}
+
+const vSlope = (tool: ArtworkTool) => Math.tan((((tool.angleDeg ?? 90) / 2) * Math.PI) / 180);
+
+/** Groove width at the surface for a tool cutting at `depth`. */
+export function grooveWidth(tool: ArtworkTool, depth: number): number {
+  if (tool.type !== 'v-bit' || !tool.angleDeg) return tool.diameterMm;
+  return Math.min(tool.diameterMm, (tool.tipDiameterMm ?? 0) + 2 * depth * vSlope(tool));
+}
+
+/** V-bit depth at which the groove reaches `width` at the surface. */
+export function vDepthForWidth(tool: ArtworkTool, width: number): number {
+  return Math.max(0, (width - (tool.tipDiameterMm ?? 0)) / 2 / vSlope(tool));
+}
+
+// ---- toolpaths ---------------------------------------------------------------------------------
+
+export interface ArtworkCutOptions {
+  tool: ArtworkTool;
+  depthMm: number;
+  depthPerPassMm: number;
+  stepoverPercent: number;
+  modes: readonly RegionMode[];
+  defaultMode: RegionMode;
+}
+
+export function artworkToolpaths(
+  geometry: ArtworkGeometry,
+  options: ArtworkCutOptions,
+): { paths: ArtworkPath[]; diagnostics: ArtworkDiagnostic[] } {
+  const { tool, depthMm } = options;
+  const paths: ArtworkPath[] = [];
+  const diagnostics: ArtworkDiagnostic[] = [];
+  const vbit = tool.type === 'v-bit' && Boolean(tool.angleDeg);
+  const r = tool.diameterMm / 2;
+
+  geometry.lines.forEach((line) =>
+    paths.push({ points: line, closed: false, depthMm, stage: 0, singlePass: false }),
+  );
+  for (const region of geometry.regions) {
+    const mode = options.modes[region.index] ?? options.defaultMode;
+    const base = (region.index + 1) * 1e7;
+    if (mode === 'skip') continue;
+    if (mode === 'outline') {
+      for (const loop of region.loops) {
+        paths.push({ points: loop, closed: true, depthMm, stage: base, singlePass: false });
+      }
+      continue;
+    }
+    if (mode === 'vcarve' && !vbit) {
+      diagnostics.push({
+        severity: 'error',
+        code: 'VCARVE_NEEDS_VBIT',
+        message: `Shape ${region.index + 1}: V-carving needs a V-bit with its angle set`,
+        region: region.index,
+      });
+      continue;
+    }
+    if (vbit) {
+      // V-carve (pocket with a V-bit = V-carve capped at the pocket depth).
+      const k = vSlope(tool);
+      const tip = tool.tipDiameterMm ?? 0;
+      const field = regionField(region.loops, cellSize(region, 0.04));
+      // Level spacing keeps the ridges between neighbouring passes below ~0.05 mm.
+      const step = Math.min(0.25, Math.max(field.cell, 2 * k * 0.05));
+      // Beyond the depth cap the bit clears a flat bottom: there the spacing only has to keep the
+      // ridges between neighbouring grooves below ~0.15 mm.
+      const cap = tip / 2 + depthMm * k;
+      const flatStep = Math.max(step, tip + 2 * k * 0.15);
+      const distances: number[] = [];
+      for (let level = tip / 2 + step; level <= field.maxD + 1e-9;) {
+        distances.push(level);
+        level += level >= cap ? flatStep : step;
+      }
+      levelLoops(field, distances).forEach((loops, l) => {
+        const depth = Math.min(depthMm, (distances[l]! - tip / 2) / k);
+        for (const loop of loops) {
+          paths.push({
+            points: loop,
+            closed: true,
+            depthMm: depth,
+            stage: base + l,
+            singlePass: true,
+          });
+        }
+      });
+      if (distances.length === 0) {
+        diagnostics.push({
+          severity: 'warning',
+          code: 'SHAPE_TOO_THIN',
+          message: `Shape ${region.index + 1} is thinner than the V-bit tip and is not cut`,
+          region: region.index,
+        });
+      }
+      continue;
+    }
+    // Pocket with a flat end mill: offset contours from the inside out, per depth pass.
+    const field = regionField(region.loops, cellSize(region, Math.max(0.03, tool.diameterMm / 40)));
+    const step = Math.max(field.cell, (tool.diameterMm * options.stepoverPercent) / 100);
+    const distances: number[] = [];
+    for (let level = r; level <= field.maxD + 1e-9; level += step) distances.push(level);
+    const levels = levelLoops(field, distances);
+    if (!levels.length) {
+      diagnostics.push({
+        severity: 'warning',
+        code: 'POCKET_TOO_NARROW',
+        message: `Shape ${region.index + 1} is narrower than the ${fmt(tool.diameterMm)} mm tool and is not cut`,
+        region: region.index,
+      });
+      continue;
+    }
+    const loss = pocketLoss(field, r);
+    if (loss > 0.1) {
+      diagnostics.push({
+        severity: 'warning',
+        code: 'POCKET_DETAIL_LOST',
+        message: `Shape ${region.index + 1}: ${Math.round(loss * 100)} % of its area is narrower than the ${fmt(tool.diameterMm)} mm tool and stays uncut`,
+        region: region.index,
+      });
+    }
+    const passes: number[] = [];
+    for (let d = options.depthPerPassMm; d < depthMm - 1e-9; d += options.depthPerPassMm)
+      passes.push(d);
+    passes.push(depthMm);
+    passes.forEach((depth, p) => {
+      levels
+        .slice()
+        .reverse()
+        .forEach((loops, l) => {
+          for (const loop of loops) {
+            paths.push({
+              points: loop,
+              closed: true,
+              depthMm: depth,
+              stage: base + p * 1e4 + l,
+              singlePass: true,
+            });
+          }
+        });
+    });
+  }
+  return { paths, diagnostics };
+}
+
+// ---- analysis ----------------------------------------------------------------------------------
+
+export interface RegionAnalysis {
+  index: number;
+  label: string;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  areaMm2: number;
+  holes: number;
+  /** Typical stroke width of the shape. */
+  strokeWidthMm: number;
+  /** Widest spot (largest inscribed circle diameter). */
+  maxWidthMm: number;
+  /** Narrowest gap to another shape or inside one of its holes; null if none nearby. */
+  minGapMm: number | null;
+  /** Share of the area a pocket with the current flat tool cannot reach (0 for V-bits). */
+  pocketLoss: number;
+  /** V-bit depth at which the whole shape is V-carved without a flat bottom. */
+  vcarveFullDepthMm: number | null;
+  suggestedMode: RegionMode;
+  notes: string[];
+}
+
+export interface ArtworkAnalysis {
+  widthMm: number;
+  heightMm: number;
+  tool: ArtworkTool;
+  depthMm: number;
+  regions: RegionAnalysis[];
+  /** Overall advice (tool choice, depth). */
+  recommendations: string[];
+  /** Suggested depth: V-bit max depth so most shapes are fully V-carved; else unchanged. */
+  suggestedDepthMm: number;
+}
+
+export function analyzeArtwork(
+  geometry: ArtworkGeometry,
+  tool: ArtworkTool,
+  depthMm: number,
+  modes: readonly RegionMode[] = [],
+  defaultMode: RegionMode = 'outline',
+): ArtworkAnalysis {
+  const vbit = tool.type === 'v-bit' && Boolean(tool.angleDeg);
+  const groove = grooveWidth(tool, depthMm);
+  const fields = geometry.regions.map((region) =>
+    regionField(region.loops, cellSize(region, 0.05)),
+  );
+  const holeWidths = geometry.regions.map((region) =>
+    region.loops.slice(1).map((hole) => 2 * regionField([hole], cellSize(region, 0.05)).maxD),
+  );
+  const gaps = regionGaps(geometry.regions);
+  const xMid = (geometry.widthMm || 1) / 3;
+
+  const regions = geometry.regions.map((region, i): RegionAnalysis => {
+    const field = fields[i]!;
+    const stroke = strokeWidth(field);
+    const maxWidth = 2 * field.maxD;
+    const minGap = [gaps[i], ...holeWidths[i]!].reduce<number | null>(
+      (min, g) => (g === null || g === undefined ? min : min === null ? g : Math.min(min, g)),
+      null,
+    );
+    const loss = vbit ? 0 : pocketLoss(field, tool.diameterMm / 2);
+    const fullDepth = vbit ? vDepthForWidth(tool, maxWidth) : null;
+    const mode = modes[i] ?? defaultMode;
+    const notes: string[] = [];
+    if (mode === 'outline') {
+      if (groove >= stroke * 0.9) {
+        notes.push(
+          `Outline: the ${fmt(groove)} mm groove fills this ${fmt(stroke)} mm wide shape and makes it ~${fmt(groove / 2)} mm wider on each side.`,
+        );
+      }
+      if (minGap !== null && groove > minGap) {
+        notes.push(`Outline: the ${fmt(minGap)} mm gap is cut away (groove ${fmt(groove)} mm).`);
+      }
+    }
+    if (mode === 'pocket' && !vbit) {
+      if (loss >= 0.999)
+        notes.push(`Pocket: narrower than the ${fmt(tool.diameterMm)} mm tool, nothing is cut.`);
+      else if (loss > 0.1)
+        notes.push(`Pocket: ${Math.round(loss * 100)} % stays uncut (narrower than the tool).`);
+    }
+    if (
+      (mode === 'vcarve' || (mode === 'pocket' && vbit)) &&
+      fullDepth !== null &&
+      fullDepth > depthMm + 1e-6
+    ) {
+      notes.push(
+        `V-carve: fully V-shaped at ${fmt(fullDepth)} mm; at ${fmt(depthMm)} mm it gets a flat bottom.`,
+      );
+    }
+    if (mode === 'vcarve' && !vbit) notes.push('V-carve needs a V-bit.');
+    const suggestedMode: RegionMode = vbit ? 'vcarve' : loss <= 0.1 ? 'pocket' : 'outline';
+    const cx = (region.minX + region.maxX) / 2;
+    const where = cx < xMid ? 'left' : cx > 2 * xMid ? 'right' : 'centre';
+    return {
+      index: region.index,
+      label: `Shape ${i + 1} · ${where} · ${fmt(region.maxX - region.minX)} × ${fmt(region.maxY - region.minY)} mm`,
+      minX: region.minX,
+      minY: region.minY,
+      maxX: region.maxX,
+      maxY: region.maxY,
+      areaMm2: region.areaMm2,
+      holes: region.loops.length - 1,
+      strokeWidthMm: stroke,
+      maxWidthMm: maxWidth,
+      minGapMm: minGap,
+      pocketLoss: loss,
+      vcarveFullDepthMm: fullDepth,
+      suggestedMode,
+      notes,
+    };
+  });
+
+  const recommendations: string[] = [];
+  const strokes = regions.map((r) => r.strokeWidthMm).sort((a, b) => a - b);
+  const thinnest = strokes[0] ?? 0;
+  const gapsAll = regions.map((r) => r.minGapMm).filter((g): g is number => g !== null);
+  const narrowestGap = gapsAll.length ? Math.min(...gapsAll) : null;
+  let suggestedDepthMm = depthMm;
+  if (vbit) {
+    // Depth that V-carves ~75 % of the shapes completely; at least 0.3 mm.
+    const full = regions.map((r) => r.vcarveFullDepthMm ?? 0).sort((a, b) => a - b);
+    const p75 = full[Math.min(full.length - 1, Math.floor(full.length * 0.75))] ?? depthMm;
+    suggestedDepthMm = Math.max(0.3, Math.ceil(p75 * 10) / 10);
+    recommendations.push(
+      `V-bit ${fmt(tool.angleDeg ?? 0)}°: max depth ${fmt(suggestedDepthMm)} mm V-carves shapes up to ${fmt(grooveWidth(tool, suggestedDepthMm))} mm wide completely; wider shapes get a flat bottom.`,
+    );
+  } else {
+    const lossy = regions.filter((r) => r.pocketLoss > 0.1).length;
+    if (lossy) {
+      const fit = Math.floor(thinnest * 0.8 * 10) / 10;
+      recommendations.push(
+        `${lossy} of ${regions.length} shapes are too narrow to pocket with the ${fmt(tool.diameterMm)} mm tool (thinnest stroke ${fmt(thinnest)} mm). Pockets everywhere need a flat end mill ≤ ${fmt(Math.max(0.1, fit))} mm.`,
+      );
+    }
+    if (groove >= thinnest * 0.9 || (narrowestGap !== null && groove > narrowestGap)) {
+      recommendations.push(
+        `Outlines with the ${fmt(groove)} mm tool make thin strokes bolder${narrowestGap !== null && groove > narrowestGap ? ` and cut away gaps down to ${fmt(narrowestGap)} mm` : ''}.`,
+      );
+    }
+    const depth60 = vDepthForWidth(
+      { ...tool, type: 'v-bit', angleDeg: 60, tipDiameterMm: 0.2 },
+      thinnest,
+    );
+    const depth90 = vDepthForWidth(
+      { ...tool, type: 'v-bit', angleDeg: 90, tipDiameterMm: 0.2 },
+      thinnest,
+    );
+    if (lossy || groove >= thinnest * 0.9) {
+      recommendations.push(
+        `Best for this artwork: a V-bit (V-carve). Thin strokes (${fmt(thinnest)} mm) need ~${fmt(depth60)} mm at 60° or ~${fmt(depth90)} mm at 90°.`,
+      );
+    }
+  }
+  return {
+    widthMm: geometry.widthMm,
+    heightMm: geometry.heightMm,
+    tool,
+    depthMm,
+    regions,
+    recommendations,
+    suggestedDepthMm,
+  };
+}
+
+/** Smallest distance from each region to any other region (null if none within 20 mm). */
+function regionGaps(regions: ArtworkRegion[]): (number | null)[] {
+  return regions.map((a, i) => {
+    let best: number | null = null;
+    regions.forEach((b, j) => {
+      if (i === j) return;
+      const bx = Math.max(0, b.minX - a.maxX, a.minX - b.maxX);
+      const by = Math.max(0, b.minY - a.maxY, a.minY - b.maxY);
+      if (Math.hypot(bx, by) > 20 || (best !== null && Math.hypot(bx, by) >= best)) return;
+      const d = polygonDistance(a.loops[0]!, b.loops[0]!);
+      if (best === null || d < best) best = d;
+    });
+    return best;
+  });
+}
+
+function polygonDistance(a: Pt[], b: Pt[]): number {
+  let best = Infinity;
+  const check = (pts: Pt[], segs: Pt[]) => {
+    for (const p of pts) {
+      for (let k = 0; k + 1 < segs.length; k++) {
+        best = Math.min(best, segmentDistance(p, segs[k]!, segs[k + 1]!));
+      }
+    }
+  };
+  check(a, b);
+  check(b, a);
+  return best;
+}
+
+// ---- helpers -----------------------------------------------------------------------------------
+
+function close(loop: Pt[]): Pt[] {
+  const first = loop[0]!;
+  const last = loop[loop.length - 1]!;
+  return first[0] === last[0] && first[1] === last[1] ? loop : [...loop, first];
+}
+
+function bbox(loop: Pt[]) {
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
+  for (const [x, y] of loop) {
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+function pointInPolygon([x, y]: Pt, poly: Pt[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i]!;
+    const [xj, yj] = poly[j]!;
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function segmentDistance(p: Pt, a: Pt, b: Pt): number {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len = dx * dx + dy * dy;
+  const t =
+    len === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len));
+  return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+}
+
+function fmt(v: number): string {
+  return String(Math.round(v * 10) / 10);
+}

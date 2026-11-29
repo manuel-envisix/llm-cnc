@@ -32,6 +32,7 @@ export interface ActionContract<S extends z.ZodType = z.ZodType> {
 }
 
 const none = z.object({});
+const regionMode = z.enum(['outline', 'pocket', 'vcarve', 'skip']);
 const axis = z.enum(['X', 'Y', 'Z']);
 const axisValues = z
   .object({ X: z.number().finite(), Y: z.number().finite(), Z: z.number().finite() })
@@ -111,7 +112,8 @@ export const ACTIONS = {
   list_serial_ports: action({
     name: 'list_serial_ports',
     title: 'Serial ports',
-    description: 'Serial ports on this computer (hardware mode only; does not open any port).',
+    description:
+      'Discover serial ports on this computer and suggest a match for the machine profile. Does not open any port.',
     safety: 'read',
     schema: none,
   }),
@@ -124,7 +126,7 @@ export const ACTIONS = {
       'Show something to the operator: switch the right-hand tab and/or select a job in the workspace.',
     safety: 'write',
     schema: z.object({
-      tab: z.enum(['assistant', 'jobs', 'setup', 'camera']).optional(),
+      tab: z.enum(['assistant', 'jobs', 'artwork', 'setup', 'camera']).optional(),
       jobId: z.string().optional(),
     }),
   }),
@@ -178,7 +180,8 @@ export const ACTIONS = {
   save_tool: action({
     name: 'save_tool',
     title: 'Save tool',
-    description: 'Add or update a tool in the library.',
+    description:
+      'Add or update a tool in the library. V-bits need angleDeg (the current setting of an adjustable bit) and tipDiameterMm (0 = sharp).',
     safety: 'write',
     schema: z.object({
       id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
@@ -189,6 +192,10 @@ export const ACTIONS = {
       feedRateMmPerMin: z.number().positive().nullable().optional(),
       plungeRateMmPerMin: z.number().positive().nullable().optional(),
       depthPerPassMm: z.number().positive().nullable().optional(),
+      /** V-bit: included angle in degrees (adjustable bits: set it to the current setting). */
+      angleDeg: z.number().min(10).max(170).nullable().optional(),
+      /** V-bit: flat tip diameter, 0 for a sharp tip. */
+      tipDiameterMm: z.number().min(0).max(10).nullable().optional(),
       notes: z.string().max(500).nullable().optional(),
     }),
   }),
@@ -209,6 +216,17 @@ export const ACTIONS = {
   }),
 
   // ---- machine (guarded unless noted) -----------------------------------------------------
+  set_machine_mode: action({
+    name: 'set_machine_mode',
+    title: 'Switch simulation / live',
+    description:
+      'Switch between simulation and live with the controller disconnected. Live requires an explicitly chosen serial port or the configured port. Switching does not connect or arm it.',
+    safety: 'guarded',
+    schema: z.object({
+      mode: z.enum(['simulation', 'hardware']),
+      serialPort: z.string().trim().min(1).max(255).optional(),
+    }),
+  }),
   arm_hardware: action({
     name: 'arm_hardware',
     title: 'Arm / disarm hardware',
@@ -269,12 +287,42 @@ export const ACTIONS = {
     safety: 'safety',
     schema: none,
   }),
+  jog_hold_start: action({
+    name: 'jog_hold_start',
+    title: 'Hold-to-jog',
+    description:
+      'Workspace only: move one axis while the operator holds a jog button. The motion stops on cancel_jog (button released) or when keep-alives stop arriving (dead-man, 350 ms). The distance per press is capped (time, Z, travel envelope).',
+    safety: 'guarded',
+    uiOnly: true,
+    schema: z.object({
+      axis,
+      direction: z.union([z.literal(1), z.literal(-1)]),
+      feedRateMmPerMin: z.number().positive().max(20_000),
+    }),
+  }),
+  jog_hold_keepalive: action({
+    name: 'jog_hold_keepalive',
+    title: 'Hold-to-jog keep-alive',
+    description: 'Workspace only: the jog button is still held (sent every 100 ms).',
+    safety: 'write',
+    uiOnly: true,
+    schema: none,
+  }),
   set_work_zero: action({
     name: 'set_work_zero',
     title: 'Set work zero',
-    description: 'Set the work zero of the given axes at the current tool position (G54).',
+    description:
+      'Set the work zero of the given axes at the current tool position (G54). To set Z manually, the operator must confirm that the installed tool tip is at the intended Z zero. This changes the offset without moving the tool.',
     safety: 'guarded',
-    schema: z.object({ axes: z.array(axis).min(1).max(3) }),
+    schema: z
+      .object({ axes: z.array(axis).min(1).max(3), confirmToolAtZZero: z.literal(true).optional() })
+      .refine(
+        ({ axes, confirmToolAtZZero }) => !axes.includes('Z') || confirmToolAtZZero === true,
+        {
+          message: 'Confirm that the installed tool tip is at the intended Z zero.',
+          path: ['confirmToolAtZZero'],
+        },
+      ),
   }),
   probe_z: action({
     name: 'probe_z',
@@ -335,6 +383,65 @@ export const ACTIONS = {
   }),
 
   // ---- jobs -------------------------------------------------------------------------------
+  stage_engraving_artwork: action({
+    name: 'stage_engraving_artwork',
+    title: 'Prepare pasted artwork',
+    description:
+      'Trace an image into engraving outlines and return an artwork reference. Send either a PNG/JPEG file (image, base64) or a small RGBA bitmap (width, height, rgba).',
+    safety: 'write',
+    schema: z
+      .object({
+        name: z.string().trim().min(1).max(100),
+        image: z.base64().max(12_000_000).optional(),
+        width: z.number().int().min(1).max(384).optional(),
+        height: z.number().int().min(1).max(384).optional(),
+        rgba: z.base64().max(786432).optional(),
+      })
+      .refine((a) => (a.image ? !a.rgba : Boolean(a.rgba && a.width && a.height)), {
+        message: 'Send either an encoded PNG/JPEG image or width, height and rgba pixels',
+      }),
+  }),
+  get_artwork: action({
+    name: 'get_artwork',
+    title: 'Artwork shapes',
+    description:
+      'The staged engraving artwork (current one if artworkId is omitted): every shape with its mode (outline / pocket / vcarve / skip), stroke width, gaps, what the installed tool would lose, suggested mode, notes, overall recommendations and the suggested depth. Use it before advising the operator on how to cut a logo.',
+    safety: 'read',
+    schema: z.object({
+      artworkId: z.uuid().optional(),
+      /** Include outline coordinates for drawing (the workspace uses this). */
+      includeGeometry: z.boolean().default(false),
+    }),
+  }),
+  update_artwork: action({
+    name: 'update_artwork',
+    title: 'Set artwork shape modes',
+    description:
+      'Choose how each shape of the artwork is cut: outline (tool follows the line), pocket (inside cleared, exact outer edge), vcarve (V-bit; depth follows the shape width, sharp corners) or skip. Set all shapes at once with allModes, apply the suggestions with useSuggestions, or set single shapes with modes {"<shape index>": mode} (indexes from get_artwork, 0-based). Also sets the depth (max depth for V-carving) and width. Does not create the job: call create_engraving_job afterwards.',
+    safety: 'write',
+    schema: z.object({
+      artworkId: z.uuid().optional(),
+      allModes: regionMode.optional(),
+      useSuggestions: z.boolean().optional(),
+      modes: z.record(z.string().regex(/^\d+$/), regionMode).optional(),
+      depthMm: z.number().positive().max(20).optional(),
+      widthMm: z.number().positive().optional(),
+      name: z.string().trim().min(1).max(100).optional(),
+    }),
+  }),
+  create_engraving_job: action({
+    name: 'create_engraving_job',
+    title: 'Generate G-code from artwork',
+    description:
+      'Create (or update with a new revision) the engraving job of an artwork with its shape modes, the workspace stock and the installed tool, centred on the stock, and select it. depthMm/widthMm override the artwork settings; without a depth set anywhere, ask the operator. Omit widthMm to fit the stock. Returns validation and the shape analysis; does not run the job.',
+    safety: 'write',
+    schema: z.object({
+      artworkId: z.uuid().optional(),
+      name: z.string().trim().min(1).max(100).optional(),
+      depthMm: z.number().positive().max(20).optional(),
+      widthMm: z.number().positive().optional(),
+    }),
+  }),
   list_jobs: action({
     name: 'list_jobs',
     title: 'Jobs',

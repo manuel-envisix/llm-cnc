@@ -73,15 +73,24 @@ export class StockHeightmap {
     return max;
   }
 
-  /** Removes material swept by a flat end mill moving in a straight line between two tip points. */
-  carve(from: Vec3, to: Vec3, toolRadius: number): CarveResult {
+  /**
+   * Removes material swept by a tool moving in a straight line between two tip points. The tool is
+   * a flat end mill unless `profile` gives the height of the cutting edge above the tip at a radial
+   * distance (e.g. a cone for a V-bit).
+   */
+  carve(
+    from: Vec3,
+    to: Vec3,
+    toolRadius: number,
+    profile?: (distanceMm: number) => number,
+  ): CarveResult {
     let removed = 0;
     let belowBottom = false;
     const cellArea = this.resolutionMm * this.resolutionMm;
     const minZ = Math.min(from.z, to.z);
     if (minZ >= this.topZ) return { removedVolumeMm3: 0, belowStockBottom: false };
-    this.forCellsNear(from.x, from.y, to.x, to.y, toolRadius, (index, t) => {
-      const z = from.z + (to.z - from.z) * t;
+    this.forCellsNear(from.x, from.y, to.x, to.y, toolRadius, (index, t, d) => {
+      const z = from.z + (to.z - from.z) * t + (profile ? profile(d) : 0);
       const h = this.heights[index] ?? this.topZ;
       if (z < h) {
         const newH = Math.max(z, this.bottomZ);
@@ -101,7 +110,7 @@ export class StockHeightmap {
     x1: number,
     y1: number,
     radius: number,
-    visit: (index: number, t: number) => void,
+    visit: (index: number, t: number, distance: number) => void,
   ): void {
     const { origin } = this.placement;
     const res = this.resolutionMm;
@@ -122,7 +131,8 @@ export class StockHeightmap {
         t = t < 0 ? 0 : t > 1 ? 1 : t;
         const px = x0 + dx * t - cx;
         const py = y0 + dy * t - cy;
-        if (px * px + py * py <= r2) visit(r * this.cols + c, t);
+        const d2 = px * px + py * py;
+        if (d2 <= r2) visit(r * this.cols + c, t, Math.sqrt(d2));
       }
     }
   }

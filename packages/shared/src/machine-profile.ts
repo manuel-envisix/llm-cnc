@@ -30,6 +30,7 @@ export const MachineProfileSchema = z.object({
     baudRate: z.number().int().positive(),
     /** Last known port, informational only. Never used to connect automatically. */
     portHint: z.string().optional(),
+    usb: z.object({ vendorId: z.string(), productId: z.string() }).optional(),
   }),
   axes: z.object({ X: AxisProfileSchema, Y: AxisProfileSchema, Z: AxisProfileSchema }),
   orientation: z.object({
@@ -105,7 +106,13 @@ export function envelopeBounds(envelope: MachineEnvelope): Bounds3 {
  * Machine position GRBL 1.1 assigns to a homed axis (default build, no HOMING_FORCE_SET_ORIGIN):
  * positive homing direction -> -pullOff; negative -> -travel + pullOff.
  */
-export function homedMachinePosition(profile: MachineProfile, axis: Axis): number {
+export function homedMachinePosition(
+  profile: {
+    axes: Record<Axis, Pick<AxisProfile, 'travelMm' | 'homing'>>;
+    homing: Pick<MachineProfile['homing'], 'pullOffMm'>;
+  },
+  axis: Axis,
+): number {
   const ax = profile.axes[axis];
   return ax.homing.direction === 'positive'
     ? -profile.homing.pullOffMm

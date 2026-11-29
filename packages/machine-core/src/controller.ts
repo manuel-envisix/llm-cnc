@@ -346,11 +346,7 @@ export class MachineController {
     if (!(request.feedRateMmPerMin > 0)) {
       this.reject('jog', 'INVALID_REQUEST', 'Jog feed rate must be positive', ctx.actor);
     }
-    let feed = Math.min(
-      request.feedRateMmPerMin,
-      ...moving.map((a) => this.profile.axes[a].maxRateMmPerMin),
-    );
-    if (!this.flags.xyHomed) feed = Math.min(feed, this.unhomedJogFeedLimit);
+    const feed = this.effectiveJogFeed(moving, request.feedRateMmPerMin);
     if (this.flags.xyHomed && this.status) this.checkJogEnvelope(distance, moving, ctx.actor);
 
     return this.serialize('jog', ctx, async () => {
@@ -367,6 +363,16 @@ export class MachineController {
       // A jog moves the tool: the Z reference stays valid (same tool), work offsets stay valid.
       this.adapter.requestStatus();
     });
+  }
+
+  /** Feed a jog of these axes actually runs at (axis limits; slow before X/Y homing). */
+  effectiveJogFeed(axes: readonly Axis[], requestedMmPerMin: number): number {
+    let feed = Math.min(
+      requestedMmPerMin,
+      ...axes.map((a) => this.profile.axes[a].maxRateMmPerMin),
+    );
+    if (!this.flags.xyHomed) feed = Math.min(feed, this.unhomedJogFeedLimit);
+    return feed;
   }
 
   jogCancel(ctx: CommandContext): void {

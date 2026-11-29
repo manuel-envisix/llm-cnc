@@ -22,9 +22,9 @@ export interface ValidationContext {
   /** Active work coordinate offset in machine coordinates; null if unknown. */
   workOffset: Vec3 | null;
   /** Installed tool; null if none recorded. */
-  installedTool: { id: string; diameterMm: number } | null;
+  installedTool: { id: string; diameterMm: number; angleDeg?: number | null } | null;
   /** Tool the job was programmed for, if known (CAM jobs). */
-  expectedTool?: { diameterMm: number } | null;
+  expectedTool?: { diameterMm: number; angleDeg?: number | null } | null;
   /** Stock in work coordinates (origin at the front-left top corner). */
   stock?: { widthMm: number; depthMm: number; thicknessMm: number } | null;
 }
@@ -135,6 +135,15 @@ export function validateProgram(
       severity: 'error',
       code: 'TOOL_MISMATCH',
       message: `Job expects a ${fmt(context.expectedTool.diameterMm)} mm tool but a ${fmt(context.installedTool.diameterMm)} mm tool is installed`,
+    });
+  } else if (
+    context.expectedTool?.angleDeg &&
+    Math.abs(context.expectedTool.angleDeg - (context.installedTool.angleDeg ?? 0)) > 1e-6
+  ) {
+    push({
+      severity: 'error',
+      code: 'TOOL_ANGLE_MISMATCH',
+      message: `Job was generated for a ${fmt(context.expectedTool.angleDeg)}° V-bit but the installed tool is set to ${context.installedTool.angleDeg ? `${fmt(context.installedTool.angleDeg)}°` : 'no angle'}; regenerate the job`,
     });
   }
   const toolRadius =

@@ -36,6 +36,9 @@ import { StockHeightmap, type StockPlacement } from './heightmap.ts';
 export interface SimTool {
   diameterMm: number;
   lengthOffsetMm: number;
+  /** V-bit included angle; the tool is a cone (with a flat tip) instead of a flat end mill. */
+  angleDeg?: number;
+  tipDiameterMm?: number;
 }
 
 export interface SimulatedMachineOptions {
@@ -94,6 +97,13 @@ interface ActiveBlock {
   elapsedMs: number;
   startedAt: number;
   timer: TimerHandle | null;
+}
+
+interface HomingStage {
+  from: Vec3;
+  to: Vec3;
+  durationMs: number;
+  axisMmPerMs: number;
 }
 
 interface StreamJob {
@@ -157,6 +167,8 @@ export class SimulatedMachineAdapter implements MachineAdapter {
     resolve: () => void;
     reject: (e: Error) => void;
     timer: TimerHandle;
+    startedAt: number;
+    stages: HomingStage[];
   } | null = null;
   private pendingProbe: {
     resolve: (r: ProbeCycleResult) => void;
@@ -189,7 +201,12 @@ export class SimulatedMachineAdapter implements MachineAdapter {
     );
     this.offset = { ...(options.powerOnPosition ?? { x: -120, y: -150, z: -20 }) };
     this.tool = options.tool ?? { diameterMm: 3, lengthOffsetMm: 0 };
-    this.touchPlate = options.touchPlate === undefined ? { thicknessMm: 10 } : options.touchPlate;
+    this.touchPlate =
+      options.touchPlate === undefined
+        ? this.profile.probe.available
+          ? { thicknessMm: this.profile.probe.touchPlateThicknessMm ?? 10 }
+          : null
+        : options.touchPlate;
     this.heightmapResolution = options.heightmapResolutionMm ?? 0.5;
     const stock = options.stock === undefined ? defaultStockPlacement() : options.stock;
     this.heightmap = stock ? new StockHeightmap(stock, this.heightmapResolution) : null;
@@ -209,6 +226,9 @@ export class SimulatedMachineAdapter implements MachineAdapter {
     await this.delay(this.connectDelayMs);
     this.connected = true;
     // Opening the port resets GRBL (DTR); with homing enabled it boots locked in Alarm.
+    this.offset = this.physicalPosition();
+    this.grbl = { ...ZERO };
+    this.homedThisSession = false;
     this.resetController(false);
     this.emit({ type: 'connected', firmware: 'Grbl 1.1h [simulated]' });
   }
@@ -223,7 +243,7 @@ export class SimulatedMachineAdapter implements MachineAdapter {
 
   requestStatus(): void {
     if (!this.connected || this.statusStalled) return;
-    this.updateMaterial();
+    if (this.activeState !== 'Home') this.updateMaterial();
     this.clock.setTimeout(() => {
       if (this.connected && !this.statusStalled)
         this.emit({ type: 'status', status: this.statusReport() });
@@ -296,25 +316,45 @@ export class SimulatedMachineAdapter implements MachineAdapter {
     this.activeState = 'Home';
     const axes = homingAxes(this.profile);
     const physical = this.physicalPosition();
-    const seek = this.profile.homing.seekRateMmPerMin;
-    const locate = this.profile.homing.feedRateMmPerMin;
-    const pullOff = this.profile.homing.pullOffMm;
-    let longest = 0;
+    const switches = { ...physical };
+    const pullOff = { ...physical };
+    let missingSwitch = axes.length === 0;
     for (const axis of axes) {
       const target = this.switchPosition(axis);
-      if (target === null) continue;
-      longest = Math.max(longest, Math.abs(target - physical[axisKey(axis)]));
+      if (target === null) {
+        missingSwitch = true;
+        continue;
+      }
+      const k = axisKey(axis);
+      switches[k] = target;
+      pullOff[k] = homedMachinePosition(this.profile, axis);
     }
-    const durationMs =
-      (longest / seek) * 60_000 +
-      ((2 * pullOff) / locate) * 60_000 +
-      (pullOff / seek) * 60_000 +
-      2 * this.settingOr(26, 250);
+    const seek = this.profile.homing.seekRateMmPerMin;
+    const locate = this.profile.homing.feedRateMmPerMin;
+    const debounceMs = this.settingOr(26, 250);
+    const stage = (from: Vec3, to: Vec3, rate: number): HomingStage => {
+      const axisMmPerMs = rate / 60_000;
+      const distances = sub(to, from);
+      const longest = Math.max(...axes.map((axis) => Math.abs(distances[axisKey(axis)])), 0);
+      return { from, to, durationMs: longest / axisMmPerMs, axisMmPerMs };
+    };
+    const stages = [
+      stage(physical, switches, seek),
+      { from: switches, to: switches, durationMs: debounceMs, axisMmPerMs: 0 },
+      stage(switches, pullOff, seek),
+      stage(pullOff, switches, locate),
+      { from: switches, to: switches, durationMs: debounceMs, axisMmPerMs: 0 },
+      stage(switches, pullOff, seek),
+    ];
+    const durationMs = stages.reduce((total, phase) => total + phase.durationMs, 0);
+    const startedAt = this.clock.now();
 
     return new Promise((resolve, reject) => {
       const timer = this.clock.setTimeout(() => {
+        this.grbl = this.currentGrbl();
         this.pendingHome = null;
-        if (this.homingFailure) {
+        if (missingSwitch || this.homingFailure) {
+          this.homedThisSession = false;
           this.raiseAlarm(9, 'Homing fail. Could not find limit switch within search distance');
           reject(new AdapterCommandError('Homing failed (ALARM 9)', 'alarm', 9));
           return;
@@ -330,7 +370,7 @@ export class SimulatedMachineAdapter implements MachineAdapter {
         this.lastTip = this.tipPosition();
         resolve();
       }, durationMs);
-      this.pendingHome = { resolve, reject, timer };
+      this.pendingHome = { resolve, reject, timer, startedAt, stages };
     });
   }
 
@@ -536,6 +576,10 @@ export class SimulatedMachineAdapter implements MachineAdapter {
 
   get stock(): StockHeightmap | null {
     return this.heightmap;
+  }
+
+  get tableHeight(): number {
+    return this.tableZ;
   }
 
   setStock(placement: StockPlacement | null): void {
@@ -779,6 +823,24 @@ export class SimulatedMachineAdapter implements MachineAdapter {
   }
 
   private currentGrbl(): Vec3 {
+    if (this.pendingHome) {
+      const { startedAt, stages } = this.pendingHome;
+      let elapsed = this.clock.now() - startedAt;
+      for (const { from, to, durationMs, axisMmPerMs } of stages) {
+        if (elapsed < durationMs) {
+          const position = { ...from };
+          for (const axis of AXES) {
+            const k = axisKey(axis);
+            const delta = to[k] - from[k];
+            position[k] += Math.sign(delta) * Math.min(Math.abs(delta), elapsed * axisMmPerMs);
+          }
+          return sub(position, this.offset);
+        }
+        elapsed -= durationMs;
+      }
+      const lastStage = stages.at(-1);
+      return lastStage ? sub(lastStage.to, this.offset) : { ...this.grbl };
+    }
     const a = this.active;
     if (!a) return { ...this.grbl };
     const running = a.timer !== null ? this.clock.now() - a.startedAt : 0;
@@ -945,7 +1007,14 @@ export class SimulatedMachineAdapter implements MachineAdapter {
     const hm = this.heightmap;
     if (!hm) return;
     if (Math.min(from.z, tip.z) >= hm.topZ) return;
-    const result = hm.carve(from, tip, this.tool.diameterMm / 2);
+    const { angleDeg, tipDiameterMm = 0 } = this.tool;
+    const slope = angleDeg ? 1 / Math.tan(((angleDeg / 2) * Math.PI) / 180) : 0;
+    const result = hm.carve(
+      from,
+      tip,
+      this.tool.diameterMm / 2,
+      angleDeg ? (d) => Math.max(0, d - tipDiameterMm / 2) * slope : undefined,
+    );
     if (result.removedVolumeMm3 > 0 && kind === 'rapid') {
       this.warn('rapid-through-material', 'Rapid move through material', line);
     }
@@ -996,9 +1065,11 @@ export class SimulatedMachineAdapter implements MachineAdapter {
     this.queue = [];
     this.pauseRequested = false;
     if (this.pendingHome) {
+      this.grbl = this.currentGrbl();
       this.clock.clearTimeout(this.pendingHome.timer);
       this.pendingHome.reject(reason);
       this.pendingHome = null;
+      this.lastTip = this.tipPosition();
     }
     if (this.pendingProbe) {
       this.pendingProbe.reject(reason);
