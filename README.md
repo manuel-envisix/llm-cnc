@@ -17,20 +17,21 @@ Requirements: Node.js ≥ 26.12.1, pnpm 12.
 
 ```sh
 pnpm install
-pnpm dev            # server http://127.0.0.1:4100 · web http://127.0.0.1:5173
+pnpm dev            # server :4100 · web http://127.0.0.1:5173 · agent chat :4200
 ```
 
-Or with Docker: `docker compose up --build` → http://127.0.0.1:4100
+Or with Docker: `docker compose up --build` → http://127.0.0.1:4100 (server, agent sidecar and its
+Postgres).
 
 ### JONAS demo (about two minutes)
 
 1. Open http://127.0.0.1:5173, set **Sim speed** to `10×` or `Max`.
 2. **Setup** panel: Connect → Home → Go (sim) → Zero X/Y → Probe Z (10 mm virtual plate) → READY.
-3. **Assistant**: *Engrave the name JONAS into this wooden board, centered, with a depth of 3 mm.*
-   The assistant builds a structured spec; CAM generates G-code; validation runs; the toolpath
-   appears in 3D.
-4. Say *run it* → an approval request appears in **Jobs**. Approve, confirm the (manual) spindle and
-   a clear work area, **Start job**.
+3. **Assistant** (chat): *Engrave the name JONAS into this wooden board, centered, with a depth of
+   3 mm.* The agent builds a structured spec; CAM generates G-code; validation runs; the workspace
+   selects the job and shows the toolpath in 3D. (You can also ask the chat to do step 2.)
+4. In **Jobs**: Request execution → Approve, confirm the (manual) spindle and a clear work area,
+   **Start job** — or say *run it* in the chat and click its approval cards.
 5. Watch the virtual board being engraved (heightmap material removal), then inspect it.
 
 The same flow is covered by tests: `apps/server/src/scenarios.test.ts`, `e2e/jonas.spec.ts`
@@ -44,38 +45,29 @@ The same flow is covered by tests: `apps/server/src/scenarios.test.ts`, `e2e/jon
 | Hardware dress rehearsal | `ENVISIX_MACHINE_MODE=hardware ENVISIX_SERIAL_PORT=emulator` | Real GRBL protocol code against the emulator |
 | Hardware | `ENVISIX_MACHINE_MODE=hardware ENVISIX_SERIAL_PORT=COM3` | Requires **arming** in the UI; follow [bring-up](docs/hardware/bring-up.md) |
 
-## AI providers
+## Agent (chat, AI providers, MCP)
 
-The default is an **offline, rule-based assistant** (no API key; understands engraving requests).
-For free-form requests configure a provider (API keys only; see open question P3):
+The Assistant tab embeds an [Agent-Native](https://github.com/BuilderIO/agent-native) chat
+(`apps/agent`, http://127.0.0.1:4200/chat). GUI, chat and MCP share **one action contract**
+(`packages/actions`, [ADR-0009](docs/adr/0009-agent-native-sidecar-and-shared-actions.md)): anything
+you can click, you can ask for.
 
-```sh
-ENVISIX_AI_PROVIDER=anthropic ENVISIX_AI_API_KEY=... [ENVISIX_AI_MODEL=claude-sonnet-5-5]
-ENVISIX_AI_PROVIDER=openai    ENVISIX_AI_API_KEY=...
-ENVISIX_AI_PROVIDER=openai-compatible ENVISIX_AI_BASE_URL=http://localhost:11434/v1 ENVISIX_AI_MODEL=llama3.1
-```
-
-AI and MCP clients share one tool layer: they can read state, create/validate jobs and *request*
-execution or probing. They cannot jog, home, send G-code, approve or start jobs.
-
-## MCP
-
-- Streamable HTTP: `POST http://127.0.0.1:4100/mcp` (loopback only unless `ENVISIX_MCP_TOKEN` is set;
-  then send `Authorization: Bearer <token>`).
-- stdio bridge for desktop clients: `node apps/server/dist/mcp-stdio.js` (forwards to the running
-  server; `ENVISIX_URL`, `ENVISIX_MCP_TOKEN`).
-
-Tools: `get_machine_status`, `get_machine_position`, `get_machine_settings`,
-`get_machine_capabilities`, `list_tools`, `get_current_tool`, `get_workpiece`, `list_jobs`,
-`capture_camera_snapshot`, `generate_cam_job` (dry run), `create_job`, `import_gcode`,
-`validate_job`, `get_job_preview`, `request_job_execution`, `get_job_progress`, `get_probe_status`,
-`request_z_probe`.
+- **Safety classes.** Reading, creating and validating jobs runs directly. Stopping (feed hold,
+  software stop, cancel jog, reject) is always allowed. Everything that moves the machine, changes
+  references or approves/starts a job shows an **approval card in the chat** that you must click;
+  the server refuses the call otherwise. Raw console lines stay GUI-only.
+- **Providers.** Without a key the agent uses the built-in **offline model** (deterministic planner
+  for status, the setup sequence, engraving jobs, run/stop). For free-form requests set
+  `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `OPENROUTER_API_KEY` before `pnpm dev`, or connect a
+  provider, Ollama or a **ChatGPT subscription** in the chat under *Settings → Agent*.
+- **MCP.** The sidecar serves MCP at `http://127.0.0.1:4200/mcp` with the same actions and approvals.
+- **Login.** None on localhost (`AUTH_DISABLED`); do not expose port 4200.
 
 ## Scripts
 
 | Command | What it does |
 |---|---|
-| `pnpm build` | Bundle the server, build the web app |
+| `pnpm build` | Bundle the server, build the web app and the agent sidecar |
 | `pnpm typecheck` / `pnpm lint` / `pnpm format` | Static checks |
 | `pnpm test` | Unit, integration, adapter-contract and scenario tests (no hardware) |
 | `pnpm test:e2e` | Playwright incl. the JONAS demo (`pnpm exec playwright install chromium` once) |
@@ -83,8 +75,10 @@ Tools: `get_machine_status`, `get_machine_position`, `get_machine_settings`,
 ## Repository layout
 
 ```
-apps/server            Fastify API, WebSocket events, MCP, runtime (simulation / hardware)
-apps/web               React workspace: 3D twin (Three.js), setup, jobs/approvals, assistant, camera
+apps/server            Fastify action API, WebSocket events, offline model, runtime (sim / hardware)
+apps/web               React workspace: 3D twin (Three.js), setup, jobs/approvals, chat, camera
+apps/agent             Agent-Native sidecar: chat, agent runtime, providers, approvals, MCP
+packages/actions       Shared action contract (GUI, chat, MCP): schemas and safety classes
 packages/shared        Types, zod schemas, machine profiles (target machine seed)
 packages/gcode         GRBL 1.1-compatible parser/interpreter
 packages/machine-core  Hardware abstraction, MachineController (state, safety, approvals binding)
@@ -93,7 +87,6 @@ packages/grbl-adapter  GRBL serial protocol adapter + serial transport
 packages/cam           Deterministic CAM: stroke-font text, contours, pockets, SVG
 packages/validation    Program validation against profile, envelope, stock, tool
 packages/persistence   SQLite + Drizzle: jobs, revisions, approvals, executions, audit log
-packages/ai            Assistant tool layer, offline assistant, AI SDK providers
 docs/                  Architecture, safety, state model, ADRs, roadmap, bring-up
 ```
 

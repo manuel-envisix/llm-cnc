@@ -14,7 +14,7 @@ Created 2026-11-29. Target repo: `github.com/manuel-envisix/llm-cnc`.
 | 5 — Server, persistence, jobs, validation, approvals | done |
 | 6 — Web workspace | done (MVP); polish ongoing |
 | 7 — CAM | done: stroke-font text, contours, pockets, SVG; JONAS demo |
-| 8 — AI assistant & MCP | done: offline assistant, AI SDK providers (untested without keys), MCP HTTP + stdio |
+| 8 — AI assistant & MCP | done, reworked as agent-native ([ADR-0009](adr/0009-agent-native-sidecar-and-shared-actions.md)): shared action contract, Agent-Native chat/MCP sidecar, chat approvals, offline model; real providers untested |
 | 9 — Docker & CI | done; Docker image verified only in CI (no Docker locally) |
 | 10 — Tool management, probing, tool change | partial: tool library, guided Z probe; guided M6 workflow **open** |
 | 11 — Camera & vision | partial: simulated camera, webcam/upload snapshots; vision via assistant tool |

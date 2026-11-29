@@ -18,16 +18,15 @@ Status: accepted foundation, 2026-11-29. Decisions referenced here are recorded 
 ## 2. Component view
 
 ```
- Browser (apps/web)                           MCP clients
- React · Three.js · shadcn/ui                 stdio / Streamable HTTP
-        │ REST + WebSocket                          │
-        ▼                                           ▼
+ Browser (apps/web)  ── iframe ──▶  apps/agent (Agent-Native)  ◀── MCP clients (/mcp)
+ React · Three.js                   chat · providers · approval cards
+        │ POST /api/actions/:name          │ same contract, Bearer agent token,
+        │ + WebSocket                      │ guarded calls only after a chat approval
+        ▼                                  ▼
 ┌──────────────────────────── apps/server ───────────────────────────────────┐
-│ Transport layer: HTTP routes, WS event hub, MCP endpoint, auth             │
-│                                                                            │
-│ AI orchestrator (packages/ai)     MCP tool layer (packages/mcp)            │
-│        └──────────────┬──────────────────┘                                 │
-│                       ▼   both call the SAME application services          │
+│ Action runner (contract: packages/actions) · WS event hub · offline model  │
+│   caller ui | agent → safety class check → actor → audit                   │
+│                       ▼   one handler per action, application services     │
 │ Application services: jobs · revisions · approvals · tools · camera ·      │
 │                       machine session · audit                              │
 │        │                         │                                         │
@@ -59,7 +58,9 @@ Packages are created when they get a real responsibility. Current and planned:
 
 | Package | Responsibility | Phase |
 |---|---|---|
-| `apps/server` | Composition root, HTTP/WS/MCP endpoints, config, logging, lifecycle | 2 |
+| `apps/server` | Composition root, action endpoint, WS hub, offline model, config, lifecycle | 2 |
+| `apps/agent` | Agent-Native sidecar: chat, agent runtime, providers, approvals, MCP ([ADR-0009](adr/0009-agent-native-sidecar-and-shared-actions.md)) | 8 |
+| `packages/actions` | Shared action contract: names, zod schemas, safety classes | 8 |
 | `apps/web` | Workspace UI, 3D visualization (visualizer lives here until it needs its own package) | 2 |
 | `packages/shared` | Cross-cutting types, zod schemas, units, error types | 2 |
 | `packages/gcode` | Parser, modal state tracking, motion segment extraction, arc linearization | 3 |
@@ -68,14 +69,13 @@ Packages are created when they get a real responsibility. Current and planned:
 | `packages/validation` | Job validation against profile, work offsets, tool and machine state | 5 |
 | `packages/persistence` | SQLite schema, migrations, repositories | 5 |
 | `packages/cam` | Deterministic shape/text/SVG → toolpath → G-code | 7 |
-| `packages/ai` | Provider abstraction, tool schemas, conversation orchestration | 8 |
-| `packages/mcp` | MCP server bound to application services | 8 |
 | `packages/cncjs-adapter` | `GrblMachineAdapter` implemented on CNCjs | 13 (interface earlier) |
 
 Dependency direction is strictly downward in the diagram. Enforced rules:
 
-- `ai` and `mcp` must not depend on `machine-core` adapters, `simulator`, `cncjs-adapter` or any
-  serial library.
+- `actions` and `apps/agent` must not depend on `machine-core` adapters, `simulator`,
+  `grbl-adapter`, `cncjs-adapter` or any serial library. The agent reaches the machine only through
+  `POST /api/actions/:name`.
 - `simulator` and `cncjs-adapter` depend on `machine-core` interfaces, never the reverse.
 - The rendering layer (Three.js) never owns simulation state; it renders snapshots.
 
@@ -99,9 +99,11 @@ The adapter contract test suite runs against every adapter implementation.
 local approval bound to revision + context → `MachineController` acquires exclusive control →
 streams through adapter → progress events → execution record + audit log.
 
-**AI job:** user request → AI asks for missing parameters → AI emits a `MachiningSpec` (zod schema)
-→ CAM generates G-code deterministically → same pipeline as the manual job. AI may *request*
-execution, which creates a pending approval visible in the UI; it can never grant one.
+**AI job:** chat request → agent asks for missing parameters → agent calls `create_job` with a
+`MachiningSpec` (zod schema) → CAM generates G-code deterministically → same pipeline as the manual
+job; the workspace selects the new job. The agent may `request_job_execution` freely; `approve_job`
+and `start_job` are `guarded` and run only after the operator clicks the chat approval card (or
+the operator does it in the Jobs panel).
 
 ## 6. Operating modes
 

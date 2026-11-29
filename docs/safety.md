@@ -24,11 +24,23 @@ Status: accepted foundation, 2026-11-29.
 1. **The AI layer never touches the serial port or CNCjs.** AI and MCP call application services;
    those services call `MachineController`; only `MachineController` talks to an adapter.
 2. **No raw command tools for AI/MCP.** There is no `send_gcode` / `write_serial` tool. Manual G-code
-   console access exists only in the local web UI, is audit-logged, and is restricted while a job runs.
+   console access (`console_command`, a `uiOnly` action) exists only in the local web UI, is
+   audit-logged, and is restricted while a job runs. The server refuses it for the agent even with a
+   chat approval.
 3. **AI produces specifications, not motion.** CAM converts a validated `MachiningSpec` into G-code
    deterministically.
-4. **Human approval is local and explicit.** Physical motion initiated by AI or MCP requires approval
-   in the web UI. AI can only create *approval requests*.
+4. **Human approval is local and explicit.** Every agent/MCP call of a `guarded` action (motion,
+   homing, probing, zeroing, tool install, approving or starting a job) requires the operator to
+   click the approval card for that exact call in the embedded chat on the local workspace. The
+   server refuses guarded agent calls that do not carry the sidecar's human-approved marker
+   (`403 APPROVAL_REQUIRED`) and audits approved ones as `agent-chat-approved`. A chat approval of
+   `approve_job`/`start_job` does not bypass anything else: the job approval is still bound to the
+   context below, and `start_job` still requires the spindle and work-area confirmations.
+5. **Stopping is never gated.** Feed hold, software stop, jog cancel and rejecting a job are
+   `safety` actions: allowed from the GUI, chat and MCP without approval, in every state.
+6. **The agent runs locally without login.** Port 4200 is bound to `127.0.0.1`; exposing it would
+   let anyone approve chat cards. Remote use needs real authentication first
+   ([ADR-0009](adr/0009-agent-native-sidecar-and-shared-actions.md)).
 
 ## 3. Approval binding and invalidation
 

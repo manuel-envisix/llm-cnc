@@ -5,7 +5,8 @@ This file is the single source of agent instructions for this repository (`CLAUD
 ## Project in one paragraph
 
 Envisix CNC is a pnpm/TypeScript monorepo: a Fastify server (`apps/server`), a React/Vite web
-workspace (`apps/web`) and focused packages under `packages/`. It controls GRBL CNC machines
+workspace (`apps/web`), an Agent-Native chat/agent sidecar (`apps/agent`) and focused packages
+under `packages/`. It controls GRBL CNC machines
 (via CNCjs, planned) and a first-class simulated digital twin. Read `docs/architecture.md` and
 `docs/safety.md` before changing anything related to machine control, jobs, AI or MCP.
 
@@ -13,7 +14,7 @@ workspace (`apps/web`) and focused packages under `packages/`. It controls GRBL 
 
 ```sh
 pnpm install
-pnpm dev            # server + web
+pnpm dev            # server :4100 + web :5173 + agent :4200 (offline model without a key)
 pnpm typecheck
 pnpm lint
 pnpm test           # Vitest, no hardware required
@@ -36,6 +37,35 @@ Run `pnpm typecheck && pnpm lint && pnpm test` before every commit.
 6. Never send `M6` to GRBL; tool changes are sender-managed. Never assume `M5` stops the spindle.
 7. Machine settings come from machine profiles, never from global constants.
 8. Do not describe software checks as a substitute for a physical emergency stop.
+
+## Agent-native principle (ADR-0009)
+
+Everything an operator can do in the workspace must also be possible from chat and MCP, through
+one path:
+
+```
+packages/actions (contract: name, zod schema, safety class)
+        │
+        ▼
+apps/server  POST /api/actions/:name  ── handlers call application services only
+        ▲                    ▲
+ apps/web (api.action)   apps/agent (Agent-Native sidecar: chat, providers, approvals, /mcp)
+```
+
+- **New feature = new contract entry first** in `packages/actions/src/contract.ts`, then its
+  handler in `apps/server/src/actions.ts`, then the UI calls `api.action('<name>', …)`. The agent and
+  MCP get it automatically (`apps/agent/server/envisix/actions.ts`). Do not add feature REST routes.
+- **Safety class is mandatory:** `read`, `write`, `safety` (stopping — always allowed) or `guarded`
+  (motion, references, approvals, starting jobs — the agent needs the operator's click on the chat
+  approval card; the server refuses unapproved agent calls). When unsure, use `guarded`.
+- `uiOnly` for workspace plumbing and for anything rule 3 forbids (e.g. `console_command`).
+- **No duplicates:** no second chat UI, tool registry, prompt-tool list or client-side copy of server
+  state. Chat, providers, approvals and MCP come from Agent-Native; state lives in the server and
+  is synced over the WebSocket (`set_ui_context` → `view_screen`; `navigate_ui` → workspace).
+- Keep the offline planner (`apps/server/src/offline-llm`) working for the JONAS flow; it is the
+  no-key fallback and the E2E model.
+- `apps/agent` is mostly framework scaffold; Envisix code lives in `apps/agent/server/envisix/` and
+  `server/plugins/agent-chat.ts`. Never connect the agent to adapters or the serial port.
 
 ## Conventions
 

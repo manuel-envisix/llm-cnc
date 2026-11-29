@@ -13,5 +13,6 @@ records. Status is one of `proposed`, `accepted`, `superseded by ADR-xxxx`.
 | [0006](0006-sqlite-and-drizzle.md) | SQLite with Drizzle for local persistence | accepted |
 | [0007](0007-deployment-and-serial-access.md) | Docker-first deployment and serial access strategy | accepted |
 | [0008](0008-direct-grbl-adapter.md) | Direct GRBL protocol adapter as the first hardware path | accepted |
+| [0009](0009-agent-native-sidecar-and-shared-actions.md) | Agent-Native sidecar over one shared action contract | accepted |
 
 New ADR: copy the structure of an existing one, use the next number, add it to this table.
