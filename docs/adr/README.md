@@ -6,11 +6,12 @@ records. Status is one of `proposed`, `accepted`, `superseded by ADR-xxxx`.
 | ADR | Title | Status |
 |---|---|---|
 | [0001](0001-monorepo-and-stack.md) | pnpm TypeScript monorepo and technology stack | accepted |
-| [0002](0002-cncjs-as-headless-sidecar.md) | CNCjs as headless sidecar for GRBL communication | proposed (verify C1–C6) |
+| [0002](0002-cncjs-as-headless-sidecar.md) | CNCjs as headless sidecar for GRBL communication | proposed (verify C1–C6); alternative to ADR-0008 |
 | [0003](0003-simulation-first-adapters.md) | Simulation-first machine adapters and digital twin | accepted |
 | [0004](0004-ai-boundary-and-approval-binding.md) | AI boundary and approval binding | accepted |
 | [0005](0005-sender-managed-tool-changes.md) | Sender-managed tool changes, never M6 to GRBL | accepted |
 | [0006](0006-sqlite-and-drizzle.md) | SQLite with Drizzle for local persistence | accepted |
 | [0007](0007-deployment-and-serial-access.md) | Docker-first deployment and serial access strategy | accepted |
+| [0008](0008-direct-grbl-adapter.md) | Direct GRBL protocol adapter as the first hardware path | accepted |
 
 New ADR: copy the structure of an existing one, use the next number, add it to this table.

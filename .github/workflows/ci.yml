@@ -34,6 +34,25 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
+  docker:
+    name: Docker image (simulation)
+    runs-on: ubuntu-latest
+    needs: check
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker compose config --quiet
+      - run: docker compose --profile hardware config --quiet
+      - run: docker build -t envisix-cnc:ci .
+      - name: Start container and check health
+        run: |
+          docker run -d --name envisix -p 127.0.0.1:4100:4100 envisix-cnc:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4100/api/health; then exit 0; fi
+            sleep 2
+          done
+          docker logs envisix
+          exit 1
+
   e2e:
     name: Playwright (simulation)
     runs-on: ubuntu-latest

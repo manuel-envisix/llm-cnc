@@ -10,8 +10,20 @@ Created 2026-11-29. Target repo: `github.com/manuel-envisix/llm-cnc`.
 | 1 — Architecture docs & safety model | done (2026-11-29), awaiting review |
 | 2 — Monorepo scaffold & tooling | done (2026-11-29) |
 | 3 — Core domain: profiles, G-code, machine-core | done (2026-11-29) |
-| 4 — Digital twin simulator | next |
-| 5 – 13 | not started |
+| 4 — Digital twin simulator | done: GRBL twin, speeds/single step, failure injection, heightmap removal |
+| 5 — Server, persistence, jobs, validation, approvals | done |
+| 6 — Web workspace | done (MVP); polish ongoing |
+| 7 — CAM | done: stroke-font text, contours, pockets, SVG; JONAS demo |
+| 8 — AI assistant & MCP | done: offline assistant, AI SDK providers (untested without keys), MCP HTTP + stdio |
+| 9 — Docker & CI | done; Docker image verified only in CI (no Docker locally) |
+| 10 — Tool management, probing, tool change | partial: tool library, guided Z probe; guided M6 workflow **open** |
+| 11 — Camera & vision | partial: simulated camera, webcam/upload snapshots; vision via assistant tool |
+| 12 — Material removal | done (2.5D heightmap) |
+| 13 — Hardware bring-up | adapter + emulator tests done ([ADR-0008](adr/0008-direct-grbl-adapter.md)); **live machine not yet connected** — [bring-up](hardware/bring-up.md) |
+
+Remaining larger items: guided tool change workflow (ADR-0005), persisted/editable machine profiles
+in the UI, operator authentication for remote access, remote hardware gateway, CNCjs transport
+(ADR-0002), vision input to LLM providers, UI polish and accessibility review.
 
 This plan turns the two brief documents (core product brief + "Digital Twin, Simulation and
 Containerization" addendum) into phased, verifiable work. It is meant to live in the repo and be

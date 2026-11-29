@@ -1,4 +1,6 @@
 import type { MachineTransport, Unsubscribe } from '@envisix/machine-core';
+// Type-only import: the module itself is loaded lazily in open().
+import type { SerialPort as SerialPortInstance } from 'serialport';
 
 export interface SerialPortInfo {
   path: string;
@@ -27,7 +29,7 @@ export async function listSerialPorts(): Promise<SerialPortInfo[]> {
  */
 export class SerialTransport implements MachineTransport {
   readonly description: string;
-  private port: import('serialport').SerialPort | null = null;
+  private port: SerialPortInstance | null = null;
   private readonly lineListeners = new Set<(line: string) => void>();
   private readonly closeListeners = new Set<
     (reason: 'requested' | 'lost', error?: Error) => void

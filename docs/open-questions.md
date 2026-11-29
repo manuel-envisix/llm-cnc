@@ -45,6 +45,15 @@ answer into the relevant doc or ADR and delete the entry.
 | G2 | `G93` inverse time is rejected; `G43.1` is a warning. |
 | G3 | The interpreter is profile-agnostic; spindle (`M3/M5` no effect), coolant and envelope checks belong to `packages/validation` (Phase 5). |
 
+## Implementation status to verify
+
+| # | Item |
+|---|---|
+| V1 | LLM providers (Anthropic/OpenAI/compatible) compile against AI SDK 7 but were not exercised with real keys |
+| V2 | Docker image and compose files are checked in CI only (no Docker on the dev machine) |
+| V3 | `GrblMachineAdapter` is tested against the emulator; behaviour on the real Cyclne controller (banner timing with the FastBoot bootloader, `$10=19` report format) must be confirmed at bring-up |
+| V4 | Single local operator: all web clients act as `local-ui`; remote access needs authentication before binding beyond 127.0.0.1 |
+
 ## Simulation
 
 | # | Question |

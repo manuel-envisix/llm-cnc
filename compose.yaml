@@ -1,0 +1,53 @@
+# docker compose up --build                     -> simulated CNC on http://127.0.0.1:4100
+# docker compose --profile hardware up --build  -> additionally a Linux hardware instance on :4101
+#
+# Selecting the hardware profile only makes the serial device available. Physical motion still
+# requires arming in the UI, homing, referencing and a local approval for every job.
+# Docker Desktop on Windows/macOS cannot pass COM/USB serial ports through; run natively there
+# (see docs/hardware/bring-up.md).
+
+services:
+  envisix:
+    build: .
+    image: envisix-cnc:local
+    ports:
+      - '127.0.0.1:4100:4100'
+    environment:
+      ENVISIX_MACHINE_MODE: simulation
+      ENVISIX_SIM_SPEED: ${ENVISIX_SIM_SPEED:-realtime}
+      ENVISIX_LOG_LEVEL: ${ENVISIX_LOG_LEVEL:-info}
+      ENVISIX_AI_PROVIDER: ${ENVISIX_AI_PROVIDER:-offline}
+      ENVISIX_AI_MODEL: ${ENVISIX_AI_MODEL:-}
+      ENVISIX_AI_API_KEY: ${ENVISIX_AI_API_KEY:-}
+      ENVISIX_MCP_TOKEN: ${ENVISIX_MCP_TOKEN:-}
+    volumes:
+      - envisix-data:/data
+    restart: unless-stopped
+    stop_grace_period: 15s
+
+  envisix-hardware:
+    profiles: [hardware]
+    build: .
+    image: envisix-cnc:local
+    ports:
+      - '127.0.0.1:4101:4100'
+    environment:
+      ENVISIX_MACHINE_MODE: hardware
+      ENVISIX_SERIAL_PORT: /dev/ttyGRBL
+      ENVISIX_BAUD_RATE: ${ENVISIX_BAUD_RATE:-115200}
+      ENVISIX_LOG_LEVEL: ${ENVISIX_LOG_LEVEL:-info}
+      ENVISIX_AI_PROVIDER: ${ENVISIX_AI_PROVIDER:-offline}
+      ENVISIX_AI_API_KEY: ${ENVISIX_AI_API_KEY:-}
+      ENVISIX_MCP_TOKEN: ${ENVISIX_MCP_TOKEN:-}
+    devices:
+      - '${ENVISIX_SERIAL_DEVICE:-/dev/ttyUSB0}:/dev/ttyGRBL'
+    group_add:
+      - dialout
+    volumes:
+      - envisix-hardware-data:/data
+    restart: 'no'
+    stop_grace_period: 15s
+
+volumes:
+  envisix-data:
+  envisix-hardware-data:
