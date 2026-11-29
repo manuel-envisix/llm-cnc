@@ -1,14 +1,22 @@
 # docker compose up --build                     -> simulated CNC on http://127.0.0.1:4100
+#                                                  + Agent-Native chat sidecar on :4200
 # docker compose --profile hardware up --build  -> additionally a Linux hardware instance on :4101
 #
 # Selecting the hardware profile only makes the serial device available. Physical motion still
 # requires arming in the UI, homing, referencing and a local approval for every job.
 # Docker Desktop on Windows/macOS cannot pass COM/USB serial ports through; run natively there
 # (see docs/hardware/bring-up.md).
+#
+# The agent never talks to the machine: it calls the Envisix action API with a token that the
+# server generates into the shared `agent-secret` volume. Without an AI provider key the agent
+# uses the deterministic Envisix offline model. Both ports are bound to 127.0.0.1 only, because
+# the agent runs without login (AUTH_DISABLED) for the local operator.
 
 services:
   envisix:
-    build: .
+    build:
+      context: .
+      target: server
     image: envisix-cnc:local
     ports:
       - '127.0.0.1:4100:4100'
@@ -16,18 +24,61 @@ services:
       ENVISIX_MACHINE_MODE: simulation
       ENVISIX_SIM_SPEED: ${ENVISIX_SIM_SPEED:-realtime}
       ENVISIX_LOG_LEVEL: ${ENVISIX_LOG_LEVEL:-info}
-      ENVISIX_AI_PROVIDER: ${ENVISIX_AI_PROVIDER:-offline}
-      ENVISIX_AI_MODEL: ${ENVISIX_AI_MODEL:-}
-      ENVISIX_AI_API_KEY: ${ENVISIX_AI_API_KEY:-}
-      ENVISIX_MCP_TOKEN: ${ENVISIX_MCP_TOKEN:-}
+      ENVISIX_AGENT_URL: ${ENVISIX_AGENT_URL:-http://127.0.0.1:4200/chat}
     volumes:
       - envisix-data:/data
+      - agent-secret:/run/envisix
     restart: unless-stopped
     stop_grace_period: 15s
 
+  # Agent-Native's production build requires Postgres (PGlite is for `pnpm dev` only).
+  # Internal network only; never published.
+  agent-db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: envisix
+      POSTGRES_PASSWORD: envisix-local
+      POSTGRES_DB: agent
+    volumes:
+      - agent-db:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U envisix -d agent']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  agent:
+    build:
+      context: .
+      target: agent
+    image: envisix-agent:local
+    depends_on:
+      envisix:
+        condition: service_started
+      agent-db:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:4200:4200'
+    environment:
+      ENVISIX_URL: http://envisix:4100
+      DATABASE_URL: postgres://envisix:envisix-local@agent-db:5432/agent
+      AUTH_DISABLED: 'true'
+      # Optional providers; leave empty for the offline model. A ChatGPT subscription can be
+      # connected in the chat under Settings -> Agent.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    volumes:
+      - agent-data:/data
+      - agent-secret:/run/envisix:ro
+    restart: unless-stopped
+
   envisix-hardware:
     profiles: [hardware]
-    build: .
+    build:
+      context: .
+      target: server
     image: envisix-cnc:local
     ports:
       - '127.0.0.1:4101:4100'
@@ -36,9 +87,6 @@ services:
       ENVISIX_SERIAL_PORT: /dev/ttyGRBL
       ENVISIX_BAUD_RATE: ${ENVISIX_BAUD_RATE:-115200}
       ENVISIX_LOG_LEVEL: ${ENVISIX_LOG_LEVEL:-info}
-      ENVISIX_AI_PROVIDER: ${ENVISIX_AI_PROVIDER:-offline}
-      ENVISIX_AI_API_KEY: ${ENVISIX_AI_API_KEY:-}
-      ENVISIX_MCP_TOKEN: ${ENVISIX_MCP_TOKEN:-}
     devices:
       - '${ENVISIX_SERIAL_DEVICE:-/dev/ttyUSB0}:/dev/ttyGRBL'
     group_add:
@@ -51,3 +99,6 @@ services:
 volumes:
   envisix-data:
   envisix-hardware-data:
+  agent-data:
+  agent-db:
+  agent-secret:
