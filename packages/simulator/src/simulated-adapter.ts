@@ -117,7 +117,7 @@ const lerp = (a: Vec3, b: Vec3, t: number): Vec3 => ({
 });
 const length = (v: Vec3) => Math.hypot(v.x, v.y, v.z);
 
-/** Default stock for the target machine: 235 Ã— 145 Ã— 19 mm board, front-left corner near home. */
+/** Default stock for the target machine: 235 × 145 × 19 mm board, front-left corner near home. */
 export function defaultStockPlacement(size = { x: 235, y: 145, z: 19 }): StockPlacement {
   return { origin: { x: -255, y: -290, z: -90 }, size, material: 'wood' };
 }
@@ -495,6 +495,14 @@ export class SimulatedMachineAdapter implements MachineAdapter {
   /** Physical position in the homed frame (ground truth; GRBL may disagree). */
   physicalPosition(): Vec3 {
     return add(this.currentGrbl(), this.offset);
+  }
+
+  /**
+   * physical − reported machine position. Changes at power-up, homing and when steps are lost at a
+   * mechanical end; constant during normal motion.
+   */
+  physicalToMachineOffset(): Vec3 {
+    return { ...this.offset };
   }
 
   tipPosition(): Vec3 {

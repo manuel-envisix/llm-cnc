@@ -16,17 +16,9 @@ export function simulationState(runtime: MachineRuntime) {
     recentWarnings.push(w);
     if (recentWarnings.length > 50) recentWarnings.shift();
   }
-  const status = runtime.controller.getSnapshot().status;
-  const physical = sim.adapter.physicalPosition();
   const tip = sim.adapter.tipPosition();
   // physical = machine + offset (offset reflects power-up position and lost steps).
-  const offset = status
-    ? {
-        x: physical.x - status.mpos.x,
-        y: physical.y - status.mpos.y,
-        z: physical.z - status.mpos.z,
-      }
-    : null;
+  const offset = sim.adapter.physicalToMachineOffset();
   const hm = sim.adapter.stock;
   return {
     speed: sim.driver.speed,

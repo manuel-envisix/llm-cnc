@@ -1,0 +1,307 @@
+import { CheckCircle2, FileUp, Play, ShieldCheck, XCircle } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/input';
+import { api } from '@/lib/api';
+import type { Approval, Diagnostic } from '@/lib/types';
+import { cn } from '@/lib/utils';
+import { useStore } from '@/state/store';
+
+const SEVERITY_TONE = { error: 'danger', warning: 'warn', info: 'muted' } as const;
+
+export function JobsPanel() {
+  const { jobs, approvals, selectedJobId, selectJob, preview, act, state } = useStore();
+  const file = useRef<HTMLInputElement>(null);
+  const selected = jobs.find((j) => j.id === selectedJobId) ?? null;
+  const open = approvals.filter((a) => a.status === 'pending' || a.status === 'approved');
+
+  const importFile = async (f: File) => {
+    const gcode = await f.text();
+    await act(
+      () => api.post('/api/jobs/import', { name: f.name.replace(/\.[^.]+$/, ''), gcode }),
+      `Imported ${f.name}`,
+    );
+  };
+
+  return (
+    <div className="flex h-full flex-col gap-3 p-3 text-sm">
+      {open.length > 0 && (
+        <section aria-label="Approvals" className="space-y-2">
+          <h3 className="text-xs font-semibold tracking-wide uppercase text-muted-foreground">
+            Execution approvals
+          </h3>
+          {open.map((a) => (
+            <ApprovalCard
+              key={a.id}
+              approval={a}
+              manualSpindle={state?.profile.spindle.control === 'manual'}
+            />
+          ))}
+        </section>
+      )}
+
+      <section aria-label="Job list" className="space-y-1">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-semibold tracking-wide uppercase text-muted-foreground">
+            Jobs
+          </h3>
+          <input
+            ref={file}
+            type="file"
+            accept=".nc,.gcode,.ngc,.tap,.txt"
+            hidden
+            onChange={(e) => e.target.files?.[0] && void importFile(e.target.files[0])}
+          />
+          <Button size="sm" variant="outline" onClick={() => file.current?.click()}>
+            <FileUp /> Import G-code
+          </Button>
+        </div>
+        {jobs.length === 0 && (
+          <p className="text-muted-foreground">No jobs yet. Ask the assistant or import G-code.</p>
+        )}
+        <ul className="max-h-48 space-y-1 overflow-auto">
+          {jobs.map((j) => (
+            <li key={j.id}>
+              <button
+                type="button"
+                onClick={() => selectJob(j.id)}
+                className={cn(
+                  'flex w-full items-center gap-2 rounded border px-2 py-1.5 text-left hover:bg-muted',
+                  j.id === selectedJobId && 'border-primary bg-primary/10',
+                )}
+              >
+                <span className="flex-1 truncate font-medium">{j.name}</span>
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  rev {j.currentRevision?.revision}
+                </span>
+                {j.lastValidation && (
+                  <Badge tone={j.lastValidation.ok ? 'ok' : 'danger'}>
+                    {j.lastValidation.ok ? 'valid' : `${j.lastValidation.errors} err`}
+                  </Badge>
+                )}
+                {j.lastExecution && (
+                  <Badge
+                    tone={
+                      j.lastExecution.status === 'completed'
+                        ? 'ok'
+                        : j.lastExecution.status === 'running'
+                          ? 'primary'
+                          : 'warn'
+                    }
+                  >
+                    {j.lastExecution.status}
+                  </Badge>
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {selected && selected.currentRevision && (
+        <section aria-label="Job details" className="space-y-2 border-t pt-3">
+          <div className="flex items-center gap-2">
+            <h3 className="flex-1 font-semibold">{selected.name}</h3>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                act(
+                  () => api.post(`/api/revisions/${selected.currentRevision?.id}/validate`),
+                  'Validated',
+                )
+              }
+            >
+              Validate
+            </Button>
+            <Button
+              size="sm"
+              onClick={() =>
+                act(
+                  () =>
+                    api.post(`/api/revisions/${selected.currentRevision?.id}/request-execution`),
+                  'Execution requested',
+                )
+              }
+            >
+              Request execution
+            </Button>
+          </div>
+          {preview && preview.jobId === selected.id && (
+            <>
+              <div className="grid grid-cols-3 gap-2 font-mono text-xs">
+                <Stat label="Lines" value={preview.report.stats.lines} />
+                <Stat
+                  label="Cut length"
+                  value={`${Math.round(preview.report.stats.feedLengthMm)} mm`}
+                />
+                <Stat
+                  label="Est. time"
+                  value={`${Math.max(1, Math.round(preview.report.stats.estimatedSeconds / 60))} min`}
+                />
+                {preview.report.cutBounds && (
+                  <>
+                    <Stat
+                      label="X"
+                      value={`${preview.report.cutBounds.min.x.toFixed(1)}…${preview.report.cutBounds.max.x.toFixed(1)}`}
+                    />
+                    <Stat
+                      label="Y"
+                      value={`${preview.report.cutBounds.min.y.toFixed(1)}…${preview.report.cutBounds.max.y.toFixed(1)}`}
+                    />
+                    <Stat label="Z min" value={preview.report.cutBounds.min.z.toFixed(2)} />
+                  </>
+                )}
+              </div>
+              <Diagnostics items={preview.report.diagnostics} />
+            </>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string | number }) {
+  return (
+    <div className="rounded border px-2 py-1">
+      <div className="text-[10px] text-muted-foreground uppercase">{label}</div>
+      <div>{value}</div>
+    </div>
+  );
+}
+
+export function Diagnostics({ items }: { items: Diagnostic[] }) {
+  if (items.length === 0) return <p className="text-xs text-ok">No findings.</p>;
+  return (
+    <ul className="space-y-1" data-testid="diagnostics">
+      {items.map((d, i) => (
+        <li key={`${d.code}-${i}`} className="flex gap-2 text-xs">
+          <Badge tone={SEVERITY_TONE[d.severity]} className="shrink-0">
+            {d.severity}
+          </Badge>
+          <span>
+            {d.message}
+            {d.line ? <span className="text-muted-foreground"> (line {d.line})</span> : null}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ApprovalCard({ approval, manualSpindle }: { approval: Approval; manualSpindle: boolean }) {
+  const { act, state } = useStore();
+  const [spindle, setSpindle] = useState(false);
+  const [clear, setClear] = useState(false);
+  const ready = state?.machine.ready ?? false;
+  const approved = approval.status === 'approved';
+  return (
+    <div
+      data-testid="approval-card"
+      className={cn(
+        'space-y-2 rounded border p-2',
+        approved ? 'border-ok/50 bg-ok/5' : 'border-warn/50 bg-warn/5',
+      )}
+    >
+      <div className="flex items-center gap-2">
+        <ShieldCheck className={cn('size-4', approved ? 'text-ok' : 'text-warn')} />
+        <span className="flex-1 font-medium">
+          {approval.jobName}{' '}
+          <span className="font-mono text-[11px] text-muted-foreground">
+            rev {approval.revision}
+          </span>
+        </span>
+        <Badge tone={approved ? 'ok' : 'warn'}>{approval.status}</Badge>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Requested by{' '}
+        {approval.requestedBy.kind === 'ai'
+          ? 'the AI assistant'
+          : approval.requestedBy.kind === 'mcp'
+            ? 'an MCP client'
+            : 'you'}
+        .{approval.warnings.length > 0 && ` Warnings: ${approval.warnings.join('; ')}`}
+      </p>
+      {!approved ? (
+        <div className="flex gap-2">
+          <Button
+            size="sm"
+            disabled={!ready}
+            title={
+              ready ? 'Binds the approval to the current setup' : 'Machine must be READY to approve'
+            }
+            onClick={() => act(() => api.post(`/api/approvals/${approval.id}/approve`), 'Approved')}
+          >
+            <CheckCircle2 /> Approve
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              act(() =>
+                api.post(`/api/approvals/${approval.id}/reject`, {
+                  reason: 'Rejected by operator',
+                }),
+              )
+            }
+          >
+            <XCircle /> Reject
+          </Button>
+          {!ready && (
+            <span className="self-center text-[11px] text-muted-foreground">
+              Complete setup first.
+            </span>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-1.5">
+          {manualSpindle && (
+            <label className="flex items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={spindle}
+                onChange={(e) => setSpindle(e.target.checked)}
+              />{' '}
+              Spindle switched on manually (M3 has no effect)
+            </label>
+          )}
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={clear} onChange={(e) => setClear(e.target.checked)} />{' '}
+            Work area clear, workpiece clamped
+          </label>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              disabled={!clear || (manualSpindle && !spindle) || !ready}
+              onClick={() =>
+                act(
+                  () =>
+                    api.post(`/api/approvals/${approval.id}/start`, {
+                      spindleConfirmed: spindle || !manualSpindle,
+                    }),
+                  'Job started',
+                )
+              }
+            >
+              <Play /> Start job
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                act(() =>
+                  api.post(`/api/approvals/${approval.id}/reject`, {
+                    reason: 'Withdrawn by operator',
+                  }),
+                )
+              }
+            >
+              Withdraw
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

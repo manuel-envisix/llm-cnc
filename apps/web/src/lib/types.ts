@@ -1,0 +1,187 @@
+// UI-side view types mirroring the server's JSON (kept loose on purpose: the server validates).
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface MachineStatus {
+  activeState: string;
+  subState?: number;
+  mpos: Vec3;
+  wco: Vec3;
+  feedRate: number;
+  spindleSpeed: number;
+  overrides: { feed: number; rapid: number; spindle: number };
+  pins: { limitX: boolean; limitY: boolean; limitZ: boolean; probe: boolean };
+}
+
+export interface MachineSnapshot {
+  state: string;
+  flags: { xyHomed: boolean; zReferenced: boolean; workOffsetValid: boolean; statusFresh: boolean };
+  ready: boolean;
+  notReadyReasons: string[];
+  status: MachineStatus | null;
+  alarm: { code: number; message: string } | null;
+  lastError: { code: number; message: string } | null;
+  adapter: { kind: 'simulation' | 'grbl'; description: string };
+  installedToolId: string | null;
+  program: {
+    totalLines: number;
+    completedLines: number;
+    currentLine: number | null;
+    approvalId: string;
+  } | null;
+  armed?: boolean;
+}
+
+export interface Tool {
+  id: string;
+  name: string;
+  type: string;
+  diameterMm: number;
+  feedRateMmPerMin: number | null;
+  plungeRateMmPerMin: number | null;
+  depthPerPassMm: number | null;
+}
+
+export interface Workpiece {
+  widthMm: number;
+  depthMm: number;
+  thicknessMm: number;
+  material: string;
+}
+
+export interface WorkspaceState {
+  workpiece: Workpiece;
+  tools: Tool[];
+  installedTool: Tool | null;
+  touchPlateThicknessMm: number | null;
+}
+
+export interface SimState {
+  speed: string;
+  virtualTimeMs: number;
+  physicalTip: Vec3;
+  physicalToMachineOffset: Vec3 | null;
+  tool: { diameterMm: number; lengthOffsetMm: number };
+  touchPlate: { thicknessMm: number } | null;
+  stock: {
+    origin: Vec3;
+    size: Vec3;
+    material: string;
+    revision: number;
+    resolutionMm: number;
+    cols: number;
+    rows: number;
+  } | null;
+  warnings: { kind: string; message: string; line: number | null }[];
+}
+
+export interface Diagnostic {
+  severity: 'error' | 'warning' | 'info';
+  code: string;
+  message: string;
+  line?: number;
+}
+
+export interface JobSummary {
+  id: string;
+  name: string;
+  source: string;
+  updatedAt: string;
+  currentRevision: {
+    id: string;
+    revision: number;
+    lineCount: number;
+    createdBy: { kind: string };
+  } | null;
+  lastValidation: { ok: boolean; errors: number; warnings: number } | null;
+  lastExecution: Execution | null;
+}
+
+export interface Execution {
+  id: string;
+  jobId: string;
+  status: 'running' | 'completed' | 'failed' | 'stopped';
+  totalLines: number;
+  completedLines: number;
+  error: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface Approval {
+  id: string;
+  jobId: string;
+  jobName: string;
+  revisionId: string;
+  revision: number;
+  status: string;
+  requestedBy: { kind: string; id: string };
+  requestedAt: string;
+  reason: string | null;
+  validationOk: boolean;
+  warnings: string[];
+}
+
+export interface Preview {
+  revisionId: string;
+  jobId: string;
+  segmentStride: number;
+  segments: number[];
+  report: {
+    ok: boolean;
+    diagnostics: Diagnostic[];
+    workBounds: { min: Vec3; max: Vec3 } | null;
+    cutBounds: { min: Vec3; max: Vec3 } | null;
+    stats: {
+      lines: number;
+      segments: number;
+      feedLengthMm: number;
+      rapidLengthMm: number;
+      estimatedSeconds: number;
+    };
+  };
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  createdAt: string;
+  toolCalls?: { name: string; ok: boolean; input: unknown; result: unknown }[];
+}
+
+export interface ProfileView {
+  id: string;
+  name: string;
+  axes: Record<
+    'X' | 'Y' | 'Z',
+    { travelMm: number; maxRateMmPerMin: number; limitSwitch: boolean }
+  >;
+  spindle: { control: 'manual' | 'grbl'; maxRpm: number };
+  safety: { zEnvelopeTrusted: boolean; defaultSafeZMm: number };
+}
+
+export interface ServerState {
+  mode: 'simulation' | 'hardware';
+  armed: boolean;
+  machine: MachineSnapshot;
+  workspace: WorkspaceState;
+  simulation: SimState | null;
+  assistant: { id: string; label: string; busy: boolean };
+  execution: Execution | null;
+  profile: ProfileView;
+}
+
+export interface HeightmapPayload {
+  cols: number;
+  rows: number;
+  resolutionMm: number;
+  origin: Vec3;
+  size: Vec3;
+  revision: number;
+  depthScaleMm: number;
+  data: string;
+}

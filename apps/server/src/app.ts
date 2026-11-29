@@ -68,6 +68,7 @@ export function buildApp(ctx: AppContext): FastifyInstance {
   const app = Fastify({
     logger: config.logLevel === 'silent' ? false : { level: config.logLevel },
     bodyLimit: 12 * 1024 * 1024,
+    disableRequestLogging: config.logLevel !== 'debug' && config.logLevel !== 'trace',
   });
   const startedAt = performance.now();
   const op = () => ({ actor: LOCAL_OPERATOR, lease: runtime.lease });
@@ -337,7 +338,12 @@ export function buildApp(ctx: AppContext): FastifyInstance {
   );
   app.post(
     '/api/approvals/:id/start',
-    handle((_b, p) => jobs.start(p.id ?? '', LOCAL_OPERATOR)),
+    handle((body, p) => {
+      const { spindleConfirmed } = z
+        .object({ spindleConfirmed: z.boolean().default(false) })
+        .parse(body);
+      return jobs.start(p.id ?? '', LOCAL_OPERATOR, { spindleConfirmed });
+    }),
   );
   app.get('/api/executions', async () => jobs.listExecutions());
   app.get('/api/audit', async () => store.recentAudit(200));
@@ -457,9 +463,8 @@ export function buildApp(ctx: AppContext): FastifyInstance {
       const stock = sim.adapter.stock;
       const status = controller.getSnapshot().status;
       if (!stock || !status) throw new Error('No stock or no machine status');
-      const physical = sim.adapter.physicalPosition();
       const tip = sim.adapter.tipPosition();
-      const off = { x: physical.x - status.mpos.x, y: physical.y - status.mpos.y };
+      const off = sim.adapter.physicalToMachineOffset();
       // Clearance: 10 mm above where the touch plate will sit on the stock.
       const plate = sim.adapter.virtualTouchPlate?.thicknessMm ?? 0;
       const targetTipZ = stock.topZ + plate + 10;

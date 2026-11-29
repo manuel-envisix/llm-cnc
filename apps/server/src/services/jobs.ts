@@ -349,9 +349,15 @@ export class JobService {
   // ---- execution --------------------------------------------------------------------------
 
   /** Starts an approved job. Resolves once streaming has begun; completion arrives as events. */
-  start(approvalId: string, actor: Actor): ExecutionRecord {
+  start(approvalId: string, actor: Actor, confirm: { spindleConfirmed: boolean }): ExecutionRecord {
     if (actor.kind !== 'operator')
       throw new JobError('FORBIDDEN', 'Only the local operator can start a job');
+    if (this.profile.spindle.control === 'manual' && !confirm.spindleConfirmed) {
+      throw new JobError(
+        'SPINDLE_NOT_CONFIRMED',
+        'Confirm that the spindle has been switched on manually (M3 has no effect on this machine)',
+      );
+    }
     this.expireApprovals();
     const approval = this.requireApproval(approvalId);
     if (approval.status !== 'approved')

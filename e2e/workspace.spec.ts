@@ -4,29 +4,24 @@ test.describe('workspace shell', () => {
   test('shows simulation mode and an online server', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByTestId('mode-badge')).toHaveText('SIMULATION');
-    await expect(page.getByTestId('server-status')).toContainText('Server: online');
-    await expect(page.getByTestId('server-status')).toContainText('Machine: DISCONNECTED');
+    await expect(page.getByTestId('server-status')).toContainText('online');
+    await expect(page.getByTestId('machine-state')).toBeVisible();
   });
 
   test('labels software stop distinctly from the physical emergency stop', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('button', { name: 'Software stop' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Software stop/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /emergency/i })).toHaveCount(0);
+    await expect(page.getByText(/Physical E-stop is hardware only/)).toBeVisible();
   });
 
-  test('renders the main workspace panels', async ({ page }) => {
+  test('renders the main workspace areas', async ({ page }) => {
     await page.goto('/');
-    for (const name of [
-      'Position',
-      'Jog',
-      'Jobs',
-      'Tools',
-      'Workspace',
-      'Execution',
-      'Camera',
-      'Assistant',
-    ]) {
-      await expect(page.getByRole('region', { name })).toBeVisible();
+    for (const name of ['Setup', 'Position', 'Workspace', 'Execution']) {
+      await expect(page.getByRole('region', { name, exact: true })).toBeVisible();
+    }
+    for (const tab of ['Assistant', 'Workpiece & tools', 'Camera', 'Console', 'Simulation']) {
+      await expect(page.getByRole('tab', { name: tab })).toBeVisible();
     }
   });
 });

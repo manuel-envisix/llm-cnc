@@ -1,98 +1,105 @@
-import { Panel, Placeholder } from '@/components/panel';
+import { X } from 'lucide-react';
+import { AssistantPanel } from '@/components/assistant-panel';
+import { CameraPanel } from '@/components/camera-panel';
+import { ConsolePanel } from '@/components/console-panel';
+import { ExecutionBar } from '@/components/execution-bar';
+import { JobsPanel } from '@/components/jobs-panel';
+import { PositionPanel } from '@/components/position-panel';
+import { SetupPanel } from '@/components/setup-panel';
+import { SimPanel } from '@/components/sim-panel';
 import { StatusBar } from '@/components/status-bar';
-import { Button } from '@/components/ui/button';
-import { useServerStatus } from '@/hooks/use-server-status';
-
-const AXES = ['X', 'Y', 'Z'] as const;
+import { Tabs } from '@/components/ui/tabs';
+import { WorkpiecePanel } from '@/components/workpiece-panel';
+import { Workspace3D } from '@/components/workspace-3d';
+import { cn } from '@/lib/utils';
+import { StoreProvider, useStore } from '@/state/store';
 
 export function App() {
-  const server = useServerStatus();
+  return (
+    <StoreProvider>
+      <Layout />
+    </StoreProvider>
+  );
+}
 
+function Layout() {
+  const { approvals } = useStore();
+  const pending = approvals.filter((a) => a.status === 'pending' || a.status === 'approved').length;
   return (
     <div className="flex h-full flex-col">
-      <StatusBar server={server} />
-
-      <main className="grid min-h-0 flex-1 grid-cols-1 gap-2 p-2 md:grid-cols-[260px_1fr] xl:grid-cols-[280px_1fr_360px]">
-        {/* Left column: position, jog, jobs, tools */}
+      <StatusBar />
+      <main className="grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-auto p-2 md:grid-cols-[300px_1fr] xl:grid-cols-[300px_1fr_400px]">
         <div className="flex min-h-0 flex-col gap-2">
-          <Panel title="Position" phase={4}>
-            <table className="w-full font-mono text-sm">
-              <thead>
-                <tr className="text-left text-xs text-muted-foreground">
-                  <th className="font-normal">Axis</th>
-                  <th className="text-right font-normal">Work</th>
-                  <th className="text-right font-normal">Machine</th>
-                </tr>
-              </thead>
-              <tbody>
-                {AXES.map((axis) => (
-                  <tr key={axis}>
-                    <td className="py-0.5 font-semibold">{axis}</td>
-                    <td className="text-right text-muted-foreground">—</td>
-                    <td className="text-right text-muted-foreground">—</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Panel>
-          <Panel title="Jog" phase={6}>
-            <Placeholder>Jog controls appear once the simulated machine is available.</Placeholder>
-          </Panel>
-          <Panel title="Jobs" phase={5} className="flex-1">
-            <Placeholder>No jobs. G-code import arrives in Phase 5.</Placeholder>
-          </Panel>
-          <Panel title="Tools" phase={10}>
-            <Placeholder>Tool library not configured.</Placeholder>
-          </Panel>
+          <SetupPanel />
+          <PositionPanel />
         </div>
-
-        {/* Centre: 3D workspace + execution */}
-        <div className="flex min-h-[420px] flex-col gap-2">
-          <Panel title="Workspace" phase={6} className="flex-1">
-            <div className="flex h-full items-center justify-center rounded border border-dashed">
-              <Placeholder>
-                3D workspace (Three.js) — machine envelope, stock and toolpaths.
-              </Placeholder>
-            </div>
-          </Panel>
-          <Panel title="Execution" phase={5}>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button disabled>Start</Button>
-              <Button variant="warn" disabled title="GRBL feed hold (!) — resumable">
-                Feed hold
-              </Button>
-              <Button variant="secondary" disabled>
-                Resume
-              </Button>
-              <Button
-                variant="danger"
-                disabled
-                title="Feed hold, flush and soft reset. Not a physical emergency stop."
-              >
-                Software stop
-              </Button>
-              <span className="text-xs text-muted-foreground">
-                Physical E-stop is hardware only — behaviour on the target machine not yet verified.
-              </span>
-            </div>
-          </Panel>
+        <div className="flex min-h-[460px] flex-col gap-2">
+          <section
+            aria-label="Workspace"
+            className="min-h-0 flex-1 overflow-hidden rounded-md border bg-panel"
+          >
+            <Workspace3D />
+          </section>
+          <ExecutionBar />
         </div>
-
-        {/* Right column: camera + assistant */}
-        <div className="flex min-h-0 flex-col gap-2 md:col-span-2 xl:col-span-1">
-          <Panel title="Camera" phase={11}>
-            <div className="flex aspect-video items-center justify-center rounded border border-dashed">
-              <Placeholder>No camera source.</Placeholder>
-            </div>
-          </Panel>
-          <Panel title="Assistant" phase={8} className="flex-1">
-            <Placeholder>
-              The AI assistant creates structured job specifications. It cannot move the machine;
-              every execution needs your local approval.
-            </Placeholder>
-          </Panel>
+        <div className="flex min-h-[520px] flex-col gap-2 md:col-span-2 xl:col-span-1">
+          <Tabs
+            className="min-h-[300px] flex-1"
+            tabs={[
+              { id: 'assistant', label: 'Assistant', content: <AssistantPanel /> },
+              {
+                id: 'jobs',
+                label: (
+                  <span>
+                    Jobs
+                    {pending > 0 && (
+                      <span className="ml-1 rounded bg-warn px-1 text-[10px] text-black">
+                        {pending}
+                      </span>
+                    )}
+                  </span>
+                ),
+                content: <JobsPanel />,
+              },
+              { id: 'setup', label: 'Workpiece & tools', content: <WorkpiecePanel /> },
+              { id: 'camera', label: 'Camera', content: <CameraPanel /> },
+            ]}
+          />
+          <Tabs
+            className="h-56 shrink-0"
+            tabs={[
+              { id: 'console', label: 'Console', content: <ConsolePanel /> },
+              { id: 'sim', label: 'Simulation', content: <SimPanel /> },
+            ]}
+          />
         </div>
       </main>
+      <Toasts />
+    </div>
+  );
+}
+
+function Toasts() {
+  const { toasts, dismissToast } = useStore();
+  return (
+    <div
+      className="pointer-events-none fixed bottom-3 left-1/2 z-50 flex -translate-x-1/2 flex-col gap-2"
+      role="status"
+    >
+      {toasts.map((t) => (
+        <div
+          key={t.id}
+          className={cn(
+            'pointer-events-auto flex max-w-xl items-start gap-2 rounded-md border px-3 py-2 text-sm shadow-lg',
+            t.kind === 'error' ? 'border-danger/60 bg-panel text-danger' : 'bg-panel',
+          )}
+        >
+          <span className="flex-1">{t.text}</span>
+          <button type="button" aria-label="Dismiss" onClick={() => dismissToast(t.id)}>
+            <X className="size-4" />
+          </button>
+        </div>
+      ))}
     </div>
   );
 }

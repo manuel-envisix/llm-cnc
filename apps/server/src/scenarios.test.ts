@@ -124,7 +124,9 @@ describe('JONAS demo: assistant → validate → preview → approve → execute
     expect(approval).toMatchObject({ status: 'pending', requestedBy: { kind: 'ai' } });
 
     expect((await h.call('POST', `/api/approvals/${approval.id}/approve`)).status).toBe(200);
-    const started = await h.call('POST', `/api/approvals/${approval.id}/start`);
+    const started = await h.call('POST', `/api/approvals/${approval.id}/start`, {
+      spindleConfirmed: true,
+    });
     expect(started.status, JSON.stringify(started.json)).toBe(200);
 
     const execution = await waitForExecution(h, 60 * 60_000);
@@ -161,7 +163,9 @@ describe('safety scenarios', () => {
     expect(
       (await h.call('POST', `/api/approvals/${approval.id}/reject`, { reason: 'not now' })).status,
     ).toBe(200);
-    const start = await h.call('POST', `/api/approvals/${approval.id}/start`);
+    const start = await h.call('POST', `/api/approvals/${approval.id}/start`, {
+      spindleConfirmed: true,
+    });
     expect(start.status).toBe(409);
     expect(start.json.error).toBe('NOT_APPROVED');
   }, 60_000);
@@ -177,7 +181,10 @@ describe('safety scenarios', () => {
     await h.advance(500);
     const [approval] = (await h.call('GET', '/api/approvals')).json;
     expect(approval.status).toBe('invalidated');
-    expect((await h.call('POST', `/api/approvals/${req.json.id}/start`)).status).toBe(409);
+    expect(
+      (await h.call('POST', `/api/approvals/${req.json.id}/start`, { spindleConfirmed: true }))
+        .status,
+    ).toBe(409);
   }, 60_000);
 
   it('cannot approve while the machine is not ready (unknown state blocks)', async () => {
@@ -200,7 +207,10 @@ describe('safety scenarios', () => {
         `/api/revisions/${job.currentRevision.id}/request-execution`,
       );
       await h.call('POST', `/api/approvals/${req.json.id}/approve`);
-      expect((await h.call('POST', `/api/approvals/${req.json.id}/start`)).status).toBe(200);
+      expect(
+        (await h.call('POST', `/api/approvals/${req.json.id}/start`, { spindleConfirmed: true }))
+          .status,
+      ).toBe(200);
       await h.advance(20_000);
       await h.call('POST', '/api/sim/failure', failure);
       const execution = await waitForExecution(h, 60_000);
