@@ -37,6 +37,14 @@ answer into the relevant doc or ADR and delete the entry.
 | C5 | Does binding CNCjs to `127.0.0.1` with `--allow-remote-access=false` fully prevent LAN access? |
 | C6 | Packaging: run CNCjs from npm (`cncjs` global) or vendored as a pinned dependency of the server? |
 
+## G-code handling (decisions taken in Phase 3, revisit if needed)
+
+| # | Decision / question |
+|---|---|
+| G1 | Jobs reject `G10`, `G92*`, `G28/G30`, `G53` and `G38.x`: offsets, stored positions and probing are handled by Envisix workflows, not inside programs. Revisit if imported CAM output commonly uses `G53` for safe retracts. |
+| G2 | `G93` inverse time is rejected; `G43.1` is a warning. |
+| G3 | The interpreter is profile-agnostic; spindle (`M3/M5` no effect), coolant and envelope checks belong to `packages/validation` (Phase 5). |
+
 ## Simulation
 
 | # | Question |

@@ -81,7 +81,26 @@ move away from a limit switch. Not exposed to AI/MCP.
 
 AI/MCP can additionally only *read* state and *request* operations that end in an approval request.
 
-## 5. Mapping from GRBL
+## 5. Implementation rules (`MachineController`, Phase 3)
+
+- **Actors.** `operator` (local UI) and `system` may change machine state. `ai` and `mcp` may only
+  `readSettings` and `feedHold`; everything else is rejected with `FORBIDDEN_ACTOR`.
+- **Exclusive control.** One control lease at a time (`acquireControl`). Every command except the
+  safety set (`feedHold`, `softStop`, `softReset`, `readSettings`) needs the lease token.
+- **Serialization.** Queued commands run one at a time; legality is checked when a command is issued
+  **and again** when it leaves the queue.
+- **Jogging.** While X/Y are not homed, jog feed is capped (default 25 % of the slowest axis max
+  rate — 62.5 mm/min on the target machine). Once homed, X/Y jogs that would leave the envelope are
+  rejected (`OUT_OF_ENVELOPE`); Z is not checked while `safety.zEnvelopeTrusted` is false.
+- **Homing** clears the work-offset and Z-reference flags; X/Y must be zeroed again afterwards.
+  X/Y work zero set before homing does not count as valid when the profile requires homing.
+- **Software stop** = feed hold, then soft reset after a settle time (default 500 ms). References
+  are lost; a reset during motion puts GRBL into ALARM 3.
+- **Console.** Any console line other than a pure query (`$$ $# $G $I $N $C ?`) invalidates the
+  Z reference and work offsets, because Envisix cannot know what it changed.
+- **Alarm** is cleared from the snapshot when a later status report is not `Alarm`.
+
+## 6. Mapping from GRBL
 
 | GRBL `activeState` | Envisix state |
 |---|---|

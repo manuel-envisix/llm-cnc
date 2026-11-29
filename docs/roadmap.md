@@ -9,8 +9,9 @@ Created 2026-11-29. Target repo: `github.com/manuel-envisix/llm-cnc`.
 | 0 — Prerequisites & repo bootstrap | done (2026-11-29) |
 | 1 — Architecture docs & safety model | done (2026-11-29), awaiting review |
 | 2 — Monorepo scaffold & tooling | done (2026-11-29) |
-| 3 — Core domain: profiles, G-code, machine-core | next |
-| 4 – 13 | not started |
+| 3 — Core domain: profiles, G-code, machine-core | done (2026-11-29) |
+| 4 — Digital twin simulator | next |
+| 5 – 13 | not started |
 
 This plan turns the two brief documents (core product brief + "Digital Twin, Simulation and
 Containerization" addendum) into phased, verifiable work. It is meant to live in the repo and be

@@ -7,8 +7,9 @@ server in a single local-first web application. Describe what you want to make
 ("Engrave the name JONAS into this wooden board, centred, 3 mm deep"), get a validated machining job,
 preview it on a digital twin, and run it on a real machine only after explicit local approval.
 
-> **Status: early foundation (Phase 2 of the [roadmap](docs/roadmap.md)).** The workspace, tooling and
-> architecture documents exist; machine control, simulation, CAM and AI are not implemented yet.
+> **Status: early foundation (Phase 3 of the [roadmap](docs/roadmap.md)).** Tooling, architecture
+> documents, machine profiles, a GRBL-compatible G-code interpreter and the machine-control core
+> exist; the simulator, CAM, AI and UI integration are not implemented yet.
 > Nothing in this repository connects to physical hardware.
 
 ## Principles
@@ -52,7 +53,9 @@ apps/
   server/      Node.js API + WebSocket server (Fastify)
   web/         React workspace (Vite, Tailwind CSS, shadcn/ui)
 packages/
-  shared/      Shared types and schemas
+  shared/        Shared types, zod schemas, machine profiles (incl. target machine seed)
+  gcode/         GRBL 1.1-compatible parser/interpreter: modal state, arcs, bounds, diagnostics
+  machine-core/  Adapter/transport/clock/camera/probe interfaces, MachineController, contract tests
 docs/          Architecture, safety model, ADRs, roadmap
 e2e/           Playwright tests
 ```
