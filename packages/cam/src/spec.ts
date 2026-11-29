@@ -1,0 +1,110 @@
+import { z } from 'zod';
+
+/**
+ * Structured machining specification. This is what the AI assistant (or the UI) produces; CAM turns
+ * it into G-code deterministically. All lengths in mm, feeds in mm/min.
+ *
+ * Work origin convention: X0 Y0 at the stock's front-left corner, Z0 on the stock top surface,
+ * X to the right, Y to the back, negative Z into the material.
+ */
+const mm = z.number().finite();
+const positiveMm = mm.positive();
+
+const PointSchema = z.object({ xMm: mm, yMm: mm });
+
+const RectSchema = z.object({
+  kind: z.literal('rect'),
+  /** Front-left corner. */
+  xMm: mm,
+  yMm: mm,
+  widthMm: positiveMm,
+  heightMm: positiveMm,
+});
+const CircleSchema = z.object({
+  kind: z.literal('circle'),
+  cxMm: mm,
+  cyMm: mm,
+  radiusMm: positiveMm,
+});
+
+export const ShapeSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('line'), from: PointSchema, to: PointSchema }),
+  RectSchema,
+  CircleSchema,
+  z.object({
+    kind: z.literal('polyline'),
+    points: z.array(PointSchema).min(2).max(10_000),
+    closed: z.boolean().default(false),
+  }),
+]);
+export type Shape = z.infer<typeof ShapeSchema>;
+
+const PlacementSchema = z.discriminatedUnion('anchor', [
+  /** Centred on the stock. */
+  z.object({ anchor: z.literal('center') }),
+  /** Centre of the content at a work-coordinate point. */
+  z.object({ anchor: z.literal('point'), xMm: mm, yMm: mm }),
+]);
+
+export const OperationSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('engrave-text'),
+    text: z.string().trim().min(1).max(40),
+    depthMm: positiveMm,
+    /** Cap height. Omit to fit the stock automatically. */
+    heightMm: positiveMm.optional(),
+    letterSpacing: z.number().min(0).max(2).optional(),
+    placement: PlacementSchema.default({ anchor: 'center' }),
+  }),
+  z.object({
+    type: z.literal('contour'),
+    shape: ShapeSchema,
+    depthMm: positiveMm,
+    /** `on` follows the line; `inside`/`outside` offset closed rect/circle shapes by the tool radius. */
+    side: z.enum(['on', 'inside', 'outside']).default('on'),
+  }),
+  z.object({
+    type: z.literal('pocket'),
+    shape: z.discriminatedUnion('kind', [RectSchema, CircleSchema]),
+    depthMm: positiveMm,
+    stepoverPercent: z.number().min(10).max(90).default(40),
+  }),
+  z.object({
+    type: z.literal('engrave-svg'),
+    svg: z.string().min(10).max(500_000),
+    /** Target width of the drawing; height scales proportionally. */
+    widthMm: positiveMm,
+    depthMm: positiveMm,
+    placement: PlacementSchema.default({ anchor: 'center' }),
+  }),
+]);
+export type Operation = z.infer<typeof OperationSchema>;
+
+export const MachiningSpecSchema = z.object({
+  version: z.literal(1),
+  name: z.string().trim().min(1).max(100),
+  stock: z.object({
+    widthMm: positiveMm,
+    depthMm: positiveMm,
+    thicknessMm: positiveMm,
+    material: z.string().max(50).default('wood'),
+  }),
+  workOrigin: z.literal('stock-front-left-top').default('stock-front-left-top'),
+  tool: z.object({
+    id: z.string().optional(),
+    name: z.string().optional(),
+    type: z.enum(['flat-end-mill', 'ball-end-mill', 'v-bit']).default('flat-end-mill'),
+    diameterMm: positiveMm.max(50),
+  }),
+  cutting: z.object({
+    feedRateMmPerMin: positiveMm.max(20_000),
+    plungeRateMmPerMin: positiveMm.max(5_000),
+    depthPerPassMm: positiveMm.max(50),
+    safeZMm: positiveMm.max(50),
+    /** Only for machines whose spindle GRBL controls; omit for manual spindles. */
+    spindleRpm: z.number().positive().optional(),
+  }),
+  operations: z.array(OperationSchema).min(1).max(20),
+});
+export type MachiningSpec = z.infer<typeof MachiningSpecSchema>;
+export type MachiningSpecInput = z.input<typeof MachiningSpecSchema>;

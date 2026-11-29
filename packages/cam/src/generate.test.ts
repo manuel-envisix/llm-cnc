@@ -1,0 +1,136 @@
+import { hasErrors, interpret } from '@envisix/gcode';
+import { describe, expect, it } from 'vitest';
+import { JONAS_DEMO_SPEC } from './demo.ts';
+import { generateJob } from './generate.ts';
+import type { MachiningSpecInput } from './spec.ts';
+import { layoutText, unsupportedCharacters } from './stroke-font.ts';
+import { parsePathData, svgToPolylines } from './svg.ts';
+
+const withOps = (operations: MachiningSpecInput['operations']): MachiningSpecInput => ({
+  ...JONAS_DEMO_SPEC,
+  operations,
+});
+
+describe('JONAS demo job', () => {
+  const result = generateJob(JONAS_DEMO_SPEC);
+
+  it('generates valid, centred G-code within the stock', () => {
+    expect(result.ok).toBe(true);
+    expect(result.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+    const b = result.summary.bounds;
+    expect(b).not.toBeNull();
+    if (!b) return;
+    expect(b.minX).toBeGreaterThan(0);
+    expect(b.maxX).toBeLessThan(235);
+    expect(b.minY).toBeGreaterThan(0);
+    expect(b.maxY).toBeLessThan(145);
+    expect((b.minX + b.maxX) / 2).toBeCloseTo(117.5, 0);
+    expect((b.minY + b.maxY) / 2).toBeCloseTo(72.5, 0);
+    expect(b.minZ).toBe(-3);
+  });
+
+  it('cuts every stroke in three 1 mm passes', () => {
+    const strokes = layoutText('JONAS', { heightMm: 10 }).strokes.length;
+    expect(result.summary.passes).toBe(strokes * 3);
+    expect(result.gcode.filter((l) => l.startsWith('G1 Z-3 '))).toHaveLength(strokes);
+  });
+
+  it('is interpretable by the GRBL interpreter without errors and never sends spindle or M6 commands', () => {
+    const r = interpret(result.gcode);
+    expect(hasErrors(r)).toBe(false);
+    expect(r.cutBounds?.min.z).toBeCloseTo(-3);
+    expect(result.gcode.some((l) => /\bM[3456]\b/.test(l))).toBe(false);
+    // Rapids that move in X/Y happen only above the stock surface (vertical retracts may start below).
+    const xyRapids = r.segments.filter(
+      (seg) => seg.kind === 'rapid' && (seg.from.x !== seg.to.x || seg.from.y !== seg.to.y),
+    );
+    expect(xyRapids.length).toBeGreaterThan(0);
+    for (const s of xyRapids) {
+      expect(Math.min(s.from.z, s.to.z)).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it('is deterministic', () => {
+    expect(generateJob(JONAS_DEMO_SPEC).gcode).toEqual(result.gcode);
+  });
+
+  it('picks an automatic text height and reports it', () => {
+    expect(result.diagnostics.some((d) => d.code === 'AUTO_TEXT_HEIGHT')).toBe(true);
+  });
+});
+
+describe('CAM validation', () => {
+  it('rejects text that does not fit the stock', () => {
+    const r = generateJob(
+      withOps([{ type: 'engrave-text', text: 'JONAS', depthMm: 3, heightMm: 100 }]),
+    );
+    expect(r.ok).toBe(false);
+    expect(r.diagnostics.map((d) => d.code)).toContain('OUTSIDE_STOCK');
+  });
+
+  it('rejects unsupported characters', () => {
+    expect(unsupportedCharacters('Jonas €')).toEqual(['€']);
+    const r = generateJob(withOps([{ type: 'engrave-text', text: 'A€', depthMm: 1 }]));
+    expect(r.diagnostics.map((d) => d.code)).toContain('UNSUPPORTED_CHARACTER');
+  });
+
+  it('rejects cuts through the stock and malformed specs', () => {
+    expect(
+      generateJob(withOps([{ type: 'engrave-text', text: 'A', depthMm: 19 }])).diagnostics.map(
+        (d) => d.code,
+      ),
+    ).toContain('DEPTH_THROUGH_STOCK');
+    const bad = generateJob({ ...JONAS_DEMO_SPEC, tool: { diameterMm: -1 } });
+    expect(bad.ok).toBe(false);
+    expect(bad.diagnostics[0]?.code).toBe('SPEC_INVALID');
+  });
+
+  it('generates contours, outside offsets and pockets', () => {
+    const r = generateJob(
+      withOps([
+        {
+          type: 'contour',
+          shape: { kind: 'rect', xMm: 20, yMm: 20, widthMm: 50, heightMm: 30 },
+          depthMm: 2,
+          side: 'outside',
+        },
+        {
+          type: 'pocket',
+          shape: { kind: 'circle', cxMm: 150, cyMm: 70, radiusMm: 20 },
+          depthMm: 2,
+        },
+        {
+          type: 'contour',
+          shape: { kind: 'line', from: { xMm: 30, yMm: 130 }, to: { xMm: 200, yMm: 130 } },
+          depthMm: 1,
+        },
+      ]),
+    );
+    expect(r.ok).toBe(true);
+    expect(r.summary.bounds?.minX).toBeCloseTo(20 - 3, 3);
+    expect(hasErrors(interpret(r.gcode))).toBe(false);
+  });
+
+  it('engraves SVG geometry scaled to the requested width', () => {
+    const svg =
+      '<svg><rect x="0" y="0" width="100" height="50"/><path d="M10 10 L90 40 Z"/><circle cx="50" cy="25" r="10"/></svg>';
+    const r = generateJob(withOps([{ type: 'engrave-svg', svg, widthMm: 100, depthMm: 1 }]));
+    expect(r.ok).toBe(true);
+    expect((r.summary.bounds?.maxX ?? 0) - (r.summary.bounds?.minX ?? 0)).toBeCloseTo(103, 3);
+  });
+});
+
+describe('SVG parsing', () => {
+  it('parses relative commands and curves', () => {
+    const paths = parsePathData('m 0 0 l 10 0 v 10 h -10 z M 0 20 C 0 30 10 30 10 20');
+    expect(paths).toHaveLength(2);
+    expect(paths[0]?.at(-1)).toEqual([0, 0]);
+    expect(paths[1]?.at(-1)?.[0]).toBeCloseTo(10);
+  });
+
+  it('flips Y so the drawing is not mirrored', () => {
+    const { polylines, maxY } = svgToPolylines('<svg><line x1="0" y1="0" x2="0" y2="10"/></svg>');
+    expect(polylines[0]?.[1]).toEqual([0, -10]);
+    expect(maxY).toBeCloseTo(0);
+  });
+});

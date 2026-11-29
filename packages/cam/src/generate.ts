@@ -1,0 +1,438 @@
+import { layoutText, textWidthUnits, unsupportedCharacters, type Point2 } from './stroke-font.ts';
+import {
+  MachiningSpecSchema,
+  type MachiningSpec,
+  type MachiningSpecInput,
+  type Operation,
+  type Shape,
+} from './spec.ts';
+import { svgToPolylines } from './svg.ts';
+
+export interface CamDiagnostic {
+  severity: 'error' | 'warning' | 'info';
+  code: string;
+  message: string;
+  operation?: number;
+}
+
+/** A 2D path to cut at a given depth (work coordinates, mm). */
+export interface CutPath {
+  points: Point2[];
+  closed: boolean;
+  depthMm: number;
+  operation: number;
+}
+
+export interface CamResult {
+  ok: boolean;
+  spec: MachiningSpec | null;
+  gcode: string[];
+  paths: CutPath[];
+  diagnostics: CamDiagnostic[];
+  summary: {
+    passes: number;
+    cutLengthMm: number;
+    rapidLengthMm: number;
+    estimatedSeconds: number;
+    bounds: { minX: number; minY: number; maxX: number; maxY: number; minZ: number } | null;
+  };
+}
+
+const fmt = (v: number) => {
+  const s = (Math.round(v * 1000) / 1000).toFixed(3).replace(/\.?0+$/, '');
+  return s === '-0' ? '0' : s;
+};
+const dist = (a: Point2, b: Point2) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+const samePoint = (a: Point2, b: Point2) => dist(a, b) < 1e-6;
+
+function circlePoints(cx: number, cy: number, r: number): Point2[] {
+  const n = Math.max(24, Math.ceil((2 * Math.PI * r) / 1));
+  const pts: Point2[] = [];
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n) * 2 * Math.PI;
+    pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+  }
+  return pts;
+}
+
+function rectPoints(x: number, y: number, w: number, h: number): Point2[] {
+  return [
+    [x, y],
+    [x + w, y],
+    [x + w, y + h],
+    [x, y + h],
+    [x, y],
+  ];
+}
+
+function shapePaths(shape: Shape, offset: number): { points: Point2[]; closed: boolean } | null {
+  switch (shape.kind) {
+    case 'line':
+      return {
+        points: [
+          [shape.from.xMm, shape.from.yMm],
+          [shape.to.xMm, shape.to.yMm],
+        ],
+        closed: false,
+      };
+    case 'polyline': {
+      const pts = shape.points.map((p) => [p.xMm, p.yMm] as Point2);
+      const first = pts[0];
+      if (shape.closed && first) pts.push(first);
+      return { points: pts, closed: shape.closed };
+    }
+    case 'rect': {
+      const w = shape.widthMm + 2 * offset;
+      const h = shape.heightMm + 2 * offset;
+      if (w <= 0 || h <= 0) return null;
+      return { points: rectPoints(shape.xMm - offset, shape.yMm - offset, w, h), closed: true };
+    }
+    case 'circle': {
+      const r = shape.radiusMm + offset;
+      if (r <= 0) return null;
+      return { points: circlePoints(shape.cxMm, shape.cyMm, r), closed: true };
+    }
+  }
+}
+
+function autoTextHeight(spec: MachiningSpec, text: string, spacing: number): number {
+  const margin = Math.max(10, spec.stock.widthMm * 0.1);
+  const maxWidth = spec.stock.widthMm - 2 * margin - spec.tool.diameterMm;
+  const maxHeight = spec.stock.depthMm * 0.5;
+  const units = Math.max(textWidthUnits(text, spacing), 0.5);
+  return Math.max(1, Math.floor(Math.min(maxHeight, maxWidth / units) * 2) / 2);
+}
+
+function operationPaths(
+  spec: MachiningSpec,
+  op: Operation,
+  index: number,
+  diags: CamDiagnostic[],
+): CutPath[] {
+  const r = spec.tool.diameterMm / 2;
+  const center = (
+    w: number,
+    h: number,
+    placement: { anchor: 'center' } | { anchor: 'point'; xMm: number; yMm: number },
+  ) =>
+    placement.anchor === 'center'
+      ? { x: spec.stock.widthMm / 2 - w / 2, y: spec.stock.depthMm / 2 - h / 2 }
+      : { x: placement.xMm - w / 2, y: placement.yMm - h / 2 };
+
+  switch (op.type) {
+    case 'engrave-text': {
+      const bad = unsupportedCharacters(op.text);
+      if (bad.length > 0) {
+        diags.push({
+          severity: 'error',
+          code: 'UNSUPPORTED_CHARACTER',
+          message: `Characters not in the engraving font: ${bad.join(' ')}`,
+          operation: index,
+        });
+        return [];
+      }
+      const spacing = op.letterSpacing ?? 0.25;
+      const height = op.heightMm ?? autoTextHeight(spec, op.text, spacing);
+      if (op.heightMm === undefined) {
+        diags.push({
+          severity: 'info',
+          code: 'AUTO_TEXT_HEIGHT',
+          message: `Text height set to ${fmt(height)} mm to fit the stock`,
+          operation: index,
+        });
+      }
+      if (height < spec.tool.diameterMm * 5) {
+        diags.push({
+          severity: 'warning',
+          code: 'TEXT_SMALL_FOR_TOOL',
+          message: `Text height ${fmt(height)} mm is small for a ${fmt(spec.tool.diameterMm)} mm tool; letters may merge`,
+          operation: index,
+        });
+      }
+      const laid = layoutText(op.text, { heightMm: height, letterSpacing: spacing });
+      const origin = center(laid.widthMm, laid.heightMm, op.placement);
+      return laid.strokes.map((s) => ({
+        points: s.map(([x, y]) => [x + origin.x, y + origin.y] as Point2),
+        closed: s.length > 2 && samePoint(s[0] ?? [0, 0], s.at(-1) ?? [1, 1]),
+        depthMm: op.depthMm,
+        operation: index,
+      }));
+    }
+    case 'contour': {
+      const closed = op.shape.kind === 'rect' || op.shape.kind === 'circle';
+      if (op.side !== 'on' && !closed) {
+        diags.push({
+          severity: 'error',
+          code: 'OFFSET_NEEDS_CLOSED_SHAPE',
+          message: 'Inside/outside contours need a rectangle or circle',
+          operation: index,
+        });
+        return [];
+      }
+      const offset = op.side === 'inside' ? -r : op.side === 'outside' ? r : 0;
+      const path = shapePaths(op.shape, offset);
+      if (!path) {
+        diags.push({
+          severity: 'error',
+          code: 'SHAPE_TOO_SMALL',
+          message: 'Shape is too small for the tool',
+          operation: index,
+        });
+        return [];
+      }
+      return [{ ...path, depthMm: op.depthMm, operation: index }];
+    }
+    case 'pocket': {
+      const step = (spec.tool.diameterMm * op.stepoverPercent) / 100;
+      const paths: CutPath[] = [];
+      for (let k = 0; ; k++) {
+        const path = shapePaths(op.shape, -r - k * step);
+        if (!path) break;
+        paths.push({ ...path, depthMm: op.depthMm, operation: index });
+        if (k > 10_000) break;
+      }
+      if (paths.length === 0) {
+        diags.push({
+          severity: 'error',
+          code: 'SHAPE_TOO_SMALL',
+          message: 'Pocket is smaller than the tool',
+          operation: index,
+        });
+      }
+      // Cut from the centre outwards.
+      return paths.reverse();
+    }
+    case 'engrave-svg': {
+      let parsed;
+      try {
+        parsed = svgToPolylines(op.svg);
+      } catch (err) {
+        diags.push({
+          severity: 'error',
+          code: 'SVG_INVALID',
+          message: err instanceof Error ? err.message : String(err),
+          operation: index,
+        });
+        return [];
+      }
+      const w = parsed.maxX - parsed.minX;
+      const h = parsed.maxY - parsed.minY;
+      const scale = w > 0 ? op.widthMm / w : 1;
+      const origin = center(w * scale, h * scale, op.placement);
+      return parsed.polylines.map((pl) => ({
+        points: pl.map(
+          ([x, y]) =>
+            [(x - parsed.minX) * scale + origin.x, (y - parsed.minY) * scale + origin.y] as Point2,
+        ),
+        closed: pl.length > 2 && samePoint(pl[0] ?? [0, 0], pl.at(-1) ?? [1, 1]),
+        depthMm: op.depthMm,
+        operation: index,
+      }));
+    }
+  }
+}
+
+/** Orders paths greedily by nearest start point (reversing open paths when shorter). */
+function orderPaths(paths: CutPath[]): CutPath[] {
+  const remaining = [...paths];
+  const out: CutPath[] = [];
+  let cursor: Point2 = [0, 0];
+  while (remaining.length > 0) {
+    let best = 0;
+    let bestDist = Infinity;
+    let reverse = false;
+    remaining.forEach((p, i) => {
+      const s = p.points[0];
+      const e = p.points.at(-1);
+      if (!s || !e) return;
+      const ds = dist(cursor, s);
+      if (ds < bestDist) [best, bestDist, reverse] = [i, ds, false];
+      const de = dist(cursor, e);
+      if (!p.closed && de < bestDist) [best, bestDist, reverse] = [i, de, true];
+    });
+    const [picked] = remaining.splice(best, 1);
+    if (!picked) break;
+    const path = reverse ? { ...picked, points: [...picked.points].reverse() } : picked;
+    out.push(path);
+    cursor = path.points.at(-1) ?? cursor;
+  }
+  return out;
+}
+
+/**
+ * Deterministic CAM: validates a machining spec and generates GRBL-compatible G-code.
+ * Same input always yields byte-identical output.
+ */
+export function generateJob(input: MachiningSpecInput): CamResult {
+  const diagnostics: CamDiagnostic[] = [];
+  const parsed = MachiningSpecSchema.safeParse(input);
+  const empty: CamResult['summary'] = {
+    passes: 0,
+    cutLengthMm: 0,
+    rapidLengthMm: 0,
+    estimatedSeconds: 0,
+    bounds: null,
+  };
+  if (!parsed.success) {
+    for (const issue of parsed.error.issues) {
+      diagnostics.push({
+        severity: 'error',
+        code: 'SPEC_INVALID',
+        message: `${issue.path.join('.') || 'spec'}: ${issue.message}`,
+      });
+    }
+    return { ok: false, spec: null, gcode: [], paths: [], diagnostics, summary: empty };
+  }
+  const spec = parsed.data;
+  const { cutting, stock, tool } = spec;
+  const r = tool.diameterMm / 2;
+
+  if (cutting.depthPerPassMm > tool.diameterMm) {
+    diagnostics.push({
+      severity: 'warning',
+      code: 'DEEP_PASS',
+      message: `Depth per pass ${fmt(cutting.depthPerPassMm)} mm exceeds the tool diameter`,
+    });
+  }
+  if (cutting.plungeRateMmPerMin > cutting.feedRateMmPerMin) {
+    diagnostics.push({
+      severity: 'warning',
+      code: 'FAST_PLUNGE',
+      message: 'Plunge rate is higher than the feed rate',
+    });
+  }
+
+  let paths: CutPath[] = [];
+  spec.operations.forEach((op, i) => {
+    if (op.depthMm >= stock.thicknessMm) {
+      diagnostics.push({
+        severity: 'error',
+        code: 'DEPTH_THROUGH_STOCK',
+        message: `Depth ${fmt(op.depthMm)} mm reaches the stock thickness ${fmt(stock.thicknessMm)} mm`,
+        operation: i,
+      });
+    }
+    paths.push(...operationPaths(spec, op, i, diagnostics));
+  });
+
+  // Bounds including tool radius must stay on the stock.
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let minZ = 0;
+  for (const p of paths) {
+    minZ = Math.min(minZ, -p.depthMm);
+    for (const [x, y] of p.points) {
+      minX = Math.min(minX, x - r);
+      minY = Math.min(minY, y - r);
+      maxX = Math.max(maxX, x + r);
+      maxY = Math.max(maxY, y + r);
+    }
+  }
+  const bounds = paths.length > 0 ? { minX, minY, maxX, maxY, minZ } : null;
+  if (
+    bounds &&
+    (bounds.minX < -1e-6 ||
+      bounds.minY < -1e-6 ||
+      bounds.maxX > stock.widthMm + 1e-6 ||
+      bounds.maxY > stock.depthMm + 1e-6)
+  ) {
+    diagnostics.push({
+      severity: 'error',
+      code: 'OUTSIDE_STOCK',
+      message: `Toolpath (${fmt(bounds.minX)}..${fmt(bounds.maxX)} × ${fmt(bounds.minY)}..${fmt(bounds.maxY)} mm incl. tool radius) exceeds the stock ${fmt(stock.widthMm)} × ${fmt(stock.depthMm)} mm`,
+    });
+  }
+  if (paths.length === 0 && !diagnostics.some((d) => d.severity === 'error')) {
+    diagnostics.push({
+      severity: 'error',
+      code: 'NOTHING_TO_CUT',
+      message: 'The specification produced no toolpaths',
+    });
+  }
+  if (diagnostics.some((d) => d.severity === 'error')) {
+    return { ok: false, spec, gcode: [], paths, diagnostics, summary: { ...empty, bounds } };
+  }
+
+  paths = orderPaths(paths);
+  const safe = cutting.safeZMm;
+  const lines: string[] = [
+    `(Envisix CNC - ${spec.name.replace(/[()]/g, '')})`,
+    `(Stock ${fmt(stock.widthMm)} x ${fmt(stock.depthMm)} x ${fmt(stock.thicknessMm)} mm ${stock.material.replace(/[()]/g, '')})`,
+    `(Tool ${fmt(tool.diameterMm)} mm ${tool.type})`,
+    '(Origin: X0 Y0 = stock front-left corner, Z0 = stock top)',
+    cutting.spindleRpm
+      ? `(Spindle ${fmt(cutting.spindleRpm)} rpm)`
+      : '(Spindle: manual - switch it on before starting)',
+    'G21 G90 G17 G94 G54',
+    `G0 Z${fmt(safe)}`,
+  ];
+  if (cutting.spindleRpm) lines.push(`M3 S${fmt(cutting.spindleRpm)}`);
+
+  let passes = 0;
+  let cutLength = 0;
+  let rapidLength = 0;
+  let plungeLength = 0;
+  let cursor: Point2 = [0, 0];
+  for (const path of paths) {
+    const levels: number[] = [];
+    for (let d = cutting.depthPerPassMm; d < path.depthMm - 1e-9; d += cutting.depthPerPassMm)
+      levels.push(d);
+    levels.push(path.depthMm);
+    let pts = path.points;
+    const start = pts[0];
+    if (!start) continue;
+    rapidLength += dist(cursor, start) + 2 * safe;
+    lines.push(`G0 X${fmt(start[0])} Y${fmt(start[1])}`);
+    lines.push(`G0 Z${fmt(Math.min(1, safe))}`);
+    let previousDepth = 0;
+    for (const level of levels) {
+      passes++;
+      const here = pts[0];
+      if (!here) break;
+      lines.push(`G1 Z${fmt(-level)} F${fmt(cutting.plungeRateMmPerMin)}`);
+      plungeLength += level - previousDepth + (previousDepth === 0 ? Math.min(1, safe) : 0);
+      previousDepth = level;
+      let first = true;
+      for (let k = 1; k < pts.length; k++) {
+        const p = pts[k];
+        const prev = pts[k - 1];
+        if (!p || !prev) continue;
+        cutLength += dist(prev, p);
+        lines.push(
+          `G1 X${fmt(p[0])} Y${fmt(p[1])}${first ? ` F${fmt(cutting.feedRateMmPerMin)}` : ''}`,
+        );
+        first = false;
+      }
+      // Open paths: next pass runs back the other way; closed paths start where they ended.
+      if (!path.closed) pts = [...pts].reverse();
+    }
+    lines.push(`G0 Z${fmt(safe)}`);
+    cursor = pts[0] ?? cursor;
+  }
+  if (cutting.spindleRpm) lines.push('M5');
+  lines.push('G0 X0 Y0');
+  lines.push('M30');
+  rapidLength += dist(cursor, [0, 0]);
+
+  const estimatedSeconds =
+    (cutLength / cutting.feedRateMmPerMin) * 60 +
+    (plungeLength / cutting.plungeRateMmPerMin) * 60 +
+    (rapidLength / 1500) * 60;
+
+  return {
+    ok: true,
+    spec,
+    gcode: lines,
+    paths,
+    diagnostics,
+    summary: {
+      passes,
+      cutLengthMm: cutLength,
+      rapidLengthMm: rapidLength,
+      estimatedSeconds,
+      bounds,
+    },
+  };
+}
