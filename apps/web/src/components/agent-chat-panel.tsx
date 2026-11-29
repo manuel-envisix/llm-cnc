@@ -29,7 +29,7 @@ export function AgentChatPanel() {
       title="Envisix agent chat"
       data-testid="agent-chat"
       src={url}
-      className="h-full min-h-[420px] w-full border-0"
+      className="block h-full w-full border-0"
       allow="clipboard-write; microphone"
     />
   );

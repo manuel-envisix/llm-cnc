@@ -7,7 +7,7 @@ import {
   ChevronsUp,
   Square,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Panel } from '@/components/panel';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/input';
@@ -18,7 +18,7 @@ const AXES = ['x', 'y', 'z'] as const;
 const fmt = (v: number | undefined) => (v === undefined ? '—' : v.toFixed(3));
 
 export function PositionPanel() {
-  const { state, act } = useStore();
+  const { state, act, notify } = useStore();
   const s = state?.machine.status;
   const work = s
     ? { x: s.mpos.x - s.wco.x, y: s.mpos.y - s.wco.y, z: s.mpos.z - s.wco.z }
@@ -77,43 +77,124 @@ export function PositionPanel() {
       </p>
       <JogPad
         disabled={!state || !['IDLE', 'CONNECTED_UNKNOWN'].includes(state.machine.state)}
+        holdDisabled={
+          !state || !['IDLE', 'CONNECTED_UNKNOWN', 'JOGGING'].includes(state.machine.state)
+        }
         jogging={state?.machine.state === 'JOGGING'}
         onJog={(d, feed) =>
           act(() => api.action('jog_machine', { distance: d, feedRateMmPerMin: feed }))
         }
         onCancel={() => act(() => api.action('cancel_jog'))}
+        onError={(err) => notify('error', err instanceof Error ? err.message : String(err))}
       />
     </Panel>
   );
 }
 
+/** Step value of the "hold" jog mode (move while the button is held). */
+const HOLD = 0;
+
+/**
+ * Hold-to-jog: starts a jog on press and keeps it alive every 100 ms; release, leaving the window,
+ * hiding the tab or losing focus cancels it. If the keep-alives stop for any other reason (frozen
+ * browser, network), the server's dead-man stops the jog after 350 ms.
+ */
+function useHoldJog(onError: (err: unknown) => void) {
+  const active = useRef<number | null>(null);
+  const stop = useCallback(() => {
+    if (active.current === null) return;
+    window.clearInterval(active.current);
+    active.current = null;
+    void api.action('cancel_jog').catch(() => undefined);
+  }, []);
+  const start = useCallback(
+    (axis: 'X' | 'Y' | 'Z', direction: 1 | -1, feed: number) => {
+      if (active.current !== null) return;
+      active.current = window.setInterval(
+        () => void api.action('jog_hold_keepalive').catch(() => undefined),
+        100,
+      );
+      api.action('jog_hold_start', { axis, direction, feedRateMmPerMin: feed }).catch((err) => {
+        stop();
+        onError(err);
+      });
+    },
+    [stop, onError],
+  );
+  useEffect(() => {
+    const release = () => stop();
+    const hidden = () => {
+      if (document.visibilityState !== 'visible') stop();
+    };
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    window.addEventListener('blur', release);
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+      window.removeEventListener('blur', release);
+      document.removeEventListener('visibilitychange', hidden);
+      stop();
+    };
+  }, [stop]);
+  return { start, stop };
+}
+
 function JogPad({
   disabled,
+  holdDisabled,
   jogging,
   onJog,
   onCancel,
+  onError,
 }: {
   disabled: boolean;
+  holdDisabled: boolean;
   jogging: boolean;
   onJog: (d: Record<string, number>, feed: number) => void;
   onCancel: () => void;
+  onError: (err: unknown) => void;
 }) {
   const [step, setStep] = useState(10);
   const [feed, setFeed] = useState(1000);
-  const jog = (axis: 'X' | 'Y' | 'Z', sign: number) =>
-    onJog({ [axis]: sign * step }, axis === 'Z' ? Math.min(feed, 250) : feed);
+  const hold = useHoldJog(onError);
+  const holdMode = step === HOLD;
+  const feedFor = (axis: 'X' | 'Y' | 'Z') => (axis === 'Z' ? Math.min(feed, 250) : feed);
+  const jog = (axis: 'X' | 'Y' | 'Z', sign: number) => {
+    if (!holdMode) onJog({ [axis]: sign * step }, feedFor(axis));
+  };
+  /** Props of a jog button: click = one step; in hold mode press-and-hold. */
+  const jogButton = (axis: 'X' | 'Y' | 'Z', sign: 1 | -1) =>
+    holdMode
+      ? {
+          disabled: holdDisabled,
+          onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+            if (e.button !== 0) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            hold.start(axis, sign, feedFor(axis));
+          },
+          onPointerUp: hold.stop,
+          onPointerCancel: hold.stop,
+          onLostPointerCapture: hold.stop,
+          onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+          onKeyDown: (e: React.KeyboardEvent) => {
+            if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+              e.preventDefault();
+              hold.start(axis, sign, feedFor(axis));
+            }
+          },
+          onKeyUp: hold.stop,
+          onBlur: hold.stop,
+          className: 'touch-none select-none',
+        }
+      : { disabled, onClick: () => jog(axis, sign) };
   return (
     <div className="mt-3 border-t pt-3" aria-label="Jog">
       <div className="flex items-start gap-3">
         <div className="grid grid-cols-3 gap-1">
           <span />
-          <Button
-            size="icon"
-            variant="secondary"
-            aria-label="Jog Y+ (back)"
-            disabled={disabled}
-            onClick={() => jog('Y', 1)}
-          >
+          <Button size="icon" variant="secondary" aria-label="Jog Y+ (back)" {...jogButton('Y', 1)}>
             <ArrowUp />
           </Button>
           <span />
@@ -121,8 +202,7 @@ function JogPad({
             size="icon"
             variant="secondary"
             aria-label="Jog X- (left)"
-            disabled={disabled}
-            onClick={() => jog('X', -1)}
+            {...jogButton('X', -1)}
           >
             <ArrowLeft />
           </Button>
@@ -139,8 +219,7 @@ function JogPad({
             size="icon"
             variant="secondary"
             aria-label="Jog X+ (right)"
-            disabled={disabled}
-            onClick={() => jog('X', 1)}
+            {...jogButton('X', 1)}
           >
             <ArrowRight />
           </Button>
@@ -149,29 +228,21 @@ function JogPad({
             size="icon"
             variant="secondary"
             aria-label="Jog Y- (front)"
-            disabled={disabled}
-            onClick={() => jog('Y', -1)}
+            {...jogButton('Y', -1)}
           >
             <ArrowDown />
           </Button>
           <span />
         </div>
         <div className="flex flex-col gap-1">
-          <Button
-            size="icon"
-            variant="secondary"
-            aria-label="Jog Z+ (up)"
-            disabled={disabled}
-            onClick={() => jog('Z', 1)}
-          >
+          <Button size="icon" variant="secondary" aria-label="Jog Z+ (up)" {...jogButton('Z', 1)}>
             <ChevronsUp />
           </Button>
           <Button
             size="icon"
             variant="secondary"
             aria-label="Jog Z- (down)"
-            disabled={disabled}
-            onClick={() => jog('Z', -1)}
+            {...jogButton('Z', -1)}
           >
             <ChevronsDown />
           </Button>
@@ -189,6 +260,7 @@ function JogPad({
                   {v} mm
                 </option>
               ))}
+              <option value={HOLD}>Hold</option>
             </Select>
           </label>
           <label className="flex items-center justify-between gap-1 text-muted-foreground">

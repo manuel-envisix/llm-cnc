@@ -43,6 +43,11 @@ export interface Tool {
   feedRateMmPerMin: number | null;
   plungeRateMmPerMin: number | null;
   depthPerPassMm: number | null;
+  flutes?: number | null;
+  /** V-bit included angle (adjustable bits: the current setting). */
+  angleDeg?: number | null;
+  tipDiameterMm?: number | null;
+  notes?: string | null;
 }
 
 export interface Workpiece {
@@ -64,6 +69,7 @@ export interface SimState {
   virtualTimeMs: number;
   physicalTip: Vec3;
   physicalToMachineOffset: Vec3 | null;
+  tableZ: number;
   tool: { diameterMm: number; lengthOffsetMm: number };
   touchPlate: { thicknessMm: number } | null;
   stock: {
@@ -158,14 +164,22 @@ export interface ProfileView {
   name: string;
   axes: Record<
     'X' | 'Y' | 'Z',
-    { travelMm: number; maxRateMmPerMin: number; limitSwitch: boolean }
+    {
+      travelMm: number;
+      maxRateMmPerMin: number;
+      limitSwitch: boolean;
+      homing: { enabled: boolean; direction: 'positive' | 'negative' };
+    }
   >;
+  homing: { enabled: boolean; corner?: string; pullOffMm: number };
+  probe: { available: boolean };
   spindle: { control: 'manual' | 'grbl'; maxRpm: number };
   safety: { zEnvelopeTrusted: boolean; defaultSafeZMm: number };
 }
 
 export interface ServerState {
   mode: 'simulation' | 'hardware';
+  live: { available: boolean; serialPort: string | null };
   armed: boolean;
   machine: MachineSnapshot;
   workspace: WorkspaceState;

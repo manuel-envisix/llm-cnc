@@ -7,6 +7,8 @@ export interface TabDef {
   content: ReactNode;
   /** Keep the content mounted while hidden (e.g. the embedded agent chat). */
   keepMounted?: boolean;
+  /** Disable the panel scrollbar for content with its own scroll area. */
+  scroll?: boolean;
 }
 
 export function Tabs({
@@ -55,7 +57,10 @@ export function Tabs({
           key={t.id}
           role="tabpanel"
           hidden={active !== t.id}
-          className="min-h-0 flex-1 overflow-auto"
+          className={cn(
+            'min-h-0 flex-1',
+            t.scroll === false ? 'overflow-hidden' : 'overflow-y-auto [scrollbar-gutter:stable]',
+          )}
         >
           {(active === t.id || t.keepMounted) && t.content}
         </div>

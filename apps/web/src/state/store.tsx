@@ -23,8 +23,8 @@ export interface Toast {
   text: string;
 }
 
-export type RightTab = 'assistant' | 'jobs' | 'setup' | 'camera';
-const RIGHT_TABS: readonly RightTab[] = ['assistant', 'jobs', 'setup', 'camera'];
+export type RightTab = 'assistant' | 'jobs' | 'artwork' | 'setup' | 'camera';
+const RIGHT_TABS: readonly RightTab[] = ['assistant', 'jobs', 'artwork', 'setup', 'camera'];
 
 interface Store {
   connected: boolean;
@@ -34,6 +34,8 @@ interface Store {
   executions: Execution[];
   consoleLines: ConsoleLine[];
   selectedJobId: string | null;
+  /** Current staged artwork and a counter that changes whenever it is updated (GUI or agent). */
+  artwork: { id: string | null; revision: number };
   preview: Preview | null;
   toasts: Toast[];
   /** Open tab of the right-hand panel; shared with the agent (view_screen / navigate_ui). */
@@ -65,6 +67,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [executions, setExecutions] = useState<Execution[]>([]);
   const [consoleLines, setConsoleLines] = useState<ConsoleLine[]>([]);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [artwork, setArtwork] = useState<{ id: string | null; revision: number }>({
+    id: null,
+    revision: 0,
+  });
   const [preview, setPreview] = useState<Preview | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [tab, setTabState] = useState<RightTab>('assistant');
@@ -173,6 +179,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ws.onmessage = (ev) => {
         const msg = JSON.parse(String(ev.data)) as { type: string; [k: string]: unknown };
         switch (msg.type) {
+          case 'mode':
+            void refresh().catch(() => undefined);
+            break;
           case 'machine':
             setState((s) =>
               s
@@ -214,6 +223,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             }
             break;
           }
+          case 'artwork':
+            setArtwork((a) => ({ id: String(msg.artworkId), revision: a.revision + 1 }));
+            break;
           case 'console':
             setConsoleLines((l) => [
               ...l.slice(-300),
@@ -245,6 +257,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       executions,
       consoleLines,
       selectedJobId,
+      artwork,
       preview,
       toasts,
       tab,
@@ -274,6 +287,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       executions,
       consoleLines,
       selectedJobId,
+      artwork,
       preview,
       toasts,
       tab,

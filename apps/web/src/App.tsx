@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { AgentChatPanel } from '@/components/agent-chat-panel';
+import { ArtworkPanel } from '@/components/artwork-panel';
 import { CameraPanel } from '@/components/camera-panel';
 import { ConsolePanel } from '@/components/console-panel';
 import { ExecutionBar } from '@/components/execution-bar';
@@ -29,9 +30,15 @@ function Layout() {
     <div className="flex h-full flex-col">
       <StatusBar />
       <main className="grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-auto p-2 md:grid-cols-[300px_1fr] xl:grid-cols-[300px_1fr_440px]">
+        {/* Fixed shares of the column: extra text scrolls inside a panel instead of resizing it
+            and pushing the panel below. */}
         <div className="flex min-h-0 flex-col gap-2">
-          <SetupPanel />
-          <PositionPanel />
+          <div className="flex min-h-[240px] flex-[11_1_0%] flex-col">
+            <SetupPanel />
+          </div>
+          <div className="flex min-h-[240px] flex-[9_1_0%] flex-col">
+            <PositionPanel />
+          </div>
         </div>
         <div className="flex min-h-[460px] flex-col gap-2">
           <section
@@ -53,6 +60,7 @@ function Layout() {
                 label: 'Assistant',
                 content: <AgentChatPanel />,
                 keepMounted: true,
+                scroll: false,
               },
               {
                 id: 'jobs',
@@ -68,6 +76,7 @@ function Layout() {
                 ),
                 content: <JobsPanel />,
               },
+              { id: 'artwork', label: 'Artwork', content: <ArtworkPanel /> },
               { id: 'setup', label: 'Workpiece & tools', content: <WorkpiecePanel /> },
               { id: 'camera', label: 'Camera', content: <CameraPanel /> },
             ]}

@@ -2,8 +2,9 @@ import { Check, Circle } from 'lucide-react';
 import { useState } from 'react';
 import { Panel } from '@/components/panel';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Input, Select } from '@/components/ui/input';
 import { api } from '@/lib/api';
+import type { ServerState } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useStore } from '@/state/store';
 
@@ -29,15 +30,13 @@ function Step({
   );
 }
 
-/** Guided machine preparation: connect → home → position → zero X/Y → probe Z. */
+/** Guided machine preparation: connect, home, and establish X/Y and Z work references. */
 export function SetupPanel() {
   const { state, act } = useStore();
-  const [plate, setPlate] = useState<string>('');
   const m = state?.machine;
   if (!state || !m) return <Panel title="Setup">Loading…</Panel>;
   const connected = !['DISCONNECTED', 'CONNECTION_LOST', 'CONNECTING'].includes(m.state);
   const idle = m.state === 'IDLE';
-  const plateValue = plate || String(state.workspace.touchPlateThicknessMm ?? '');
 
   return (
     <Panel
@@ -54,12 +53,19 @@ export function SetupPanel() {
       <ol className="space-y-0.5">
         <Step done={connected} label="Connect controller">
           {!connected && (
-            <Button size="sm" onClick={() => act(() => api.action('connect_machine'))}>
+            <Button
+              size="sm"
+              disabled={state.mode === 'hardware' && !state.armed}
+              onClick={() => act(() => api.action('connect_machine'))}
+            >
               Connect
             </Button>
           )}
         </Step>
-        <Step done={m.flags.xyHomed} label="Home X/Y (front right)">
+        <Step
+          done={m.flags.xyHomed}
+          label={`Home X/Y${state.profile.homing.corner ? ` (${state.profile.homing.corner})` : ''}`}
+        >
           <Button
             size="sm"
             variant={m.flags.xyHomed ? 'outline' : 'default'}
@@ -104,25 +110,10 @@ export function SetupPanel() {
             Zero X/Y
           </Button>
         </Step>
-        <Step done={m.flags.zReferenced} label="Probe Z with touch plate">
-          <Input
-            aria-label="Touch plate thickness (mm)"
-            className="h-8 w-16 text-right font-mono"
-            value={plateValue}
-            onChange={(e) => setPlate(e.target.value)}
-            placeholder="mm"
-          />
-          <Button
-            size="sm"
-            variant={m.flags.zReferenced ? 'outline' : 'default'}
-            disabled={!idle || !(Number(plateValue) > 0)}
-            onClick={() =>
-              act(() => api.action('probe_z', { touchPlateThicknessMm: Number(plateValue) }))
-            }
-          >
-            Probe Z
-          </Button>
-        </Step>
+        <ZReference
+          key={state.mode === 'hardware' ? `live:${state.live.serialPort}` : 'simulation'}
+          state={state}
+        />
       </ol>
       {!m.ready && m.notReadyReasons.length > 0 && connected && (
         <ul
@@ -140,5 +131,99 @@ export function SetupPanel() {
         Spindle is switched manually.
       </p>
     </Panel>
+  );
+}
+
+function ZReference({ state }: { state: ServerState }) {
+  const { act } = useStore();
+  const [method, setMethod] = useState<'probe' | 'manual'>(
+    state.profile.probe.available ? 'probe' : 'manual',
+  );
+  const [plate, setPlate] = useState<string | null>(null);
+  const [confirmedPosition, setConfirmedPosition] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const { machine } = state;
+  const available =
+    machine.state === 'IDLE' && machine.flags.statusFresh && state.armed && !pending;
+  const plateValue = plate ?? String(state.workspace.touchPlateThicknessMm ?? '');
+  const thickness = Number(plateValue);
+  const position = JSON.stringify([machine.status?.mpos, machine.installedToolId]);
+  const canConfirm = available && Boolean(machine.installedToolId && machine.status);
+  const confirmed = canConfirm && confirmedPosition === position;
+
+  async function referenceZ() {
+    setPending(true);
+    setConfirmedPosition(null);
+    try {
+      await act(() =>
+        method === 'manual'
+          ? api.action('set_work_zero', { axes: ['Z'], confirmToolAtZZero: true })
+          : api.action('probe_z', { touchPlateThicknessMm: thickness }),
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <li>
+      <div className="flex items-center gap-2 py-1">
+        {machine.flags.zReferenced ? (
+          <Check className="size-4 shrink-0 text-ok" />
+        ) : (
+          <Circle className="size-4 shrink-0 text-muted-foreground" />
+        )}
+        <label className="flex flex-1 items-center justify-between gap-2 text-sm">
+          Z reference
+          <Select
+            aria-label="Z reference method"
+            value={method}
+            disabled={pending}
+            onChange={(e) => {
+              setMethod(e.target.value === 'manual' ? 'manual' : 'probe');
+              setConfirmedPosition(null);
+            }}
+          >
+            <option value="probe" disabled={!state.profile.probe.available}>
+              Probe
+            </option>
+            <option value="manual">Manual</option>
+          </Select>
+        </label>
+      </div>
+      {method === 'probe' ? (
+        <div className="flex justify-end gap-2">
+          <Input
+            aria-label="Touch plate thickness (mm)"
+            className="w-16 text-right font-mono"
+            value={plateValue}
+            onChange={(e) => setPlate(e.target.value)}
+            placeholder="mm"
+          />
+          <Button
+            size="sm"
+            disabled={!available || !(thickness > 0 && thickness <= 50)}
+            onClick={() => void referenceZ()}
+          >
+            Probe Z
+          </Button>
+        </div>
+      ) : (
+        <div className="space-y-2 pl-6">
+          <label className="flex items-start gap-2 text-xs">
+            <input
+              type="checkbox"
+              disabled={!canConfirm}
+              checked={confirmed}
+              onChange={(e) => setConfirmedPosition(e.target.checked ? position : null)}
+            />
+            The installed tool tip is at the intended Z zero.
+          </label>
+          <Button size="sm" disabled={!confirmed} onClick={() => void referenceZ()}>
+            Confirm and zero Z
+          </Button>
+        </div>
+      )}
+    </li>
   );
 }

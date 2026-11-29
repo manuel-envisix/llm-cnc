@@ -74,4 +74,21 @@
   body {
     @apply bg-background text-foreground font-sans antialiased;
   }
+
+  /* Native controls and scrollbars follow the theme (no light OS scrollbars in dark mode). */
+  :root {
+    color-scheme: light;
+  }
+  .dark {
+    color-scheme: dark;
+  }
+
+  /* Thin, quiet scrollbars without arrow buttons; a bit stronger while hovering the area. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklch, var(--muted-foreground) 35%, transparent) transparent;
+  }
+  *:hover {
+    scrollbar-color: color-mix(in oklch, var(--muted-foreground) 65%, transparent) transparent;
+  }
 }

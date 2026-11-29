@@ -14,7 +14,10 @@ export function Panel({ title, phase, actions, className, children }: PanelProps
   return (
     <section
       aria-label={title}
-      className={cn('flex min-h-0 flex-col overflow-hidden rounded-md border bg-panel', className)}
+      className={cn(
+        'flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border bg-panel',
+        className,
+      )}
     >
       <header className="flex h-8 shrink-0 items-center gap-2 border-b bg-panel-header px-3">
         <h2 className="text-xs font-semibold tracking-wide uppercase text-muted-foreground">
@@ -27,7 +30,10 @@ export function Panel({ title, phase, actions, className, children }: PanelProps
         )}
         <div className="ml-auto flex items-center gap-1">{actions}</div>
       </header>
-      <div className="min-h-0 flex-1 overflow-auto p-3 text-sm">{children}</div>
+      {/* Stable gutter: content does not jump sideways when a scrollbar appears. */}
+      <div className="min-h-0 flex-1 overflow-y-auto p-3 text-sm [scrollbar-gutter:stable]">
+        {children}
+      </div>
     </section>
   );
 }

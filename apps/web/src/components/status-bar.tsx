@@ -1,7 +1,8 @@
 import { APP_NAME } from '@envisix/shared';
 import { Plug, PlugZap, ShieldAlert } from 'lucide-react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Badge, Select } from '@/components/ui/input';
+import { Badge, Input, Select } from '@/components/ui/input';
 import { api } from '@/lib/api';
 import { useStore } from '@/state/store';
 
@@ -49,8 +50,13 @@ export function StatusBar() {
               : 'rounded bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground'
         }
       >
-        {mode ? mode.toUpperCase() : 'MODE UNKNOWN'}
+        {mode === 'hardware'
+          ? state?.live.serialPort === 'emulator'
+            ? 'LIVE (EMULATOR)'
+            : 'LIVE'
+          : (mode?.toUpperCase() ?? 'MODE UNKNOWN')}
       </span>
+      <ModeSwitch />
 
       {mode === 'hardware' && (
         <Button
@@ -114,12 +120,165 @@ export function StatusBar() {
           <Button
             size="sm"
             onClick={() => act(() => api.action('connect_machine'))}
-            disabled={!state}
+            disabled={!state || (mode === 'hardware' && !state.armed)}
           >
             <PlugZap /> Connect
           </Button>
         )}
       </div>
     </header>
+  );
+}
+
+interface SerialDiscovery {
+  suggested: string | null;
+  ports: { path: string; manufacturer?: string; matchesProfile: boolean }[];
+}
+
+function ModeSwitch() {
+  const { state, connected, act, refresh } = useStore();
+  const [open, setOpen] = useState(false);
+  const [port, setPort] = useState<string | null>(null);
+  const [choice, setChoice] = useState<string | null>(null);
+  const [discovery, setDiscovery] = useState<SerialDiscovery | null>(null);
+  const [discovering, setDiscovering] = useState(false);
+  const [pending, setPending] = useState(false);
+  if (!state) return null;
+  const toLive = state.mode === 'simulation';
+  const canSwitch =
+    ['DISCONNECTED', 'CONNECTION_LOST'].includes(state.machine.state) &&
+    state.execution?.status !== 'running';
+  const configured = state.live.serialPort;
+  const ports = discovery?.ports ?? [];
+  const automatic = ports.find((p) => p.path === configured)?.path ?? discovery?.suggested;
+  const selected = ports.some((p) => p.path === choice)
+    ? choice
+    : choice === 'manual'
+      ? choice
+      : (automatic ?? (configured ? 'manual' : ''));
+  const serialPort = selected === 'manual' ? (port ?? configured ?? '') : (selected ?? '');
+
+  async function discover() {
+    setDiscovering(true);
+    try {
+      const result = await act(() => api.action<SerialDiscovery>('list_serial_ports'));
+      setDiscovery(result ?? null);
+    } finally {
+      setDiscovering(false);
+    }
+  }
+
+  async function switchMode() {
+    setPending(true);
+    try {
+      const result = await act(() =>
+        api.action(
+          'set_machine_mode',
+          toLive ? { mode: 'hardware', serialPort: serialPort.trim() } : { mode: 'simulation' },
+        ),
+      );
+      if (result) {
+        setOpen(false);
+        setPort(null);
+        setChoice(null);
+        await act(refresh);
+      }
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="relative">
+      <Button
+        size="sm"
+        variant="outline"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(!open);
+          if (!open && toLive && connected && state.live.available && !discovering) void discover();
+        }}
+      >
+        Switch mode
+      </Button>
+      {open && (
+        <div className="absolute left-0 top-full z-30 mt-2 w-64 space-y-2 rounded-md border bg-panel p-3 shadow-lg">
+          {toLive && (
+            <>
+              <label className="block space-y-1 text-xs">
+                <span>Serial port</span>
+                <Select
+                  className="w-full"
+                  value={selected ?? ''}
+                  onChange={(e) => setChoice(e.target.value)}
+                >
+                  <option value="" disabled>
+                    {discovering
+                      ? 'Discovering ports…'
+                      : ports.length
+                        ? 'Choose a port'
+                        : 'No ports detected'}
+                  </option>
+                  {ports.map((p) => (
+                    <option key={p.path} value={p.path}>
+                      {p.path}
+                      {p.path === discovery?.suggested
+                        ? ' · Suggested'
+                        : p.matchesProfile
+                          ? ' · USB match'
+                          : p.manufacturer
+                            ? ` · ${p.manufacturer}`
+                            : ''}
+                    </option>
+                  ))}
+                  <option value="manual">Enter port manually</option>
+                </Select>
+              </label>
+              {selected === 'manual' && (
+                <Input
+                  aria-label="Manual serial port"
+                  value={serialPort}
+                  onChange={(e) => setPort(e.target.value)}
+                  placeholder="COM3"
+                />
+              )}
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!connected || !state.live.available || discovering || pending}
+                onClick={() => void discover()}
+              >
+                {discovering ? 'Discovering…' : 'Auto discovery'}
+              </Button>
+            </>
+          )}
+          {!canSwitch && (
+            <p className="text-xs text-muted-foreground">
+              Disconnect the controller before switching.
+            </p>
+          )}
+          {canSwitch && toLive && (
+            <p className="text-xs text-muted-foreground">
+              {state.live.available
+                ? 'Live starts disarmed and disconnected.'
+                : 'Live mode is unavailable on this server.'}
+            </p>
+          )}
+          <Button
+            size="sm"
+            variant={toLive ? 'warn' : 'default'}
+            disabled={
+              !connected ||
+              !canSwitch ||
+              pending ||
+              (toLive && (!state.live.available || !serialPort.trim()))
+            }
+            onClick={() => void switchMode()}
+          >
+            {pending ? 'Switching…' : toLive ? 'Switch to live' : 'Switch to simulation'}
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }

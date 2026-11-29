@@ -1,3 +1,4 @@
+import { homedMachinePosition } from '@envisix/shared';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -9,6 +10,8 @@ const COLORS = {
   rapid: new THREE.Color('#d08a3a'),
   cut: new THREE.Color('#4a90e2'),
   done: new THREE.Color('#3fbf7f'),
+  home: '#4ed6db',
+  stockZero: '#e5cb85',
   wood: new THREE.Color('#c8a06a'),
   woodDeep: new THREE.Color('#6b4f2a'),
 };
@@ -22,10 +25,11 @@ interface SceneRefs {
   stock: THREE.Group;
   toolpath: THREE.Group;
   tool: THREE.Group;
+  mcs: THREE.AxesHelper;
   wcs: THREE.AxesHelper;
 }
 
-/** Physical→machine offset (simulation) or zero. Machine coordinates are the scene frame. */
+/** Translate GRBL coordinates into the fixed physical scene in simulation. */
 function offsetOf(state: ServerState | null): Vec3 {
   return state?.simulation?.physicalToMachineOffset ?? { x: 0, y: 0, z: 0 };
 }
@@ -86,7 +90,7 @@ export function Workspace3D() {
       tool: new THREE.Group(),
     };
     Object.values(groups).forEach((g) => scene.add(g));
-    refs.current = { renderer, scene, camera, controls, wcs, ...groups };
+    refs.current = { renderer, scene, camera, controls, mcs, wcs, ...groups };
 
     const resize = () => {
       const w = el.clientWidth;
@@ -120,9 +124,27 @@ export function Workspace3D() {
   // ---- machine envelope ----
   const profile = state?.profile;
   const off = offsetOf(state);
-  const tableZ = state?.simulation
-    ? (state.simulation.stock?.origin.z ?? -90) - off.z
-    : -(profile?.axes.Z.travelMm ?? 100);
+  const sim = state?.simulation;
+  const isSim = Boolean(sim);
+  const workpiece = state?.workspace.workpiece;
+  const rawWco = state?.machine.status?.wco;
+  const [wx, wy, wz] = [rawWco?.x, rawWco?.y, rawWco?.z];
+  const hasWco = rawWco !== undefined && (wx !== 0 || wy !== 0 || wz !== 0);
+  const workOffsetValid = state?.machine.flags.workOffsetValid ?? false;
+  // Live without a Z switch the table height is unknown in machine Z: the workpiece lies on the
+  // table, so the table is drawn under the workpiece (its top is work Z0).
+  const liveStock = !isSim && Boolean(workpiece) && hasWco;
+  const tableZ =
+    sim?.tableZ ??
+    (liveStock && workpiece
+      ? (wz ?? 0) - workpiece.thicknessMm
+      : -(profile?.axes.Z.travelMm ?? 100));
+  const showHome = Boolean(
+    isSim &&
+    profile?.homing.enabled &&
+    profile.axes.X.homing.enabled &&
+    profile.axes.Y.homing.enabled,
+  );
   useEffect(() => {
     const r = refs.current;
     if (!r || !profile) return;
@@ -137,10 +159,7 @@ export function Workspace3D() {
     );
     bed.position.set(-X / 2, -Y / 2, tableZ - 0.05);
     r.envelope.add(bed);
-    const grid = new THREE.GridHelper(Math.max(X, Y), Math.max(X, Y) / 10, '#55595f', '#45494e');
-    grid.rotation.x = Math.PI / 2;
-    grid.position.set(-X / 2, -Y / 2, tableZ);
-    r.envelope.add(grid);
+    r.envelope.add(travelGrid(X, Y, tableZ));
     // Envelope box (dashed: Z not verified when there is no Z switch).
     const box = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(X, Y, Z)),
@@ -150,107 +169,146 @@ export function Workspace3D() {
         gapSize: 4,
       }),
     );
-    box.position.set(-X / 2, -Y / 2, -Z / 2);
+    // Live: the Z range is drawn from the (assumed) table up; simulation uses machine Z.
+    box.position.set(-X / 2, -Y / 2, isSim ? -Z / 2 : tableZ + Z / 2);
     box.computeLineDistances();
     r.envelope.add(box);
-  }, [profile, tableZ]);
+    if (showHome) {
+      const home = marker(COLORS.home);
+      home.position.set(
+        homedMachinePosition(profile, 'X'),
+        homedMachinePosition(profile, 'Y'),
+        tableZ + 0.2,
+      );
+      r.envelope.add(home);
+    }
+  }, [profile, tableZ, showHome, isSim]);
 
   // ---- heightmap fetch (simulation) ----
-  const stockRevision = state?.simulation?.stock?.revision;
+  const simStock = sim?.stock;
+  const stockRevision = simStock?.revision;
+  const { x: stockX = 0, y: stockY = 0, z: stockZ = 0 } = simStock?.origin ?? {};
+  const { x: width = 0, y: depth = 0, z: thickness = 0 } = simStock?.size ?? {};
   useEffect(() => {
     if (stockRevision === undefined) return;
-    const t = setTimeout(() => {
-      void api.get<HeightmapPayload>('/api/sim/heightmap').then(setHeightmap, () => undefined);
-    }, 300);
-    return () => clearTimeout(t);
-  }, [stockRevision]);
+    let cancelled = false;
+    const fetchHeightmap = (retry: boolean) => {
+      void api.get<HeightmapPayload | { available: false }>('/api/sim/heightmap').then(
+        (result) => {
+          if (!cancelled && 'data' in result) setHeightmap(result);
+        },
+        () => {
+          if (!cancelled && retry) timer = setTimeout(() => fetchHeightmap(false), 1000);
+        },
+      );
+    };
+    let timer = setTimeout(() => fetchHeightmap(true), 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [stockRevision, stockX, stockY, stockZ, width, depth, thickness]);
 
   // ---- stock ----
-  const workpiece = state?.workspace.workpiece;
-  const isSim = Boolean(state?.simulation);
-  const rawWco = state?.machine.status?.wco;
-  const [wx, wy, wz] = [rawWco?.x, rawWco?.y, rawWco?.z];
-  const hasWco = rawWco !== undefined;
-  const workOffsetValid = state?.machine.flags.workOffsetValid ?? false;
   useEffect(() => {
     const r = refs.current;
     if (!r) return;
     disposeChildren(r.stock);
-    if (heightmap && isSim) {
-      const { origin, size, cols, rows } = heightmap;
-      const segX = Math.min(cols - 1, 240);
-      const segY = Math.min(rows - 1, 160);
-      const depth = Uint8Array.from(atob(heightmap.data), (c) => c.charCodeAt(0));
-      const geo = new THREE.PlaneGeometry(size.x, size.y, segX, segY);
-      const pos = geo.attributes.position as THREE.BufferAttribute;
-      const colors = new Float32Array(pos.count * 3);
-      const color = new THREE.Color();
-      for (let i = 0; i < pos.count; i++) {
-        const ix = i % (segX + 1);
-        const iy = Math.floor(i / (segX + 1));
-        const c = Math.round((ix / segX) * (cols - 1));
-        const rr = Math.round(((segY - iy) / segY) * (rows - 1));
-        const d = (depth[rr * cols + c] ?? 0) * heightmap.depthScaleMm;
-        pos.setZ(i, -d);
-        color.copy(COLORS.wood).lerp(COLORS.woodDeep, Math.min(1, d / 4));
-        colors.set([color.r, color.g, color.b], i * 3);
-      }
-      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      geo.computeVertexNormals();
-      const top = new THREE.Mesh(
-        geo,
-        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }),
-      );
-      top.position.set(
-        origin.x - off.x + size.x / 2,
-        origin.y - off.y + size.y / 2,
-        origin.z - off.z + size.z,
-      );
-      r.stock.add(top);
+    if (stockRevision !== undefined) {
+      const origin = { x: stockX, y: stockY, z: stockZ };
+      const size = { x: width, y: depth, z: thickness };
+      const hasSurface =
+        heightmap &&
+        heightmap.revision <= stockRevision &&
+        (['x', 'y', 'z'] as const).every(
+          (axis) => heightmap.origin[axis] === origin[axis] && heightmap.size[axis] === size[axis],
+        );
+      if (hasSurface) r.stock.add(carvedSurface(heightmap));
       const side = new THREE.MeshStandardMaterial({ color: '#b48a55', roughness: 0.9 });
-      const hidden = new THREE.MeshBasicMaterial({ visible: false });
+      const topFace = hasSurface
+        ? new THREE.MeshBasicMaterial({ visible: false })
+        : new THREE.MeshStandardMaterial({ color: COLORS.wood, roughness: 0.85 });
       const body = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), [
         side,
         side,
         side,
         side,
-        hidden,
+        topFace,
         side,
       ]);
-      body.position.set(
-        origin.x - off.x + size.x / 2,
-        origin.y - off.y + size.y / 2,
-        origin.z - off.z + size.z / 2,
-      );
+      body.position.set(origin.x + size.x / 2, origin.y + size.y / 2, origin.z + size.z / 2);
       r.stock.add(body);
-    } else if (workpiece && hasWco && workOffsetValid) {
+      const stockZero = marker(COLORS.stockZero);
+      stockZero.position.set(origin.x, origin.y, origin.z + size.z + 0.2);
+      r.stock.add(stockZero);
+    } else if (liveStock && workpiece) {
       const wco = { x: wx ?? 0, y: wy ?? 0, z: wz ?? 0 };
-      // Hardware: the workpiece as configured, at the work origin (front-left top corner).
-      const box = new THREE.Mesh(
-        new THREE.BoxGeometry(workpiece.widthMm, workpiece.depthMm, workpiece.thicknessMm),
-        new THREE.MeshStandardMaterial({ color: '#b48a55', transparent: true, opacity: 0.6 }),
+      // Hardware: the workpiece as configured, at the work origin (front-left top corner). While
+      // the work zero is not confirmed (after connecting, homing or a reset) it is only a ghost.
+      const geometry = new THREE.BoxGeometry(
+        workpiece.widthMm,
+        workpiece.depthMm,
+        workpiece.thicknessMm,
       );
-      box.position.set(
+      const centre = new THREE.Vector3(
         wco.x + workpiece.widthMm / 2,
         wco.y + workpiece.depthMm / 2,
         wco.z - workpiece.thicknessMm / 2,
       );
-      r.stock.add(box);
+      const body = new THREE.Mesh(
+        geometry,
+        new THREE.MeshStandardMaterial({
+          color: '#b48a55',
+          transparent: true,
+          opacity: workOffsetValid ? 0.75 : 0.18,
+          roughness: 0.9,
+        }),
+      );
+      body.position.copy(centre);
+      r.stock.add(body);
+      if (!workOffsetValid) {
+        const edges = new THREE.LineSegments(
+          new THREE.EdgesGeometry(geometry),
+          new THREE.LineDashedMaterial({ color: COLORS.stockZero, dashSize: 4, gapSize: 3 }),
+        );
+        edges.position.copy(centre);
+        edges.computeLineDistances();
+        r.stock.add(edges);
+      }
     }
-  }, [heightmap, isSim, off.x, off.y, off.z, workpiece, hasWco, wx, wy, wz, workOffsetValid]);
+  }, [
+    heightmap,
+    isSim,
+    stockRevision,
+    stockX,
+    stockY,
+    stockZ,
+    width,
+    depth,
+    thickness,
+    workpiece,
+    liveStock,
+    wx,
+    wy,
+    wz,
+    workOffsetValid,
+  ]);
 
   // ---- toolpath preview ----
   const completed =
     state?.machine.program?.completedLines ??
     (state?.execution?.status === 'completed' ? Infinity : 0);
+  const xyHomed = state?.machine.flags.xyHomed ?? false;
   useEffect(() => {
     const r = refs.current;
     if (!r) return;
     disposeChildren(r.toolpath);
-    if (!preview) return;
-    const base = { x: wx ?? 0, y: wy ?? 0, z: wz ?? 0 };
+    r.mcs.visible = !isSim || xyHomed;
+    r.mcs.position.set(off.x, off.y, off.z);
+    const base = { x: (wx ?? 0) + off.x, y: (wy ?? 0) + off.y, z: (wz ?? 0) + off.z };
     r.wcs.visible = hasWco && workOffsetValid;
     r.wcs.position.set(base.x, base.y, base.z);
+    if (!preview) return;
     const seg = preview.segments;
     const stride = preview.segmentStride;
     const positions = new Float32Array((seg.length / stride) * 6);
@@ -305,11 +363,24 @@ export function Workspace3D() {
       );
       r.toolpath.add(helper);
     }
-  }, [preview, hasWco, wx, wy, wz, workOffsetValid, completed]);
+  }, [
+    preview,
+    hasWco,
+    wx,
+    wy,
+    wz,
+    off.x,
+    off.y,
+    off.z,
+    workOffsetValid,
+    completed,
+    isSim,
+    xyHomed,
+  ]);
 
-  // ---- tool (reported machine position) ----
-  const mpos = state?.machine.status?.mpos;
-  const toolDia = state?.workspace.installedTool?.diameterMm ?? 3;
+  // ---- tool (ground truth in the simulator, controller position on hardware) ----
+  const tip = sim?.physicalTip ?? state?.machine.status?.mpos;
+  const toolDia = sim?.tool.diameterMm ?? state?.workspace.installedTool?.diameterMm ?? 3;
   useEffect(() => {
     const r = refs.current;
     if (!r) return;
@@ -333,9 +404,9 @@ export function Workspace3D() {
       bit.scale.set(toolDia / 2, 25, toolDia / 2);
       bit.position.z = 12.5;
     }
-    r.tool.visible = Boolean(mpos);
-    if (mpos) r.tool.position.set(mpos.x, mpos.y, mpos.z);
-  }, [mpos, toolDia]);
+    r.tool.visible = Boolean(tip);
+    if (tip) r.tool.position.set(tip.x, tip.y, tip.z);
+  }, [tip, toolDia]);
 
   const errors = preview?.report.diagnostics.filter((d) => d.severity === 'error').length ?? 0;
   return (
@@ -345,15 +416,41 @@ export function Workspace3D() {
     >
       <div ref={host} className="absolute inset-0" />
       <div className="pointer-events-none absolute left-2 top-2 space-y-0.5 rounded bg-background/70 px-2 py-1 text-[11px]">
+        {profile && (
+          <div data-testid="machine-travel-size">
+            Profile X/Y travel · {profile.axes.X.travelMm} × {profile.axes.Y.travelMm} mm
+          </div>
+        )}
+        {workpiece && (
+          <div className="text-[#e5cb85]" data-testid="workspace-stock-size">
+            Workpiece X/Y · {workpiece.widthMm} × {workpiece.depthMm} mm
+          </div>
+        )}
         <div>
           <span className="text-[#4a90e2]">■</span> planned cut{' '}
           <span className="text-[#d08a3a]">■</span> rapid <span className="text-[#3fbf7f]">■</span>{' '}
           executed
         </div>
-        <div>
-          Tool = reported machine position{state?.simulation ? ' (simulated controller)' : ''}
-        </div>
-        {state?.simulation && <div>Stock = simulated material removal</div>}
+        <div>{isSim ? 'Tool = simulated physical tip' : 'Tool = reported machine position'}</div>
+        {showHome && (
+          <div className="text-[#4ed6db]">
+            ● X/Y home{profile?.homing.corner ? ` (${profile.homing.corner})` : ''}
+          </div>
+        )}
+        {isSim && sim?.stock && (
+          <div className="text-[#e5cb85]">● Stock front-left (G54 target)</div>
+        )}
+        {!isSim && liveStock && (
+          <div className="text-muted-foreground">Table drawn under the workpiece (no Z switch)</div>
+        )}
+        {!isSim && liveStock && !workOffsetValid && (
+          <div className="text-warn" data-testid="workpiece-unconfirmed">
+            Ghost workpiece: work zero not confirmed — Zero X/Y again
+          </div>
+        )}
+        {!isSim && workpiece && !liveStock && (
+          <div className="text-muted-foreground">Workpiece shown after Zero X/Y</div>
+        )}
         {!state?.profile.safety.zEnvelopeTrusted && (
           <div className="text-warn">Dashed envelope: Z travel not verified</div>
         )}
@@ -363,6 +460,47 @@ export function Workspace3D() {
       </div>
     </div>
   );
+}
+
+function travelGrid(width: number, depth: number, z: number) {
+  const positions: number[] = [];
+  const spacingMm = 10;
+  for (let x = 0; x > -width; x -= spacingMm) positions.push(x, -depth, z, x, 0, z);
+  for (let y = 0; y > -depth; y -= spacingMm) positions.push(-width, y, z, 0, y, z);
+  positions.push(-width, -depth, z, -width, 0, z, -width, -depth, z, 0, -depth, z);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  return new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: '#55595f' }));
+}
+
+function carvedSurface({ origin, size, cols, rows, data, depthScaleMm }: HeightmapPayload) {
+  const segX = Math.max(1, Math.min(cols - 1, 240));
+  const segY = Math.max(1, Math.min(rows - 1, 160));
+  const depth = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  const geometry = new THREE.PlaneGeometry(size.x, size.y, segX, segY);
+  const positions = geometry.attributes.position as THREE.BufferAttribute;
+  const colors = new Float32Array(positions.count * 3);
+  const color = new THREE.Color();
+  for (let i = 0; i < positions.count; i++) {
+    const col = Math.round(((i % (segX + 1)) / segX) * (cols - 1));
+    const row = Math.round((1 - Math.floor(i / (segX + 1)) / segY) * (rows - 1));
+    const d = (depth[row * cols + col] ?? 0) * depthScaleMm;
+    positions.setZ(i, -d);
+    color.copy(COLORS.wood).lerp(COLORS.woodDeep, Math.min(1, d / 4));
+    colors.set([color.r, color.g, color.b], i * 3);
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }),
+  );
+  mesh.position.set(origin.x + size.x / 2, origin.y + size.y / 2, origin.z + size.z);
+  return mesh;
+}
+
+function marker(color: string) {
+  return new THREE.Mesh(new THREE.RingGeometry(3, 5, 32), new THREE.MeshBasicMaterial({ color }));
 }
 
 export type { Preview };
