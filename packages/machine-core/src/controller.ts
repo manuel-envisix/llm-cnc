@@ -1,0 +1,623 @@
+import {
+  AXES,
+  axisKey,
+  homingAxes,
+  machineEnvelope,
+  type Axis,
+  type GrblSettings,
+  type MachineProfile,
+} from '@envisix/shared';
+import { AdapterCommandError, type MachineAdapter } from './adapter.ts';
+import type { Actor, AuditSink } from './audit.ts';
+import type { SimulationClock, TimerHandle } from './clock.ts';
+import { CommandRejectedError, type RejectionCode } from './errors.ts';
+import {
+  CLEARED_FLAGS,
+  isCommandAllowed,
+  NON_OPERATOR_COMMANDS,
+  SAFETY_COMMANDS,
+  stateFromStatus,
+  type Activity,
+  type MachineCommandName,
+  type MachineState,
+  type ReferenceFlags,
+} from './state.ts';
+import type {
+  AdapterEvent,
+  JogRequest,
+  MachineStatus,
+  Unsubscribe,
+  WorkCoordinateSystemId,
+} from './types.ts';
+
+export interface CommandContext {
+  actor: Actor;
+  /** Control lease token from `acquireControl`. Required for commands that can move the machine. */
+  lease?: string;
+}
+
+export interface MachineSnapshot {
+  state: MachineState;
+  flags: ReferenceFlags;
+  /** Derived READY predicate (docs/machine-state-model.md §2). */
+  ready: boolean;
+  status: MachineStatus | null;
+  /** Milliseconds since the last status report, null if none. */
+  statusAgeMs: number | null;
+  alarm: { code: number; message: string } | null;
+  lastError: { code: number; message: string } | null;
+  controlOwner: Actor | null;
+  adapter: { kind: MachineAdapter['kind']; description: string };
+  profileId: string;
+}
+
+export interface MachineControllerOptions {
+  adapter: MachineAdapter;
+  profile: MachineProfile;
+  clock: SimulationClock;
+  audit?: AuditSink;
+  /** Status poll period while connected. Default 200 ms. */
+  statusIntervalMs?: number;
+  /** Status older than this blocks execution. Default 1500 ms. */
+  watchdogTimeoutMs?: number;
+  /** Jog feed cap while X/Y are not homed (position unknown). Default 25 % of the slowest axis max rate. */
+  unhomedJogFeedLimitMmPerMin?: number;
+  /** Time between feed hold and soft reset during a software stop. Default 500 ms. */
+  softStopSettleMs?: number;
+}
+
+type Listener = (snapshot: MachineSnapshot) => void;
+
+/** Console lines that only read state; anything else invalidates work references. */
+const READ_ONLY_CONSOLE = /^\s*(\$\$|\$#|\$G|\$I|\$N|\$C|\?)\s*$/i;
+
+/**
+ * Deterministic machine control layer: owns the adapter, tracks state and reference flags,
+ * enforces command legality, exclusive control and actor permissions, and serializes commands.
+ */
+export class MachineController {
+  private readonly adapter: MachineAdapter;
+  private readonly profile: MachineProfile;
+  private readonly clock: SimulationClock;
+  private readonly audit: AuditSink | undefined;
+  private readonly statusIntervalMs: number;
+  private readonly watchdogTimeoutMs: number;
+  private readonly unhomedJogFeedLimit: number;
+  private readonly softStopSettleMs: number;
+
+  private state: MachineState = 'DISCONNECTED';
+  private flags: ReferenceFlags = { ...CLEARED_FLAGS };
+  private activity: Activity = 'none';
+  private status: MachineStatus | null = null;
+  private statusAt: number | null = null;
+  private alarm: MachineSnapshot['alarm'] = null;
+  private lastError: MachineSnapshot['lastError'] = null;
+  private xZeroed = false;
+  private yZeroed = false;
+  private activeWcs: WorkCoordinateSystemId = 'G54';
+
+  private owner: { actor: Actor; token: string } | null = null;
+  private leaseCounter = 0;
+  private queue: Promise<unknown> = Promise.resolve();
+  private poller: TimerHandle | null = null;
+  private readonly listeners = new Set<Listener>();
+  private readonly unsubscribeAdapter: Unsubscribe;
+
+  constructor(options: MachineControllerOptions) {
+    this.adapter = options.adapter;
+    this.profile = options.profile;
+    this.clock = options.clock;
+    this.audit = options.audit;
+    this.statusIntervalMs = options.statusIntervalMs ?? 200;
+    this.watchdogTimeoutMs = options.watchdogTimeoutMs ?? 1500;
+    this.softStopSettleMs = options.softStopSettleMs ?? 500;
+    const slowest = Math.min(...AXES.map((a) => this.profile.axes[a].maxRateMmPerMin));
+    this.unhomedJogFeedLimit = options.unhomedJogFeedLimitMmPerMin ?? slowest * 0.25;
+    this.unsubscribeAdapter = this.adapter.subscribe((e) => this.onAdapterEvent(e));
+  }
+
+  // ---- observation ------------------------------------------------------------------------
+
+  getSnapshot(): MachineSnapshot {
+    const statusAgeMs = this.statusAt === null ? null : this.clock.now() - this.statusAt;
+    return {
+      state: this.state,
+      flags: { ...this.flags },
+      ready: this.isReady(),
+      status: this.status,
+      statusAgeMs,
+      alarm: this.alarm,
+      lastError: this.lastError,
+      controlOwner: this.owner?.actor ?? null,
+      adapter: { kind: this.adapter.kind, description: this.adapter.description },
+      profileId: this.profile.id,
+    };
+  }
+
+  subscribe(listener: Listener): Unsubscribe {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  isReady(): boolean {
+    const f = this.flags;
+    const homed = f.xyHomed || !this.profile.safety.requireHoming;
+    return (
+      this.state === 'IDLE' &&
+      f.statusFresh &&
+      homed &&
+      f.zReferenced &&
+      f.workOffsetValid &&
+      this.alarm === null
+    );
+  }
+
+  // ---- exclusive control ------------------------------------------------------------------
+
+  acquireControl(actor: Actor): string {
+    if (actor.kind !== 'operator' && actor.kind !== 'system') {
+      this.reject(
+        'connect',
+        'FORBIDDEN_ACTOR',
+        `${actor.kind} actors cannot take machine control`,
+        actor,
+      );
+    }
+    if (this.owner && this.owner.actor.id !== actor.id) {
+      this.reject(
+        'connect',
+        'CONTROL_HELD',
+        `Machine control is held by ${this.owner.actor.id}`,
+        actor,
+      );
+    }
+    const token = `lease-${++this.leaseCounter}`;
+    this.owner = { actor, token };
+    this.record(actor, 'control.acquire', 'accepted');
+    this.emit();
+    return token;
+  }
+
+  releaseControl(token: string): void {
+    if (this.owner?.token !== token) return;
+    this.record(this.owner.actor, 'control.release', 'accepted');
+    this.owner = null;
+    this.emit();
+  }
+
+  // ---- commands ---------------------------------------------------------------------------
+
+  async connect(ctx: CommandContext): Promise<void> {
+    this.authorize('connect', ctx);
+    return this.serialize('connect', ctx, async () => {
+      this.resetReferences();
+      this.alarm = null;
+      this.setState('CONNECTING');
+      this.activity = 'connecting';
+      try {
+        await this.adapter.connect();
+      } catch (err) {
+        this.activity = 'none';
+        this.setState('DISCONNECTED');
+        throw err;
+      }
+      this.activity = 'none';
+      if (this.state === 'CONNECTING') this.setState('CONNECTED_UNKNOWN');
+      this.startPolling();
+      this.adapter.requestStatus();
+    });
+  }
+
+  async disconnect(ctx: CommandContext): Promise<void> {
+    this.authorize('disconnect', ctx);
+    return this.serialize('disconnect', ctx, async () => {
+      this.stopPolling();
+      await this.adapter.disconnect();
+      this.resetReferences();
+      this.setState('DISCONNECTED');
+    });
+  }
+
+  async readSettings(ctx: CommandContext): Promise<GrblSettings> {
+    this.authorize('readSettings', ctx);
+    return this.serialize('readSettings', ctx, () => this.adapter.readSettings());
+  }
+
+  async home(ctx: CommandContext): Promise<void> {
+    this.authorize('home', ctx);
+    if (!this.profile.homing.enabled) {
+      this.reject(
+        'home',
+        'INVALID_REQUEST',
+        'Homing is disabled in the machine profile',
+        ctx.actor,
+      );
+    }
+    return this.serialize('home', ctx, async () => {
+      this.activity = 'homing';
+      this.resetReferences({ keepFresh: true });
+      this.setState('HOMING');
+      try {
+        await this.adapter.home();
+        this.flags.xyHomed =
+          homingAxes(this.profile).includes('X') && homingAxes(this.profile).includes('Y');
+        this.alarm = null;
+      } finally {
+        this.activity = 'none';
+        this.adapter.requestStatus();
+        this.emit();
+      }
+    });
+  }
+
+  async unlock(ctx: CommandContext): Promise<void> {
+    this.authorize('unlock', ctx);
+    return this.serialize('unlock', ctx, async () => {
+      await this.adapter.unlock();
+      this.alarm = null;
+      this.resetReferences({ keepFresh: true });
+      this.adapter.requestStatus();
+      this.emit();
+    });
+  }
+
+  async jog(ctx: CommandContext, request: JogRequest): Promise<void> {
+    this.authorize('jog', ctx);
+    const moving = AXES.filter((a) => (request.distance[a] ?? 0) !== 0);
+    if (moving.length === 0)
+      this.reject('jog', 'INVALID_REQUEST', 'Jog without distance', ctx.actor);
+    if (!(request.feedRateMmPerMin > 0)) {
+      this.reject('jog', 'INVALID_REQUEST', 'Jog feed rate must be positive', ctx.actor);
+    }
+    let feed = Math.min(
+      request.feedRateMmPerMin,
+      ...moving.map((a) => this.profile.axes[a].maxRateMmPerMin),
+    );
+    if (!this.flags.xyHomed) feed = Math.min(feed, this.unhomedJogFeedLimit);
+    if (this.flags.xyHomed && this.status) this.checkJogEnvelope(request, moving, ctx.actor);
+
+    return this.serialize('jog', ctx, async () => {
+      this.activity = 'jogging';
+      try {
+        await this.adapter.jog({ distance: request.distance, feedRateMmPerMin: feed });
+      } finally {
+        this.activity = 'none';
+      }
+      // A jog moves the tool: the Z reference stays valid (same tool), work offsets stay valid.
+      this.adapter.requestStatus();
+    });
+  }
+
+  jogCancel(ctx: CommandContext): void {
+    this.authorize('jogCancel', ctx);
+    this.adapter.jogCancel();
+    this.record(ctx.actor, 'jogCancel', 'accepted');
+  }
+
+  async setWorkZero(ctx: CommandContext, axes: readonly Axis[]): Promise<void> {
+    this.authorize('setWorkZero', ctx);
+    if (axes.length === 0)
+      this.reject('setWorkZero', 'INVALID_REQUEST', 'No axes given', ctx.actor);
+    const values: Partial<Record<Axis, number>> = {};
+    for (const a of axes) values[a] = 0;
+    return this.serialize('setWorkZero', ctx, async () => {
+      await this.adapter.setWorkOffset({ wcs: this.activeWcs, values });
+      if (axes.includes('X'))
+        this.xZeroed = this.flags.xyHomed || !this.profile.safety.requireHoming;
+      if (axes.includes('Y'))
+        this.yZeroed = this.flags.xyHomed || !this.profile.safety.requireHoming;
+      this.flags.workOffsetValid = this.xZeroed && this.yZeroed;
+      if (axes.includes('Z')) this.flags.zReferenced = true;
+      this.adapter.requestStatus();
+      this.emit();
+    });
+  }
+
+  feedHold(ctx: CommandContext): void {
+    this.authorize('feedHold', ctx);
+    this.adapter.feedHold();
+    this.record(ctx.actor, 'feedHold', 'accepted');
+  }
+
+  resume(ctx: CommandContext): void {
+    this.authorize('resume', ctx);
+    this.adapter.cycleStart();
+    this.record(ctx.actor, 'resume', 'accepted');
+  }
+
+  /**
+   * Software stop: feed hold, then soft reset once motion has decelerated. Position and work
+   * references are treated as lost. This is NOT an emergency stop.
+   */
+  softStop(ctx: CommandContext): void {
+    this.authorize('softStop', ctx);
+    this.adapter.feedHold();
+    this.record(ctx.actor, 'softStop', 'accepted');
+    this.clock.setTimeout(() => {
+      if (this.state !== 'DISCONNECTED' && this.state !== 'CONNECTION_LOST')
+        this.adapter.softReset();
+    }, this.softStopSettleMs);
+  }
+
+  softReset(ctx: CommandContext): void {
+    this.authorize('softReset', ctx);
+    this.adapter.softReset();
+    this.record(ctx.actor, 'softReset', 'accepted');
+  }
+
+  /** Steps GRBL's feed override towards `percent` (10–200 %, GRBL limits). */
+  setFeedOverride(ctx: CommandContext, percent: number): void {
+    this.authorize('feedOverride', ctx);
+    if (!Number.isFinite(percent) || percent < 10 || percent > 200) {
+      this.reject('feedOverride', 'INVALID_REQUEST', 'Feed override must be 10–200 %', ctx.actor);
+    }
+    const target = Math.round(percent);
+    if (target === 100) {
+      this.adapter.feedOverride('reset');
+    } else {
+      // Start from 100 % for determinism, then apply coarse (10 %) and fine (1 %) steps.
+      this.adapter.feedOverride('reset');
+      let delta = target - 100;
+      while (Math.abs(delta) >= 10) {
+        this.adapter.feedOverride(delta > 0 ? 'coarse+' : 'coarse-');
+        delta += delta > 0 ? -10 : 10;
+      }
+      while (delta !== 0) {
+        this.adapter.feedOverride(delta > 0 ? 'fine+' : 'fine-');
+        delta += delta > 0 ? -1 : 1;
+      }
+    }
+    this.record(ctx.actor, 'feedOverride', 'accepted', { percent: target });
+  }
+
+  /** Local operator console. Non-query lines invalidate work references conservatively. */
+  async console(ctx: CommandContext, line: string): Promise<string[]> {
+    this.authorize('console', ctx);
+    const trimmed = line.trim();
+    if (trimmed === '') this.reject('console', 'INVALID_REQUEST', 'Empty console line', ctx.actor);
+    return this.serialize(
+      'console',
+      ctx,
+      async () => {
+        const response = await this.adapter.sendLine(trimmed);
+        if (!READ_ONLY_CONSOLE.test(trimmed)) {
+          this.flags.zReferenced = false;
+          this.flags.workOffsetValid = false;
+          this.xZeroed = this.yZeroed = false;
+          if (/^\s*\$H/i.test(trimmed)) this.flags.xyHomed = false;
+          this.emit();
+        }
+        this.adapter.requestStatus();
+        return response;
+      },
+      { line: trimmed },
+    );
+  }
+
+  /** Marks the Z reference invalid, e.g. after the installed tool changed. */
+  invalidateZReference(actor: Actor, reason: string): void {
+    this.flags.zReferenced = false;
+    this.record(actor, 'zReference.invalidate', 'accepted', { reason });
+    this.emit();
+  }
+
+  dispose(): void {
+    this.stopPolling();
+    this.unsubscribeAdapter();
+    this.listeners.clear();
+  }
+
+  // ---- internals --------------------------------------------------------------------------
+
+  private authorize(command: MachineCommandName, ctx: CommandContext): void {
+    const { actor } = ctx;
+    if (actor.kind === 'ai' || actor.kind === 'mcp') {
+      if (!NON_OPERATOR_COMMANDS.has(command)) {
+        this.reject(
+          command,
+          'FORBIDDEN_ACTOR',
+          `${actor.kind} actors may not issue '${command}'; request an approval instead`,
+          actor,
+        );
+      }
+    }
+    if (!SAFETY_COMMANDS.has(command) && actor.kind !== 'system') {
+      if (!this.owner || this.owner.token !== ctx.lease) {
+        this.reject(command, 'NOT_CONTROL_OWNER', 'Machine control lease required', actor);
+      }
+    }
+    if (!isCommandAllowed(command, this.state)) {
+      this.reject(
+        command,
+        'ILLEGAL_STATE',
+        `'${command}' is not allowed in state ${this.state}`,
+        actor,
+      );
+    }
+  }
+
+  private reject(
+    command: MachineCommandName,
+    code: RejectionCode,
+    message: string,
+    actor: Actor | null,
+  ): never {
+    this.record(actor, command, 'rejected', { code, message });
+    throw new CommandRejectedError(code, message, command, this.state);
+  }
+
+  private serialize<T>(
+    command: MachineCommandName,
+    ctx: CommandContext,
+    run: () => Promise<T>,
+    details?: Record<string, unknown>,
+  ): Promise<T> {
+    this.record(ctx.actor, command, 'accepted', details);
+    const task = this.queue.then(async () => {
+      // State may have changed while this command waited in the queue.
+      if (!isCommandAllowed(command, this.state)) {
+        this.record(ctx.actor, command, 'rejected', { code: 'ILLEGAL_STATE', state: this.state });
+        throw new CommandRejectedError(
+          'ILLEGAL_STATE',
+          `'${command}' is no longer allowed in state ${this.state}`,
+          command,
+          this.state,
+        );
+      }
+      try {
+        const result = await run();
+        this.record(ctx.actor, command, 'completed', details);
+        return result;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        this.record(ctx.actor, command, 'failed', { ...details, message });
+        if (err instanceof AdapterCommandError) {
+          throw new CommandRejectedError('ADAPTER_ERROR', message, command, this.state);
+        }
+        throw err;
+      }
+    });
+    this.queue = task.catch(() => undefined);
+    return task;
+  }
+
+  private checkJogEnvelope(request: JogRequest, moving: readonly Axis[], actor: Actor): void {
+    const env = machineEnvelope(this.profile);
+    const status = this.status;
+    if (!status) return;
+    for (const axis of moving) {
+      // Z has no switch and no absolute reference; its envelope is not trusted.
+      if (axis === 'Z' && !this.profile.safety.zEnvelopeTrusted) continue;
+      const target = status.mpos[axisKey(axis)] + (request.distance[axis] ?? 0);
+      const range = env[axis];
+      if (target < range.min || target > range.max) {
+        this.reject(
+          'jog',
+          'OUT_OF_ENVELOPE',
+          `Jog would move ${axis} to ${target.toFixed(3)} mm, outside [${range.min}, ${range.max}]`,
+          actor,
+        );
+      }
+    }
+  }
+
+  private onAdapterEvent(event: AdapterEvent): void {
+    switch (event.type) {
+      case 'status': {
+        this.status = event.status;
+        this.statusAt = this.clock.now();
+        this.flags.statusFresh = true;
+        if (this.state === 'DISCONNECTED' || this.state === 'CONNECTION_LOST') return;
+        if (this.state === 'CONNECTING') return void this.emit();
+        const next = stateFromStatus(event.status, this.activity, this.state);
+        if (next === 'ALARM' && this.state !== 'ALARM') this.enterAlarm(null);
+        // GRBL only leaves Alarm via unlock, homing or reset; a non-alarm report clears it.
+        if (next !== 'ALARM') this.alarm = null;
+        this.setState(next);
+        return;
+      }
+      case 'alarm':
+        this.alarm = { code: event.code, message: event.message };
+        this.enterAlarm(event);
+        this.setState('ALARM');
+        return;
+      case 'error':
+        this.lastError = { code: event.code, message: event.message };
+        this.record(null, 'controller.error', 'event', {
+          code: event.code,
+          message: event.message,
+        });
+        this.emit();
+        return;
+      case 'reset':
+        this.record(null, 'controller.reset', 'event');
+        this.resetReferences({ keepFresh: true });
+        if (this.state !== 'CONNECTING') this.setState('CONNECTED_UNKNOWN');
+        return;
+      case 'disconnected':
+        this.stopPolling();
+        this.resetReferences();
+        if (event.reason === 'lost') {
+          this.record(
+            null,
+            'connection.lost',
+            'event',
+            event.message ? { message: event.message } : undefined,
+          );
+          this.setState('CONNECTION_LOST');
+        } else {
+          this.setState('DISCONNECTED');
+        }
+        return;
+      case 'connected':
+      case 'message':
+        this.emit();
+        return;
+    }
+  }
+
+  private enterAlarm(event: { code: number; message: string } | null): void {
+    this.resetReferences({ keepFresh: true });
+    this.record(
+      null,
+      'controller.alarm',
+      'event',
+      event ? { code: event.code, message: event.message } : undefined,
+    );
+  }
+
+  private resetReferences(opts: { keepFresh?: boolean } = {}): void {
+    const fresh = opts.keepFresh ? this.flags.statusFresh : false;
+    this.flags = { ...CLEARED_FLAGS, statusFresh: fresh };
+    this.xZeroed = this.yZeroed = false;
+  }
+
+  private startPolling(): void {
+    this.stopPolling();
+    this.poller = this.clock.setInterval(() => this.poll(), this.statusIntervalMs);
+  }
+
+  private stopPolling(): void {
+    if (this.poller) this.clock.clearInterval(this.poller);
+    this.poller = null;
+  }
+
+  private poll(): void {
+    this.adapter.requestStatus();
+    const age = this.statusAt === null ? Infinity : this.clock.now() - this.statusAt;
+    if (age > this.watchdogTimeoutMs && this.flags.statusFresh) {
+      this.flags.statusFresh = false;
+      this.record(null, 'watchdog.stale', 'event', { ageMs: age });
+      this.setState('BLOCKED');
+    }
+  }
+
+  private setState(next: MachineState): void {
+    if (next === this.state) return void this.emit();
+    const previous = this.state;
+    this.state = next;
+    this.record(null, 'state', 'event', { from: previous, to: next });
+    this.emit();
+  }
+
+  private emit(): void {
+    if (this.listeners.size === 0) return;
+    const snap = this.getSnapshot();
+    for (const l of this.listeners) l(snap);
+  }
+
+  private record(
+    actor: Actor | null,
+    action: string,
+    outcome: 'accepted' | 'rejected' | 'completed' | 'failed' | 'event',
+    details?: Record<string, unknown>,
+  ): void {
+    this.audit?.record({
+      at: this.clock.now(),
+      actor,
+      action,
+      outcome,
+      ...(details ? { details } : {}),
+    });
+  }
+}
