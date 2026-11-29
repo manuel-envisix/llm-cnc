@@ -286,6 +286,15 @@ export class Store {
     return saved;
   }
 
+  /** Binds a pending approval to the context it is being approved in (only while pending). */
+  bindApprovalContext(id: string, binding: { executionContextKey: string; validationId: string }): void {
+    this.db
+      .update(schema.approvals)
+      .set(binding)
+      .where(and(eq(schema.approvals.id, id), eq(schema.approvals.status, 'pending')))
+      .run();
+  }
+
   // ---- executions -------------------------------------------------------------------------
 
   createExecution(
