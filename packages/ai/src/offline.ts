@@ -21,12 +21,12 @@ export function extractEngraveText(message: string): string | null {
   const quoted = /["“”'‘’]([^"“”'‘’]{1,40})["“”'‘’]/.exec(message);
   if (quoted?.[1]) return quoted[1].trim();
   const named =
-    /\b(?:name|text|word|words|namen|wort|schriftzug)\s+([A-Za-zÄÖÜäöü0-9&!.\-]+(?:\s+[A-Z0-9&!.\-]+)*)/.exec(
+    /\b(?:name|text|word|words|namen|wort|schriftzug)\s+([A-Za-zÄÖÜäöü0-9&!.-]+(?:\s+[A-Z0-9&!.-]+)*)/.exec(
       message,
     );
   if (named?.[1] && !/^(into|in|on|auf|the|a|an)$/i.test(named[1])) return named[1].trim();
   const caps = message
-    .match(/\b[A-Z][A-Z0-9&!\-]{1,}\b/g)
+    .match(/\b[A-Z][A-Z0-9&!-]{1,}\b/g)
     ?.filter((w) => !/^(MM|CNC|SVG|AI|OK|G\d+|M\d+)$/.test(w));
   return caps && caps.length > 0 ? caps.join(' ') : null;
 }

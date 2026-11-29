@@ -287,7 +287,10 @@ export class Store {
   }
 
   /** Binds a pending approval to the context it is being approved in (only while pending). */
-  bindApprovalContext(id: string, binding: { executionContextKey: string; validationId: string }): void {
+  bindApprovalContext(
+    id: string,
+    binding: { executionContextKey: string; validationId: string },
+  ): void {
     this.db
       .update(schema.approvals)
       .set(binding)
