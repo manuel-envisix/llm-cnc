@@ -35,15 +35,41 @@ export type AdapterEvent =
   /** GRBL feedback message, e.g. `[MSG:'$H'|'$X' to unlock]`. */
   | { type: 'message'; text: string }
   /** Controller restarted (soft reset or reboot): GRBL welcome banner seen. */
-  | { type: 'reset' };
+  | { type: 'reset' }
+  | { type: 'streamProgress'; progress: StreamProgress };
 
 export type AdapterListener = (event: AdapterEvent) => void;
 export type Unsubscribe = () => void;
 
-/** Incremental jog, mm. Translates to `$J=G91 G21 ...`. */
+/**
+ * Jog request, mm. `distance` is incremental (`$J=G91 G21 ...`); `machineTarget` is absolute in
+ * machine coordinates (`$J=G53 G90 G21 ...`). Exactly one must be given.
+ */
 export interface JogRequest {
-  distance: Partial<Record<Axis, number>>;
+  distance?: Partial<Record<Axis, number>>;
+  machineTarget?: Partial<Record<Axis, number>>;
   feedRateMmPerMin: number;
+}
+
+/** Single-axis probe cycle (`G38.2`), mm. */
+export interface ProbeRequest {
+  axis: 'Z';
+  /** Signed travel limit, e.g. -30 to probe downwards up to 30 mm. */
+  travelMm: number;
+  feedRateMmPerMin: number;
+}
+
+export interface ProbeCycleResult {
+  /** Machine position where the probe triggered. */
+  position: Vec3;
+}
+
+export interface StreamProgress {
+  totalLines: number;
+  /** Lines fully executed (motion complete). */
+  completedLines: number;
+  /** 1-based program line currently executing, null when finished. */
+  currentLine: number | null;
 }
 
 export type WorkCoordinateSystemId = 'G54' | 'G55' | 'G56' | 'G57' | 'G58' | 'G59';

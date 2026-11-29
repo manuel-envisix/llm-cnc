@@ -16,6 +16,8 @@ import type {
   GrblActiveState,
   JogRequest,
   MachineStatus,
+  ProbeCycleResult,
+  ProbeRequest,
   Unsubscribe,
   WorkOffsetRequest,
 } from '../types.ts';
@@ -185,7 +187,11 @@ export class FakeMachineAdapter implements MachineAdapter {
     }
     const from = this.currentPosition();
     const to = { ...from };
-    for (const axis of AXES) to[axisKey(axis)] += request.distance[axis] ?? 0;
+    for (const axis of AXES) {
+      const target = request.machineTarget?.[axis];
+      if (target !== undefined) to[axisKey(axis)] = target;
+      else to[axisKey(axis)] += request.distance?.[axis] ?? 0;
+    }
     const length = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
     this.pauseMotion();
     this.motion = {
@@ -223,6 +229,19 @@ export class FakeMachineAdapter implements MachineAdapter {
       return Object.entries(this.profile.grblSettings).map(([k, v]) => `$${k}=${v}`);
     }
     return [];
+  }
+
+  /** The fake has no touch plate: probing always "touches" 5 mm below the current position. */
+  async probe(request: ProbeRequest): Promise<ProbeCycleResult> {
+    this.requireConnected();
+    const position = { ...this.mpos, z: this.mpos.z + Math.max(request.travelMm, -5) };
+    this.mpos = { ...position };
+    return { position };
+  }
+
+  /** Not modelled by the fake; use SimulatedMachineAdapter for program execution. */
+  async stream(_program: readonly string[]): Promise<void> {
+    throw new AdapterCommandError('Streaming is not supported by the fake adapter', 'error', 20);
   }
 
   // ---- failure injection ------------------------------------------------------------------

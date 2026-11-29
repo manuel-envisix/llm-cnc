@@ -7,6 +7,8 @@ export type RejectionCode =
   | 'ILLEGAL_STATE'
   | 'INVALID_REQUEST'
   | 'OUT_OF_ENVELOPE'
+  | 'NOT_READY'
+  | 'APPROVAL_INVALID'
   | 'ADAPTER_ERROR';
 
 /** A command was refused before or by the adapter. The machine did not act on it. */

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   AXES,
   axisKey,
@@ -26,6 +27,7 @@ import type {
   AdapterEvent,
   JogRequest,
   MachineStatus,
+  StreamProgress,
   Unsubscribe,
   WorkCoordinateSystemId,
 } from './types.ts';
@@ -41,6 +43,7 @@ export interface MachineSnapshot {
   flags: ReferenceFlags;
   /** Derived READY predicate (docs/machine-state-model.md §2). */
   ready: boolean;
+  notReadyReasons: string[];
   status: MachineStatus | null;
   /** Milliseconds since the last status report, null if none. */
   statusAgeMs: number | null;
@@ -49,6 +52,38 @@ export interface MachineSnapshot {
   controlOwner: Actor | null;
   adapter: { kind: MachineAdapter['kind']; description: string };
   profileId: string;
+  /** Identifiers of the current references; a new id is issued each time one is (re)established. */
+  references: { workOffsetId: number | null; zReferenceId: number | null };
+  installedToolId: string | null;
+  /** Program currently streaming. */
+  program: (StreamProgress & { programHash: string; approvalId: string }) | null;
+  /** Hash of everything an execution approval is bound to (docs/safety.md §3). */
+  executionContextKey: string;
+}
+
+/**
+ * Proof of a valid local approval, issued by the approval service. The controller re-verifies the
+ * program hash and execution context before streaming anything.
+ */
+export interface ExecutionGrant {
+  approvalId: string;
+  programHash: string;
+  executionContextKey: string;
+}
+
+export interface ProbeZRequest {
+  touchPlateThicknessMm: number;
+  /** Maximum downward travel, mm. Default 30. */
+  maxTravelMm?: number;
+  /** Probe feed, mm/min. Default 50. */
+  feedRateMmPerMin?: number;
+  /** Retract after touching, mm. Default 5. */
+  retractMm?: number;
+}
+
+/** SHA-256 over the program lines exactly as they will be streamed. */
+export function programHash(program: readonly string[]): string {
+  return createHash('sha256').update(program.join('\n')).digest('hex');
 }
 
 export interface MachineControllerOptions {
@@ -95,6 +130,11 @@ export class MachineController {
   private xZeroed = false;
   private yZeroed = false;
   private activeWcs: WorkCoordinateSystemId = 'G54';
+  private referenceSeq = 0;
+  private workOffsetId: number | null = null;
+  private zReferenceId: number | null = null;
+  private installedToolId: string | null = null;
+  private program: MachineSnapshot['program'] = null;
 
   private owner: { actor: Actor; token: string } | null = null;
   private leaseCounter = 0;
@@ -124,6 +164,7 @@ export class MachineController {
       state: this.state,
       flags: { ...this.flags },
       ready: this.isReady(),
+      notReadyReasons: this.notReadyReasons(),
       status: this.status,
       statusAgeMs,
       alarm: this.alarm,
@@ -131,7 +172,30 @@ export class MachineController {
       controlOwner: this.owner?.actor ?? null,
       adapter: { kind: this.adapter.kind, description: this.adapter.description },
       profileId: this.profile.id,
+      references: { workOffsetId: this.workOffsetId, zReferenceId: this.zReferenceId },
+      installedToolId: this.installedToolId,
+      program: this.program,
+      executionContextKey: this.executionContextKey(),
     };
+  }
+
+  /**
+   * Key of the execution context an approval binds to: profile, adapter kind, active WCS and its
+   * offset, reference ids and installed tool. Any change produces a different key.
+   */
+  executionContextKey(): string {
+    const wco = this.status?.wco;
+    const round = (v: number) => Math.round(v * 1000) / 1000;
+    const payload = JSON.stringify({
+      profile: this.profile.id,
+      adapter: this.adapter.kind,
+      wcs: this.activeWcs,
+      wco: wco ? [round(wco.x), round(wco.y), round(wco.z)] : null,
+      workOffsetId: this.workOffsetId,
+      zReferenceId: this.zReferenceId,
+      tool: this.installedToolId,
+    });
+    return createHash('sha256').update(payload).digest('hex').slice(0, 32);
   }
 
   subscribe(listener: Listener): Unsubscribe {
@@ -263,9 +327,22 @@ export class MachineController {
 
   async jog(ctx: CommandContext, request: JogRequest): Promise<void> {
     this.authorize('jog', ctx);
-    const moving = AXES.filter((a) => (request.distance[a] ?? 0) !== 0);
-    if (moving.length === 0)
+    if ((request.distance === undefined) === (request.machineTarget === undefined)) {
+      this.reject('jog', 'INVALID_REQUEST', 'Give either distance or machineTarget', ctx.actor);
+    }
+    if (request.machineTarget && !this.flags.xyHomed) {
+      this.reject(
+        'jog',
+        'INVALID_REQUEST',
+        'Absolute machine jogs require X/Y homing (position unknown)',
+        ctx.actor,
+      );
+    }
+    const distance = this.jogDistance(request);
+    const moving = AXES.filter((a) => Math.abs(distance[a] ?? 0) > 1e-9);
+    if (moving.length === 0) {
       this.reject('jog', 'INVALID_REQUEST', 'Jog without distance', ctx.actor);
+    }
     if (!(request.feedRateMmPerMin > 0)) {
       this.reject('jog', 'INVALID_REQUEST', 'Jog feed rate must be positive', ctx.actor);
     }
@@ -274,12 +351,16 @@ export class MachineController {
       ...moving.map((a) => this.profile.axes[a].maxRateMmPerMin),
     );
     if (!this.flags.xyHomed) feed = Math.min(feed, this.unhomedJogFeedLimit);
-    if (this.flags.xyHomed && this.status) this.checkJogEnvelope(request, moving, ctx.actor);
+    if (this.flags.xyHomed && this.status) this.checkJogEnvelope(distance, moving, ctx.actor);
 
     return this.serialize('jog', ctx, async () => {
       this.activity = 'jogging';
       try {
-        await this.adapter.jog({ distance: request.distance, feedRateMmPerMin: feed });
+        await this.adapter.jog(
+          request.machineTarget
+            ? { machineTarget: request.machineTarget, feedRateMmPerMin: feed }
+            : { distance, feedRateMmPerMin: feed },
+        );
       } finally {
         this.activity = 'none';
       }
@@ -307,7 +388,13 @@ export class MachineController {
       if (axes.includes('Y'))
         this.yZeroed = this.flags.xyHomed || !this.profile.safety.requireHoming;
       this.flags.workOffsetValid = this.xZeroed && this.yZeroed;
-      if (axes.includes('Z')) this.flags.zReferenced = true;
+      if (axes.includes('X') || axes.includes('Y')) {
+        this.workOffsetId = this.flags.workOffsetValid ? ++this.referenceSeq : null;
+      }
+      if (axes.includes('Z')) {
+        this.flags.zReferenced = true;
+        this.zReferenceId = ++this.referenceSeq;
+      }
       this.adapter.requestStatus();
       this.emit();
     });
@@ -383,6 +470,7 @@ export class MachineController {
         if (!READ_ONLY_CONSOLE.test(trimmed)) {
           this.flags.zReferenced = false;
           this.flags.workOffsetValid = false;
+          this.zReferenceId = this.workOffsetId = null;
           this.xZeroed = this.yZeroed = false;
           if (/^\s*\$H/i.test(trimmed)) this.flags.xyHomed = false;
           this.emit();
@@ -397,8 +485,155 @@ export class MachineController {
   /** Marks the Z reference invalid, e.g. after the installed tool changed. */
   invalidateZReference(actor: Actor, reason: string): void {
     this.flags.zReferenced = false;
+    this.zReferenceId = null;
     this.record(actor, 'zReference.invalidate', 'accepted', { reason });
     this.emit();
+  }
+
+  /** Records the installed tool. A different tool invalidates the Z reference. */
+  setInstalledTool(ctx: CommandContext, toolId: string | null): void {
+    this.authorize('setTool', ctx);
+    if (toolId === this.installedToolId) return;
+    const previous = this.installedToolId;
+    this.installedToolId = toolId;
+    this.flags.zReferenced = false;
+    this.zReferenceId = null;
+    this.record(ctx.actor, 'setTool', 'completed', { from: previous, to: toolId });
+    this.emit();
+  }
+
+  /** Human-readable reasons why the machine is not READY (empty when ready). */
+  notReadyReasons(): string[] {
+    const reasons: string[] = [];
+    const f = this.flags;
+    if (this.state !== 'IDLE') reasons.push(`Machine state is ${this.state}, not IDLE`);
+    if (!f.statusFresh) reasons.push('No fresh status report from the controller');
+    if (this.profile.safety.requireHoming && !f.xyHomed) reasons.push('X/Y not homed');
+    if (!f.workOffsetValid) reasons.push('X/Y work zero not set since homing');
+    if (!f.zReferenced) reasons.push('Z not referenced for the installed tool');
+    if (this.alarm) reasons.push(`Alarm ${this.alarm.code} active`);
+    return reasons;
+  }
+
+  /**
+   * Guided Z probe with a touch plate: probe down, set Z work zero to the plate thickness at the
+   * contact point, then retract. Establishes a new Z reference for the installed tool.
+   */
+  async probeZ(ctx: CommandContext, request: ProbeZRequest): Promise<{ zReferenceId: number }> {
+    this.authorize('probe', ctx);
+    const plate = request.touchPlateThicknessMm;
+    if (!(plate > 0 && plate <= 50)) {
+      this.reject('probe', 'INVALID_REQUEST', 'Touch plate thickness must be 0–50 mm', ctx.actor);
+    }
+    const travel = request.maxTravelMm ?? 30;
+    const feed = Math.min(request.feedRateMmPerMin ?? 50, this.profile.axes.Z.maxRateMmPerMin);
+    const retract = request.retractMm ?? 5;
+    if (!(travel > 0 && travel <= 100) || !(feed > 0) || !(retract >= 0)) {
+      this.reject('probe', 'INVALID_REQUEST', 'Invalid probe parameters', ctx.actor);
+    }
+    return this.serialize(
+      'probe',
+      ctx,
+      async () => {
+        this.activity = 'probing';
+        this.flags.zReferenced = false;
+        this.zReferenceId = null;
+        this.setState('PROBING');
+        try {
+          await this.adapter.probe({ axis: 'Z', travelMm: -travel, feedRateMmPerMin: feed });
+          await this.adapter.setWorkOffset({ wcs: this.activeWcs, values: { Z: plate } });
+          this.flags.zReferenced = true;
+          this.zReferenceId = ++this.referenceSeq;
+          if (retract > 0) {
+            this.activity = 'jogging';
+            await this.adapter.jog({
+              distance: { Z: retract },
+              feedRateMmPerMin: this.profile.axes.Z.maxRateMmPerMin,
+            });
+          }
+          return { zReferenceId: this.zReferenceId };
+        } finally {
+          this.activity = 'none';
+          this.adapter.requestStatus();
+          this.emit();
+        }
+      },
+      { touchPlateThicknessMm: plate, maxTravelMm: travel },
+    );
+  }
+
+  /**
+   * Streams an approved, validated program. Only a local operator may start execution, only when
+   * READY, and only if the grant matches this exact program and the current execution context.
+   */
+  async runProgram(
+    ctx: CommandContext,
+    program: readonly string[],
+    grant: ExecutionGrant,
+  ): Promise<void> {
+    this.authorize('runProgram', ctx);
+    if (ctx.actor.kind !== 'operator') {
+      this.reject(
+        'runProgram',
+        'FORBIDDEN_ACTOR',
+        'Only a local operator can start a job',
+        ctx.actor,
+      );
+    }
+    const hash = programHash(program);
+    const check = () => {
+      const reasons = this.notReadyReasons();
+      if (reasons.length > 0) {
+        this.reject(
+          'runProgram',
+          'NOT_READY',
+          `Machine not ready: ${reasons.join('; ')}`,
+          ctx.actor,
+        );
+      }
+      if (grant.programHash !== hash) {
+        this.reject(
+          'runProgram',
+          'APPROVAL_INVALID',
+          'Program differs from the approved revision',
+          ctx.actor,
+        );
+      }
+      if (grant.executionContextKey !== this.executionContextKey()) {
+        this.reject(
+          'runProgram',
+          'APPROVAL_INVALID',
+          'Execution context changed since approval (offsets, references, tool or machine)',
+          ctx.actor,
+        );
+      }
+    };
+    check();
+    return this.serialize(
+      'runProgram',
+      ctx,
+      async () => {
+        check();
+        this.activity = 'streaming';
+        this.program = {
+          programHash: hash,
+          approvalId: grant.approvalId,
+          totalLines: program.length,
+          completedLines: 0,
+          currentLine: program.length > 0 ? 1 : null,
+        };
+        this.setState('RUNNING');
+        try {
+          await this.adapter.stream(program);
+        } finally {
+          this.activity = 'none';
+          this.program = null;
+          this.adapter.requestStatus();
+          this.emit();
+        }
+      },
+      { approvalId: grant.approvalId, programHash: hash, lines: program.length },
+    );
   }
 
   dispose(): void {
@@ -481,14 +716,32 @@ export class MachineController {
     return task;
   }
 
-  private checkJogEnvelope(request: JogRequest, moving: readonly Axis[], actor: Actor): void {
+  /** Incremental distance for a jog request, resolving machine targets against the last status. */
+  private jogDistance(request: JogRequest): Partial<Record<Axis, number>> {
+    if (request.distance) return request.distance;
+    const target = request.machineTarget ?? {};
+    const status = this.status;
+    if (!status) return {};
+    const out: Partial<Record<Axis, number>> = {};
+    for (const axis of AXES) {
+      const t = target[axis];
+      if (t !== undefined) out[axis] = t - status.mpos[axisKey(axis)];
+    }
+    return out;
+  }
+
+  private checkJogEnvelope(
+    distance: Partial<Record<Axis, number>>,
+    moving: readonly Axis[],
+    actor: Actor,
+  ): void {
     const env = machineEnvelope(this.profile);
     const status = this.status;
     if (!status) return;
     for (const axis of moving) {
       // Z has no switch and no absolute reference; its envelope is not trusted.
       if (axis === 'Z' && !this.profile.safety.zEnvelopeTrusted) continue;
-      const target = status.mpos[axisKey(axis)] + (request.distance[axis] ?? 0);
+      const target = status.mpos[axisKey(axis)] + (distance[axis] ?? 0);
       const range = env[axis];
       if (target < range.min || target > range.max) {
         this.reject(
@@ -549,6 +802,10 @@ export class MachineController {
           this.setState('DISCONNECTED');
         }
         return;
+      case 'streamProgress':
+        if (this.program) this.program = { ...this.program, ...event.progress };
+        this.emit();
+        return;
       case 'connected':
       case 'message':
         this.emit();
@@ -570,6 +827,7 @@ export class MachineController {
     const fresh = opts.keepFresh ? this.flags.statusFresh : false;
     this.flags = { ...CLEARED_FLAGS, statusFresh: fresh };
     this.xZeroed = this.yZeroed = false;
+    this.workOffsetId = this.zReferenceId = null;
   }
 
   private startPolling(): void {

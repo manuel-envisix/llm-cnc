@@ -3,6 +3,8 @@ import type {
   FeedOverrideStep,
   GrblSettings,
   JogRequest,
+  ProbeCycleResult,
+  ProbeRequest,
   Unsubscribe,
   WorkOffsetRequest,
 } from './types.ts';
@@ -18,8 +20,6 @@ export type AdapterKind = 'simulation' | 'grbl';
  * Queued commands resolve when GRBL acknowledges them (`ok`), or — for `home` — when the cycle
  * completes, and reject with `AdapterCommandError` on `error:n` or an alarm. Real-time commands
  * are fire-and-forget; their effect shows in later status reports.
- *
- * Job streaming is added in Phase 5; probing in Phase 10.
  */
 export interface MachineAdapter {
   readonly kind: AdapterKind;
@@ -46,6 +46,14 @@ export interface MachineAdapter {
   readSettings(): Promise<GrblSettings>;
   /** Raw line for the local operator console. Returns response lines before `ok`. */
   sendLine(line: string): Promise<string[]>;
+  /** Probe cycle (`G38.2`). Rejects with an `alarm` error (ALARM 5) when nothing is touched. */
+  probe(request: ProbeRequest): Promise<ProbeCycleResult>;
+  /**
+   * Streams a validated program. Emits `streamProgress` events; resolves when the last motion has
+   * completed, rejects on error, alarm, reset or disconnect. Feed hold / cycle start pause and
+   * resume it. Only `MachineController.runProgram` calls this.
+   */
+  stream(program: readonly string[]): Promise<void>;
 }
 
 /**

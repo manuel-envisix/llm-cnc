@@ -45,7 +45,10 @@ export type MachineCommandName =
   | 'softStop'
   | 'softReset'
   | 'feedOverride'
-  | 'console';
+  | 'console'
+  | 'probe'
+  | 'runProgram'
+  | 'setTool';
 
 const CONNECTED: readonly MachineState[] = [
   'CONNECTED_UNKNOWN',
@@ -76,6 +79,9 @@ export const COMMAND_LEGALITY: Readonly<Record<MachineCommandName, readonly Mach
   softReset: CONNECTED,
   feedOverride: CONNECTED,
   console: ['IDLE', 'CONNECTED_UNKNOWN', 'ALARM'],
+  probe: ['IDLE'],
+  runProgram: ['IDLE'],
+  setTool: ['DISCONNECTED', 'CONNECTION_LOST', 'CONNECTED_UNKNOWN', 'ALARM', 'IDLE', 'BLOCKED'],
 };
 
 export const isCommandAllowed = (command: MachineCommandName, state: MachineState): boolean =>
