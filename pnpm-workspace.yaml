@@ -5,3 +5,20 @@ allowBuilds:
   '@serialport/bindings-cpp': true
   better-sqlite3: true
   esbuild: true
+  # apps/agent (Agent-Native)
+  node-pty: true
+  tesseract.js: false
+  ffmpeg-static: false
+  '@vgpu/adapter-node': false
+  webgpu: false
+
+# Required by @agent-native/* (from the Agent-Native chat template)
+overrides:
+  nf3: '0.3.17'
+  '@assistant-ui/tap': '^0.5.14'
+  '@assistant-ui/store': '>=0.2.9 <0.2.14'
+
+packageExtensions:
+  node-pty@*:
+    dependencies:
+      node-gyp: ^12.4.0

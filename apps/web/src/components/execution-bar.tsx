@@ -47,7 +47,7 @@ export function ExecutionBar() {
         disabled={
           !running && m?.state !== 'JOGGING' && m?.state !== 'HOMING' && m?.state !== 'PROBING'
         }
-        onClick={() => act(() => api.post('/api/machine/hold'))}
+        onClick={() => act(() => api.action('feed_hold'))}
         title="GRBL feed hold (!): decelerates and keeps position; resumable. Does not stop the manual spindle."
       >
         <Pause /> Feed hold
@@ -55,7 +55,7 @@ export function ExecutionBar() {
       <Button
         variant="secondary"
         disabled={!held}
-        onClick={() => act(() => api.post('/api/machine/resume'))}
+        onClick={() => act(() => api.action('resume'))}
         title="Cycle start (~)"
       >
         <Play /> Resume
@@ -63,7 +63,7 @@ export function ExecutionBar() {
       <Button
         variant="danger"
         disabled={!running && !held && m?.state !== 'JOGGING'}
-        onClick={() => act(() => api.post('/api/machine/soft-stop'))}
+        onClick={() => act(() => api.action('software_stop'))}
         title="Feed hold, then soft reset. Ends the job; position must be re-referenced. NOT an emergency stop."
       >
         <OctagonX /> Software stop
@@ -71,7 +71,7 @@ export function ExecutionBar() {
       <Button
         variant="outline"
         disabled={!connected}
-        onClick={() => act(() => api.post('/api/machine/reset'))}
+        onClick={() => act(() => api.action('soft_reset'))}
         title="GRBL soft reset (Ctrl-X)"
       >
         <RotateCcw /> Reset
@@ -79,7 +79,7 @@ export function ExecutionBar() {
       <FeedOverride
         current={m?.status?.overrides.feed ?? 100}
         disabled={!connected}
-        onChange={(p) => act(() => api.post('/api/machine/feed-override', { percent: p }))}
+        onChange={(p) => act(() => api.action('set_feed_override', { percent: p }))}
       />
       <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
         <Hand className="size-3.5" /> Physical E-stop is hardware only — its behaviour on this

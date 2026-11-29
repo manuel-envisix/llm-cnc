@@ -153,7 +153,7 @@ function operationPaths(
       const origin = center(laid.widthMm, laid.heightMm, op.placement);
       return laid.strokes.map((s) => ({
         points: s.map(([x, y]) => [x + origin.x, y + origin.y] as Point2),
-        closed: s.length > 2 && samePoint(s[0] ?? [0, 0], s.at(-1) ?? [1, 1]),
+        closed: s.length > 2 && samePoint(s[0] ?? [0, 0], s[s.length - 1] ?? [1, 1]),
         depthMm: op.depthMm,
         operation: index,
       }));
@@ -224,7 +224,7 @@ function operationPaths(
           ([x, y]) =>
             [(x - parsed.minX) * scale + origin.x, (y - parsed.minY) * scale + origin.y] as Point2,
         ),
-        closed: pl.length > 2 && samePoint(pl[0] ?? [0, 0], pl.at(-1) ?? [1, 1]),
+        closed: pl.length > 2 && samePoint(pl[0] ?? [0, 0], pl[pl.length - 1] ?? [1, 1]),
         depthMm: op.depthMm,
         operation: index,
       }));
@@ -243,7 +243,7 @@ function orderPaths(paths: CutPath[]): CutPath[] {
     let reverse = false;
     remaining.forEach((p, i) => {
       const s = p.points[0];
-      const e = p.points.at(-1);
+      const e = p.points[p.points.length - 1];
       if (!s || !e) return;
       const ds = dist(cursor, s);
       if (ds < bestDist) [best, bestDist, reverse] = [i, ds, false];
@@ -254,7 +254,7 @@ function orderPaths(paths: CutPath[]): CutPath[] {
     if (!picked) break;
     const path = reverse ? { ...picked, points: [...picked.points].reverse() } : picked;
     out.push(path);
-    cursor = path.points.at(-1) ?? cursor;
+    cursor = path.points[path.points.length - 1] ?? cursor;
   }
   return out;
 }

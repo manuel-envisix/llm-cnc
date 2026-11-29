@@ -43,7 +43,7 @@ export function CameraPanel() {
     canvas.height = v.videoHeight;
     canvas.getContext('2d')?.drawImage(v, 0, 0);
     const meta = await act(() =>
-      api.post<SnapshotMeta>('/api/camera/snapshots', {
+      api.action<SnapshotMeta>('upload_camera_image', {
         source: 'webcam',
         dataUrl: canvas.toDataURL('image/jpeg', 0.85),
         width: canvas.width,
@@ -54,7 +54,7 @@ export function CameraPanel() {
   };
   const captureSim = async () => {
     const meta = await act(() =>
-      api.post<SnapshotMeta>('/api/camera/snapshots', { source: 'simulated' }),
+      api.action<SnapshotMeta>('capture_camera_snapshot', { source: 'simulated' }),
     );
     if (meta) setLatest(meta);
   };
@@ -66,7 +66,7 @@ export function CameraPanel() {
       r.readAsDataURL(file);
     });
     const meta = await act(() =>
-      api.post<SnapshotMeta>('/api/camera/snapshots', { source: 'uploaded', dataUrl }),
+      api.action<SnapshotMeta>('upload_camera_image', { source: 'uploaded', dataUrl }),
     );
     if (meta) setLatest(meta);
   };

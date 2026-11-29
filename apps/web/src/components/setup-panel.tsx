@@ -54,7 +54,7 @@ export function SetupPanel() {
       <ol className="space-y-0.5">
         <Step done={connected} label="Connect controller">
           {!connected && (
-            <Button size="sm" onClick={() => act(() => api.post('/api/machine/connect'))}>
+            <Button size="sm" onClick={() => act(() => api.action('connect_machine'))}>
               Connect
             </Button>
           )}
@@ -64,7 +64,7 @@ export function SetupPanel() {
             size="sm"
             variant={m.flags.xyHomed ? 'outline' : 'default'}
             disabled={!connected || !['IDLE', 'ALARM', 'CONNECTED_UNKNOWN'].includes(m.state)}
-            onClick={() => act(() => api.post('/api/machine/home'))}
+            onClick={() => act(() => api.action('home_machine'))}
           >
             Home
           </Button>
@@ -74,7 +74,7 @@ export function SetupPanel() {
             <Button
               size="sm"
               variant="warn"
-              onClick={() => act(() => api.post('/api/machine/unlock'))}
+              onClick={() => act(() => api.action('unlock_machine'))}
               title="$X — clears the alarm without homing; position stays unknown"
             >
               Unlock ($X)
@@ -87,7 +87,7 @@ export function SetupPanel() {
               size="sm"
               variant="secondary"
               disabled={!idle || !m.flags.xyHomed}
-              onClick={() => act(() => api.post('/api/sim/goto-stock-corner'))}
+              onClick={() => act(() => api.action('sim_goto_stock_corner'))}
               title="Simulation helper: what you would do by jogging and eye on the real machine"
             >
               Go (sim)
@@ -99,7 +99,7 @@ export function SetupPanel() {
             size="sm"
             variant={m.flags.workOffsetValid ? 'outline' : 'default'}
             disabled={!idle}
-            onClick={() => act(() => api.post('/api/machine/zero', { axes: ['X', 'Y'] }))}
+            onClick={() => act(() => api.action('set_work_zero', { axes: ['X', 'Y'] }))}
           >
             Zero X/Y
           </Button>
@@ -117,9 +117,7 @@ export function SetupPanel() {
             variant={m.flags.zReferenced ? 'outline' : 'default'}
             disabled={!idle || !(Number(plateValue) > 0)}
             onClick={() =>
-              act(() =>
-                api.post('/api/machine/probe-z', { touchPlateThicknessMm: Number(plateValue) }),
-              )
+              act(() => api.action('probe_z', { touchPlateThicknessMm: Number(plateValue) }))
             }
           >
             Probe Z

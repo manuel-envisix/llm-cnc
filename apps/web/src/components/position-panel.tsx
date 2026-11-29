@@ -79,9 +79,9 @@ export function PositionPanel() {
         disabled={!state || !['IDLE', 'CONNECTED_UNKNOWN'].includes(state.machine.state)}
         jogging={state?.machine.state === 'JOGGING'}
         onJog={(d, feed) =>
-          act(() => api.post('/api/machine/jog', { distance: d, feedRateMmPerMin: feed }))
+          act(() => api.action('jog_machine', { distance: d, feedRateMmPerMin: feed }))
         }
-        onCancel={() => act(() => api.post('/api/machine/jog-cancel'))}
+        onCancel={() => act(() => api.action('cancel_jog'))}
       />
     </Panel>
   );

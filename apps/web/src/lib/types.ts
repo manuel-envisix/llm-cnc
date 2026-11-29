@@ -170,7 +170,8 @@ export interface ServerState {
   machine: MachineSnapshot;
   workspace: WorkspaceState;
   simulation: SimState | null;
-  assistant: { id: string; label: string; busy: boolean };
+  ui: { tab: string | null; jobId: string | null };
+  agent: { url: string | null };
   execution: Execution | null;
   profile: ProfileView;
 }

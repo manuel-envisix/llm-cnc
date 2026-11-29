@@ -6,7 +6,18 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['**/dist/**', '**/coverage/**', 'playwright-report/**', 'test-results/**'],
+    ignores: [
+      '**/dist/**',
+      '**/coverage/**',
+      'playwright-report/**',
+      'test-results/**',
+      // apps/agent is an Agent-Native template app with its own lint/format setup (oxfmt).
+      // Only the Envisix integration code in apps/agent/server/envisix is linted here.
+      'apps/agent/**',
+      '!apps/agent/server/',
+      '!apps/agent/server/envisix/',
+      '!apps/agent/server/envisix/**',
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

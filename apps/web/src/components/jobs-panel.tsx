@@ -18,7 +18,7 @@ export function JobsPanel() {
   const importFile = async (f: File) => {
     const gcode = await f.text();
     await act(
-      () => api.post('/api/jobs/import', { name: f.name.replace(/\.[^.]+$/, ''), gcode }),
+      () => api.action('import_gcode', { name: f.name.replace(/\.[^.]+$/, ''), gcode }),
       `Imported ${f.name}`,
     );
   };
@@ -107,7 +107,8 @@ export function JobsPanel() {
               variant="outline"
               onClick={() =>
                 act(
-                  () => api.post(`/api/revisions/${selected.currentRevision?.id}/validate`),
+                  () =>
+                    api.action('validate_job', { revisionId: selected.currentRevision?.id ?? '' }),
                   'Validated',
                 )
               }
@@ -119,7 +120,9 @@ export function JobsPanel() {
               onClick={() =>
                 act(
                   () =>
-                    api.post(`/api/revisions/${selected.currentRevision?.id}/request-execution`),
+                    api.action('request_job_execution', {
+                      revisionId: selected.currentRevision?.id ?? '',
+                    }),
                   'Execution requested',
                 )
               }
@@ -231,7 +234,9 @@ function ApprovalCard({ approval, manualSpindle }: { approval: Approval; manualS
             title={
               ready ? 'Binds the approval to the current setup' : 'Machine must be READY to approve'
             }
-            onClick={() => act(() => api.post(`/api/approvals/${approval.id}/approve`), 'Approved')}
+            onClick={() =>
+              act(() => api.action('approve_job', { approvalId: approval.id }), 'Approved')
+            }
           >
             <CheckCircle2 /> Approve
           </Button>
@@ -240,7 +245,8 @@ function ApprovalCard({ approval, manualSpindle }: { approval: Approval; manualS
             variant="outline"
             onClick={() =>
               act(() =>
-                api.post(`/api/approvals/${approval.id}/reject`, {
+                api.action('reject_job', {
+                  approvalId: approval.id,
                   reason: 'Rejected by operator',
                 }),
               )
@@ -277,7 +283,9 @@ function ApprovalCard({ approval, manualSpindle }: { approval: Approval; manualS
               onClick={() =>
                 act(
                   () =>
-                    api.post(`/api/approvals/${approval.id}/start`, {
+                    api.action('start_job', {
+                      approvalId: approval.id,
+                      areaClear: clear,
                       spindleConfirmed: spindle || !manualSpindle,
                     }),
                   'Job started',
@@ -291,7 +299,8 @@ function ApprovalCard({ approval, manualSpindle }: { approval: Approval; manualS
               variant="outline"
               onClick={() =>
                 act(() =>
-                  api.post(`/api/approvals/${approval.id}/reject`, {
+                  api.action('reject_job', {
+                    approvalId: approval.id,
                     reason: 'Withdrawn by operator',
                   }),
                 )

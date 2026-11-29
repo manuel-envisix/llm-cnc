@@ -39,7 +39,7 @@ export function ConsolePanel() {
           if (!line.trim()) return;
           const l = line;
           setLine('');
-          void act(() => api.post('/api/machine/console', { line: l }));
+          void act(() => api.action('console_command', { line: l }));
         }}
       >
         <Input

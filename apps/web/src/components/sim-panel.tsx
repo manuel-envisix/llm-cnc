@@ -14,7 +14,7 @@ export function SimPanel() {
       </p>
     );
   const inject = (body: unknown, label: string) =>
-    act(() => api.post('/api/sim/failure', body), label);
+    act(() => api.action('inject_sim_failure', body as object), label);
   return (
     <div className="space-y-3 p-3 text-sm">
       <div className="grid grid-cols-2 gap-1 font-mono text-xs">
@@ -36,14 +36,14 @@ export function SimPanel() {
         <Button
           size="sm"
           variant="outline"
-          onClick={() => act(() => api.post('/api/sim/stock/reset'), 'Stock reset')}
+          onClick={() => act(() => api.action('reset_sim_stock'), 'Stock reset')}
         >
           Reset stock
         </Button>
         <Button
           size="sm"
           variant="outline"
-          onClick={() => act(() => api.post('/api/sim/step', {}))}
+          onClick={() => act(() => api.action('sim_step', {}))}
           disabled={sim.speed !== 'paused'}
           title="Single step (paused mode)"
         >

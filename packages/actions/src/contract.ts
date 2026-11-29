@@ -1,0 +1,558 @@
+import { MachiningSpecSchema } from '@envisix/cam';
+import { z } from 'zod';
+
+/**
+ * Envisix domain action contract — the single registry of everything the workspace can do.
+ *
+ * - The server implements one handler per action (`apps/server/src/actions.ts`).
+ * - The web UI calls actions by name (`POST /api/actions/:name`).
+ * - The Agent-Native sidecar exposes each action as a native `defineAction` (chat tools, MCP,
+ *   HTTP, CLI) — see AGENTS.md "Agent-native principle".
+ *
+ * Safety classes:
+ * - `read`      — no side effects on the machine.
+ * - `write`     — changes application data only (jobs, workpiece, UI), never machine motion.
+ * - `safety`    — reduces risk (feed hold, software stop); always allowed, never needs approval.
+ * - `guarded`   — moves the machine or changes machine references/state. Agents may only run
+ *                 these after a human approved the specific call (Agent-Native approval card);
+ *                 the server re-checks every precondition regardless.
+ */
+export type ActionSafety = 'read' | 'write' | 'safety' | 'guarded';
+
+export interface ActionContract<S extends z.ZodType = z.ZodType> {
+  name: string;
+  title: string;
+  description: string;
+  safety: ActionSafety;
+  schema: S;
+  /** Only meaningful in simulation mode. */
+  simulationOnly?: boolean;
+  /** UI plumbing that agents should not call (still available over HTTP to the web UI). */
+  uiOnly?: boolean;
+}
+
+const none = z.object({});
+const axis = z.enum(['X', 'Y', 'Z']);
+const axisValues = z
+  .object({ X: z.number().finite(), Y: z.number().finite(), Z: z.number().finite() })
+  .partial();
+const revision = z.object({ revisionId: z.string().min(1).describe('Job revision id') });
+const approval = z.object({ approvalId: z.string().min(1).describe('Approval id') });
+
+function action<S extends z.ZodType>(c: ActionContract<S>): ActionContract<S> {
+  return c;
+}
+
+export const ACTIONS = {
+  // ---- observation ------------------------------------------------------------------------
+  get_machine_status: action({
+    name: 'get_machine_status',
+    title: 'Machine status',
+    description:
+      'Mode (simulation/hardware), machine state, readiness and why it is not ready, alarms, reference flags and current job progress.',
+    safety: 'read',
+    schema: none,
+  }),
+  get_machine_position: action({
+    name: 'get_machine_position',
+    title: 'Machine position',
+    description:
+      'Machine and work coordinates of the tool (mm). Machine Z is not absolute on this machine.',
+    safety: 'read',
+    schema: none,
+  }),
+  get_machine_settings: action({
+    name: 'get_machine_settings',
+    title: 'GRBL settings',
+    description: 'GRBL $$ settings read from the controller.',
+    safety: 'read',
+    schema: none,
+  }),
+  compare_machine_settings: action({
+    name: 'compare_machine_settings',
+    title: 'Compare settings with profile',
+    description:
+      'Differences between the controller $$ settings and the machine profile. Must be empty before work.',
+    safety: 'read',
+    schema: none,
+  }),
+  get_machine_capabilities: action({
+    name: 'get_machine_capabilities',
+    title: 'Machine capabilities',
+    description:
+      'Machine profile: travel, feeds, homing, manual spindle, probe and safety limitations.',
+    safety: 'read',
+    schema: none,
+  }),
+  get_workspace_state: action({
+    name: 'get_workspace_state',
+    title: 'Workspace state',
+    description:
+      'Full workspace snapshot used by the UI: machine, workpiece, tools, simulation and execution.',
+    safety: 'read',
+    schema: none,
+    uiOnly: true,
+  }),
+  view_screen: action({
+    name: 'view_screen',
+    title: 'View screen',
+    description:
+      "What the operator currently sees in the Envisix workspace: open tab, selected job and its validation, machine readiness. Call this first when 'this job' or 'here' is ambiguous.",
+    safety: 'read',
+    schema: none,
+  }),
+  get_audit_log: action({
+    name: 'get_audit_log',
+    title: 'Audit log',
+    description: 'Most recent audit log entries (append-only record of machine-relevant actions).',
+    safety: 'read',
+    schema: z.object({ limit: z.number().int().min(1).max(500).default(50) }),
+  }),
+  list_serial_ports: action({
+    name: 'list_serial_ports',
+    title: 'Serial ports',
+    description: 'Serial ports on this computer (hardware mode only; does not open any port).',
+    safety: 'read',
+    schema: none,
+  }),
+
+  // ---- UI synchronisation -----------------------------------------------------------------
+  navigate_ui: action({
+    name: 'navigate_ui',
+    title: 'Navigate workspace',
+    description:
+      'Show something to the operator: switch the right-hand tab and/or select a job in the workspace.',
+    safety: 'write',
+    schema: z.object({
+      tab: z.enum(['assistant', 'jobs', 'setup', 'camera']).optional(),
+      jobId: z.string().optional(),
+    }),
+  }),
+  set_ui_context: action({
+    name: 'set_ui_context',
+    title: 'Report UI context',
+    description: 'The web UI reports what the operator is looking at (tab, selected job).',
+    safety: 'write',
+    schema: z.object({
+      tab: z.string().max(40).optional(),
+      jobId: z.string().nullable().optional(),
+    }),
+    uiOnly: true,
+  }),
+
+  // ---- workspace, tools -------------------------------------------------------------------
+  get_workpiece: action({
+    name: 'get_workpiece',
+    title: 'Workpiece',
+    description:
+      'Workpiece (stock): width X, depth Y, thickness, material. Work origin is the front-left top corner.',
+    safety: 'read',
+    schema: none,
+  }),
+  set_workpiece: action({
+    name: 'set_workpiece',
+    title: 'Set workpiece',
+    description: 'Set the workpiece dimensions and material.',
+    safety: 'write',
+    schema: z.object({
+      widthMm: z.number().positive().max(1000),
+      depthMm: z.number().positive().max(1000),
+      thicknessMm: z.number().positive().max(200),
+      material: z.string().trim().min(1).max(50),
+    }),
+  }),
+  list_tools: action({
+    name: 'list_tools',
+    title: 'Tool library',
+    description: 'Tool library with diameters and recommended cutting parameters.',
+    safety: 'read',
+    schema: none,
+  }),
+  get_current_tool: action({
+    name: 'get_current_tool',
+    title: 'Installed tool',
+    description: 'The tool recorded as installed in the spindle.',
+    safety: 'read',
+    schema: none,
+  }),
+  save_tool: action({
+    name: 'save_tool',
+    title: 'Save tool',
+    description: 'Add or update a tool in the library.',
+    safety: 'write',
+    schema: z.object({
+      id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
+      name: z.string().trim().min(1).max(80),
+      type: z.enum(['flat-end-mill', 'ball-end-mill', 'v-bit']),
+      diameterMm: z.number().positive().max(50),
+      flutes: z.number().int().positive().max(12).nullable().optional(),
+      feedRateMmPerMin: z.number().positive().nullable().optional(),
+      plungeRateMmPerMin: z.number().positive().nullable().optional(),
+      depthPerPassMm: z.number().positive().nullable().optional(),
+      notes: z.string().max(500).nullable().optional(),
+    }),
+  }),
+  install_tool: action({
+    name: 'install_tool',
+    title: 'Record tool change',
+    description:
+      'Record that the operator physically installed a different tool. Invalidates the Z reference and approvals.',
+    safety: 'guarded',
+    schema: z.object({ toolId: z.string().nullable() }),
+  }),
+  set_touch_plate_thickness: action({
+    name: 'set_touch_plate_thickness',
+    title: 'Touch plate thickness',
+    description: 'Set the measured touch plate thickness (mm) used for Z probing.',
+    safety: 'write',
+    schema: z.object({ thicknessMm: z.number().positive().max(50) }),
+  }),
+
+  // ---- machine (guarded unless noted) -----------------------------------------------------
+  arm_hardware: action({
+    name: 'arm_hardware',
+    title: 'Arm / disarm hardware',
+    description:
+      'Hardware mode only: allow (or forbid) connecting to the physical machine in this server session.',
+    safety: 'guarded',
+    schema: z.object({ armed: z.boolean() }),
+  }),
+  connect_machine: action({
+    name: 'connect_machine',
+    title: 'Connect',
+    description:
+      'Connect to the controller (simulated or physical). The machine starts with an unknown position.',
+    safety: 'guarded',
+    schema: none,
+  }),
+  disconnect_machine: action({
+    name: 'disconnect_machine',
+    title: 'Disconnect',
+    description: 'Disconnect from the controller.',
+    safety: 'guarded',
+    schema: none,
+  }),
+  home_machine: action({
+    name: 'home_machine',
+    title: 'Home X/Y',
+    description: 'Run the homing cycle (X/Y only on this machine). Moves the machine.',
+    safety: 'guarded',
+    schema: none,
+  }),
+  unlock_machine: action({
+    name: 'unlock_machine',
+    title: 'Unlock ($X)',
+    description: 'Clear an alarm without homing. Position stays unknown.',
+    safety: 'guarded',
+    schema: none,
+  }),
+  jog_machine: action({
+    name: 'jog_machine',
+    title: 'Jog',
+    description:
+      'Jog the machine: either `distance` (incremental mm) or `machineTarget` (absolute machine mm, needs homing). Moves the machine.',
+    safety: 'guarded',
+    schema: z
+      .object({
+        distance: axisValues.optional(),
+        machineTarget: axisValues.optional(),
+        feedRateMmPerMin: z.number().positive().max(5000),
+      })
+      .refine((v) => (v.distance === undefined) !== (v.machineTarget === undefined), {
+        message: 'Give either distance or machineTarget',
+      }),
+  }),
+  cancel_jog: action({
+    name: 'cancel_jog',
+    title: 'Cancel jog',
+    description: 'Stop a running jog.',
+    safety: 'safety',
+    schema: none,
+  }),
+  set_work_zero: action({
+    name: 'set_work_zero',
+    title: 'Set work zero',
+    description: 'Set the work zero of the given axes at the current tool position (G54).',
+    safety: 'guarded',
+    schema: z.object({ axes: z.array(axis).min(1).max(3) }),
+  }),
+  probe_z: action({
+    name: 'probe_z',
+    title: 'Probe Z',
+    description:
+      'Guided Z probe with the touch plate under the tool: probes down, sets Z work zero, retracts. Moves the machine.',
+    safety: 'guarded',
+    schema: z.object({
+      touchPlateThicknessMm: z.number().positive().max(50).optional(),
+      maxTravelMm: z.number().positive().max(100).optional(),
+    }),
+  }),
+  feed_hold: action({
+    name: 'feed_hold',
+    title: 'Feed hold',
+    description:
+      'GRBL feed hold: decelerate and pause motion (resumable). Does not stop the manual spindle.',
+    safety: 'safety',
+    schema: none,
+  }),
+  resume: action({
+    name: 'resume',
+    title: 'Resume',
+    description: 'Cycle start after a feed hold. Moves the machine.',
+    safety: 'guarded',
+    schema: none,
+  }),
+  software_stop: action({
+    name: 'software_stop',
+    title: 'Software stop',
+    description:
+      'Feed hold then soft reset: ends the job; references must be re-established. NOT an emergency stop.',
+    safety: 'safety',
+    schema: none,
+  }),
+  soft_reset: action({
+    name: 'soft_reset',
+    title: 'Soft reset',
+    description: 'GRBL soft reset (Ctrl-X). Clears references.',
+    safety: 'guarded',
+    schema: none,
+  }),
+  set_feed_override: action({
+    name: 'set_feed_override',
+    title: 'Feed override',
+    description: 'Set the feed override (10–200 %).',
+    safety: 'guarded',
+    schema: z.object({ percent: z.number().min(10).max(200) }),
+  }),
+  console_command: action({
+    name: 'console_command',
+    title: 'Console command',
+    description:
+      'Send one raw line to the controller console (e.g. $$, $#, $G). Non-query lines invalidate references. Not allowed while running. Operator console only: raw lines are never exposed to the agent or MCP (AGENTS.md rule 3).',
+    safety: 'guarded',
+    uiOnly: true,
+    schema: z.object({ line: z.string().min(1).max(256) }),
+  }),
+
+  // ---- jobs -------------------------------------------------------------------------------
+  list_jobs: action({
+    name: 'list_jobs',
+    title: 'Jobs',
+    description: 'Jobs with their current revision, validation state and last execution.',
+    safety: 'read',
+    schema: none,
+  }),
+  get_job: action({
+    name: 'get_job',
+    title: 'Job details',
+    description: 'Job details including revisions, G-code, spec and executions.',
+    safety: 'read',
+    schema: z.object({ jobId: z.string().min(1) }),
+  }),
+  generate_cam_job: action({
+    name: 'generate_cam_job',
+    title: 'CAM dry run',
+    description:
+      'Run deterministic CAM on a machining specification without saving a job; returns diagnostics and a summary.',
+    safety: 'read',
+    schema: MachiningSpecSchema,
+  }),
+  create_job: action({
+    name: 'create_job',
+    title: 'Create job',
+    description:
+      'Create a job from a structured machining specification. Deterministic CAM generates the G-code, then it is validated. Never invent dimensions: ask when stock, depth or tool are unknown. Work origin: front-left top corner.',
+    safety: 'write',
+    schema: MachiningSpecSchema,
+  }),
+  import_gcode: action({
+    name: 'import_gcode',
+    title: 'Import G-code',
+    description: 'Import G-code text as a new job and validate it.',
+    safety: 'write',
+    schema: z.object({ name: z.string().max(100), gcode: z.string().min(1).max(5_000_000) }),
+  }),
+  validate_job: action({
+    name: 'validate_job',
+    title: 'Validate',
+    description:
+      'Validate a job revision against the profile, work offset, stock and installed tool.',
+    safety: 'write',
+    schema: revision,
+  }),
+  get_job_preview: action({
+    name: 'get_job_preview',
+    title: 'Preview',
+    description:
+      'Toolpath preview of a revision: segments (UI), bounds, lengths, time and diagnostics.',
+    safety: 'read',
+    schema: revision.extend({ includeSegments: z.boolean().default(false) }),
+  }),
+  request_job_execution: action({
+    name: 'request_job_execution',
+    title: 'Request execution',
+    description:
+      'Create an execution approval request for a validated revision. It must then be approved before starting.',
+    safety: 'write',
+    schema: revision,
+  }),
+  list_approvals: action({
+    name: 'list_approvals',
+    title: 'Approvals',
+    description: 'Execution approval requests and their status.',
+    safety: 'read',
+    schema: none,
+  }),
+  approve_job: action({
+    name: 'approve_job',
+    title: 'Approve execution',
+    description:
+      'Approve an execution request. Requires the machine to be READY; binds the approval to the current setup. A human must confirm.',
+    safety: 'guarded',
+    schema: approval,
+  }),
+  reject_job: action({
+    name: 'reject_job',
+    title: 'Reject execution',
+    description: 'Reject or withdraw an execution request.',
+    safety: 'safety',
+    schema: approval.extend({ reason: z.string().max(500).optional() }),
+  }),
+  start_job: action({
+    name: 'start_job',
+    title: 'Start job',
+    description:
+      'Start an approved job. The human must confirm that the spindle was switched on manually and the work area is clear. Moves the machine.',
+    safety: 'guarded',
+    schema: approval.extend({
+      spindleConfirmed: z.boolean().describe('Operator switched the manual spindle on'),
+      areaClear: z.boolean().describe('Work area clear and workpiece clamped'),
+    }),
+  }),
+  list_executions: action({
+    name: 'list_executions',
+    title: 'Executions',
+    description: 'Execution history.',
+    safety: 'read',
+    schema: none,
+  }),
+  get_job_progress: action({
+    name: 'get_job_progress',
+    title: 'Job progress',
+    description: 'Progress of the running or last execution.',
+    safety: 'read',
+    schema: none,
+  }),
+
+  // ---- probe & camera ---------------------------------------------------------------------
+  get_probe_status: action({
+    name: 'get_probe_status',
+    title: 'Probe status',
+    description:
+      'Probe input, touch plate thickness and whether Z is referenced for the installed tool.',
+    safety: 'read',
+    schema: none,
+  }),
+  capture_camera_snapshot: action({
+    name: 'capture_camera_snapshot',
+    title: 'Camera snapshot',
+    description:
+      'Capture a still image (simulated camera in simulation; latest webcam/uploaded image otherwise).',
+    safety: 'read',
+    schema: z.object({ source: z.enum(['simulated', 'latest']).default('simulated') }),
+  }),
+  upload_camera_image: action({
+    name: 'upload_camera_image',
+    title: 'Upload camera image',
+    description: 'Store a webcam frame or uploaded image as a snapshot.',
+    safety: 'write',
+    schema: z.object({
+      source: z.enum(['webcam', 'uploaded']),
+      dataUrl: z.string().max(12 * 1024 * 1024),
+      width: z.number().int().nonnegative().optional(),
+      height: z.number().int().nonnegative().optional(),
+    }),
+    uiOnly: true,
+  }),
+
+  // ---- simulation -------------------------------------------------------------------------
+  get_simulation_state: action({
+    name: 'get_simulation_state',
+    title: 'Simulation state',
+    description:
+      'Simulation speed, virtual time, stock, virtual touch plate and simulator warnings.',
+    safety: 'read',
+    schema: none,
+    simulationOnly: true,
+  }),
+  set_sim_speed: action({
+    name: 'set_sim_speed',
+    title: 'Simulation speed',
+    description: 'Set the simulation speed.',
+    safety: 'write',
+    schema: z.object({ speed: z.enum(['paused', 'realtime', 'x2', 'x5', 'x10', 'max']) }),
+    simulationOnly: true,
+  }),
+  sim_step: action({
+    name: 'sim_step',
+    title: 'Single step',
+    description: 'Advance a paused simulation to the end of the current motion block (or by ms).',
+    safety: 'write',
+    schema: z.object({ ms: z.number().positive().max(600_000).optional() }),
+    simulationOnly: true,
+  }),
+  reset_sim_stock: action({
+    name: 'reset_sim_stock',
+    title: 'Reset stock',
+    description: 'Restore the virtual workpiece (undo simulated material removal).',
+    safety: 'write',
+    schema: none,
+    simulationOnly: true,
+  }),
+  sim_goto_stock_corner: action({
+    name: 'sim_goto_stock_corner',
+    title: 'Go to stock corner (sim)',
+    description:
+      'Simulation helper: move the tool over the virtual stock front-left corner, 10 mm above the touch plate.',
+    safety: 'guarded',
+    schema: none,
+    simulationOnly: true,
+  }),
+  inject_sim_failure: action({
+    name: 'inject_sim_failure',
+    title: 'Inject failure (sim)',
+    description:
+      'Simulation only: inject a failure (limit switch, connection loss, stalled status, probe miss, homing failure).',
+    safety: 'guarded',
+    schema: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('connection-loss') }),
+      z.object({ kind: z.literal('stall-status'), stalled: z.boolean() }),
+      z.object({ kind: z.literal('limit-switch'), axis: z.enum(['X', 'Y']) }),
+      z.object({ kind: z.literal('probe-miss'), enabled: z.boolean() }),
+      z.object({ kind: z.literal('homing-failure'), enabled: z.boolean() }),
+    ]),
+    simulationOnly: true,
+  }),
+} as const satisfies Record<string, ActionContract>;
+
+export type ActionName = keyof typeof ACTIONS;
+export type ActionInput<N extends ActionName> = z.input<(typeof ACTIONS)[N]['schema']>;
+export type ActionArgs<N extends ActionName> = z.output<(typeof ACTIONS)[N]['schema']>;
+
+export const ACTION_LIST: readonly ActionContract[] = Object.values(ACTIONS);
+
+export function getAction(name: string): ActionContract | undefined {
+  return (ACTIONS as Record<string, ActionContract>)[name];
+}
+
+/** Whether a call by an agent needs a human approval before it runs. */
+export const requiresHumanApproval = (c: Pick<ActionContract, 'safety'>) => c.safety === 'guarded';
+
+/** Description including the safety note shown to agents. */
+export function agentDescription(c: ActionContract): string {
+  const notes: string[] = [];
+  if (c.safety === 'guarded')
+    notes.push('Requires the operator to approve this call before it runs.');
+  if (c.simulationOnly) notes.push('Simulation mode only.');
+  return notes.length > 0 ? `${c.description} ${notes.join(' ')}` : c.description;
+}

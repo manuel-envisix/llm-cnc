@@ -12,7 +12,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@envisix/ai": "workspace:*",
+    "@envisix/actions": "workspace:*",
     "@envisix/cam": "workspace:*",
     "@envisix/gcode": "workspace:*",
     "@envisix/grbl-adapter": "workspace:*",
@@ -23,7 +23,6 @@
     "@envisix/validation": "workspace:*",
     "@fastify/static": "^11.0.0",
     "@fastify/websocket": "^11.3.7",
-    "@modelcontextprotocol/sdk": "^1.32.2",
     "@serialport/parser-readline": "13.0.0",
     "better-sqlite3": "13.2.0",
     "fastify": "^5.12.8",

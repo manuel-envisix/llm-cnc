@@ -5,18 +5,30 @@ export interface TabDef {
   id: string;
   label: ReactNode;
   content: ReactNode;
+  /** Keep the content mounted while hidden (e.g. the embedded agent chat). */
+  keepMounted?: boolean;
 }
 
 export function Tabs({
   tabs,
   initial,
+  active: controlled,
+  onChange,
   className,
 }: {
   tabs: TabDef[];
   initial?: string;
+  /** Controlled mode: the open tab, e.g. shared with the agent. */
+  active?: string;
+  onChange?: (id: string) => void;
   className?: string;
 }) {
-  const [active, setActive] = useState(initial ?? tabs[0]?.id);
+  const [uncontrolled, setUncontrolled] = useState(initial ?? tabs[0]?.id);
+  const active = controlled ?? uncontrolled;
+  const select = (id: string) => {
+    if (controlled === undefined) setUncontrolled(id);
+    onChange?.(id);
+  };
   return (
     <section
       className={cn('flex min-h-0 flex-col overflow-hidden rounded-md border bg-panel', className)}
@@ -28,7 +40,7 @@ export function Tabs({
             role="tab"
             type="button"
             aria-selected={active === t.id}
-            onClick={() => setActive(t.id)}
+            onClick={() => select(t.id)}
             className={cn(
               'border-r px-3 text-xs font-semibold tracking-wide uppercase text-muted-foreground hover:text-foreground',
               active === t.id && 'bg-panel text-foreground shadow-[inset_0_-2px_0_var(--primary)]',
@@ -45,7 +57,7 @@ export function Tabs({
           hidden={active !== t.id}
           className="min-h-0 flex-1 overflow-auto"
         >
-          {active === t.id && t.content}
+          {(active === t.id || t.keepMounted) && t.content}
         </div>
       ))}
     </section>

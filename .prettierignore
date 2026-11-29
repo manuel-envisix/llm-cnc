@@ -6,3 +6,5 @@ test-results
 pnpm-lock.yaml
 docs
 *.md
+apps/agent
+!apps/agent/server/envisix

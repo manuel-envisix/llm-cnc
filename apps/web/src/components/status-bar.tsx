@@ -56,7 +56,7 @@ export function StatusBar() {
         <Button
           size="sm"
           variant={state?.armed ? 'danger' : 'outline'}
-          onClick={() => act(() => api.post('/api/machine/arm', { armed: !state?.armed }))}
+          onClick={() => act(() => api.action('arm_hardware', { armed: !state?.armed }))}
           title="Hardware mode requires explicit arming before the machine can be connected or moved"
         >
           <ShieldAlert /> {state?.armed ? 'Armed — disarm' : 'Arm hardware'}
@@ -92,7 +92,7 @@ export function StatusBar() {
             <Select
               data-testid="sim-speed"
               value={state.simulation.speed}
-              onChange={(e) => act(() => api.post('/api/sim/speed', { speed: e.target.value }))}
+              onChange={(e) => act(() => api.action('set_sim_speed', { speed: e.target.value }))}
             >
               {SPEEDS.map(([v, l]) => (
                 <option key={v} value={v}>
@@ -106,14 +106,14 @@ export function StatusBar() {
           <Button
             size="sm"
             variant="outline"
-            onClick={() => act(() => api.post('/api/machine/disconnect'))}
+            onClick={() => act(() => api.action('disconnect_machine'))}
           >
             <Plug /> Disconnect
           </Button>
         ) : (
           <Button
             size="sm"
-            onClick={() => act(() => api.post('/api/machine/connect'))}
+            onClick={() => act(() => api.action('connect_machine'))}
             disabled={!state}
           >
             <PlugZap /> Connect

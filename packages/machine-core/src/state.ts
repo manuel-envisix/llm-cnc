@@ -92,13 +92,19 @@ export const SAFETY_COMMANDS: ReadonlySet<MachineCommandName> = new Set([
   'feedHold',
   'softStop',
   'softReset',
+  'jogCancel',
   'readSettings',
 ]);
 
-/** Commands AI/MCP actors may issue at this layer. Everything else needs a local operator. */
+/**
+ * Commands AI/MCP actors may issue at this layer without a human-approved operator identity:
+ * reading, and the commands that only stop motion.
+ */
 export const NON_OPERATOR_COMMANDS: ReadonlySet<MachineCommandName> = new Set([
   'readSettings',
   'feedHold',
+  'softStop',
+  'jogCancel',
 ]);
 
 export type Activity = 'none' | 'connecting' | 'homing' | 'jogging' | 'probing' | 'streaming';

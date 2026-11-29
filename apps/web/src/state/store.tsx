@@ -9,14 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { api, errorMessage } from '@/lib/api';
-import type {
-  Approval,
-  ChatMessage,
-  Execution,
-  JobSummary,
-  Preview,
-  ServerState,
-} from '@/lib/types';
+import type { Approval, Execution, JobSummary, Preview, ServerState } from '@/lib/types';
 
 export interface ConsoleLine {
   id: number;
@@ -30,17 +23,22 @@ export interface Toast {
   text: string;
 }
 
+export type RightTab = 'assistant' | 'jobs' | 'setup' | 'camera';
+const RIGHT_TABS: readonly RightTab[] = ['assistant', 'jobs', 'setup', 'camera'];
+
 interface Store {
   connected: boolean;
   state: ServerState | null;
   jobs: JobSummary[];
   approvals: Approval[];
   executions: Execution[];
-  messages: ChatMessage[];
   consoleLines: ConsoleLine[];
   selectedJobId: string | null;
   preview: Preview | null;
   toasts: Toast[];
+  /** Open tab of the right-hand panel; shared with the agent (view_screen / navigate_ui). */
+  tab: RightTab;
+  setTab(tab: RightTab): void;
   selectJob(id: string | null): void;
   refresh(): Promise<void>;
   /** Runs an API action, reporting failures as a toast. Returns undefined on failure. */
@@ -65,12 +63,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [executions, setExecutions] = useState<Execution[]>([]);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [consoleLines, setConsoleLines] = useState<ConsoleLine[]>([]);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [tab, setTabState] = useState<RightTab>('assistant');
   const selectedRef = useRef<string | null>(null);
+  const jobsRef = useRef<JobSummary[]>([]);
   const knownJobs = useRef(new Set<string>());
 
   const notify = useCallback((kind: Toast['kind'], text: string) => {
@@ -82,28 +81,53 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
-  const loadPreview = useCallback(async (jobId: string | null, list?: JobSummary[]) => {
+  const loadPreview = useCallback(async (jobId: string | null) => {
     if (!jobId) return setPreview(null);
-    const job = (list ?? []).find((j) => j.id === jobId);
-    const revisionId = job?.currentRevision?.id;
+    const revisionId = jobsRef.current.find((j) => j.id === jobId)?.currentRevision?.id;
     if (!revisionId) return;
     try {
-      setPreview(await api.get<Preview>(`/api/revisions/${revisionId}/preview`));
+      setPreview(
+        await api.action<Preview>('get_job_preview', { revisionId, includeSegments: true }),
+      );
     } catch {
       setPreview(null);
     }
   }, []);
 
+  /** GUI → agent: report what the operator is looking at. */
+  const reportContext = useCallback((ctx: { tab?: RightTab; jobId?: string | null }) => {
+    void api.action('set_ui_context', ctx).catch(() => undefined);
+  }, []);
+
+  const selectJob = useCallback(
+    (id: string | null) => {
+      selectedRef.current = id;
+      setSelectedJobId(id);
+      reportContext({ jobId: id });
+      void loadPreview(id);
+    },
+    [loadPreview, reportContext],
+  );
+
+  const setTab = useCallback(
+    (next: RightTab) => {
+      setTabState(next);
+      reportContext({ tab: next });
+    },
+    [reportContext],
+  );
+
   const refreshJobs = useCallback(async () => {
     const [j, a, e] = await Promise.all([
-      api.get<JobSummary[]>('/api/jobs'),
-      api.get<Approval[]>('/api/approvals'),
-      api.get<Execution[]>('/api/executions'),
+      api.action<JobSummary[]>('list_jobs'),
+      api.action<Approval[]>('list_approvals'),
+      api.action<Execution[]>('list_executions'),
     ]);
+    jobsRef.current = j;
     setJobs(j);
     setApprovals(a);
     setExecutions(e);
-    // Auto-select a newly created job (e.g. from the assistant), or the newest one.
+    // Auto-select a newly created job (e.g. from the agent), or the newest one.
     const fresh = j.find((x) => !knownJobs.current.has(x.id));
     const isFirstLoad = knownJobs.current.size === 0 && !selectedRef.current;
     for (const x of j) knownJobs.current.add(x.id);
@@ -111,21 +135,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (pick) {
       selectedRef.current = pick.id;
       setSelectedJobId(pick.id);
+      reportContext({ jobId: pick.id });
     }
-    await loadPreview(selectedRef.current, j);
-  }, [loadPreview]);
+    await loadPreview(selectedRef.current);
+  }, [loadPreview, reportContext]);
 
   const refresh = useCallback(async () => {
-    const [s, assistant] = await Promise.all([
-      api.get<ServerState>('/api/state'),
-      api.get<{ messages: ChatMessage[] }>('/api/assistant'),
-    ]);
-    setState(s);
-    setMessages(assistant.messages);
+    setState(await api.action<ServerState>('get_workspace_state'));
     await refreshJobs();
   }, [refreshJobs]);
 
-  // Event stream with reconnect.
+  // Event stream with reconnect (server → GUI, including agent navigation).
   useEffect(() => {
     let ws: WebSocket | null = null;
     let closed = false;
@@ -143,6 +163,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ws = new WebSocket(`${proto}://${location.host}/api/events`);
       ws.onopen = () => {
         setConnected(true);
+        reportContext({ tab: 'assistant', jobId: selectedRef.current });
         void refresh().catch(() => undefined);
       };
       ws.onclose = () => {
@@ -170,13 +191,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             setState((s) => (s ? { ...s, workspace: msg.state as ServerState['workspace'] } : s));
             scheduleJobs();
             break;
-          case 'assistant':
-            setMessages((m) =>
-              m.some((x) => x.id === (msg.message as ChatMessage).id)
-                ? m
-                : [...m, msg.message as ChatMessage],
-            );
-            break;
           case 'execution':
             setState((s) => (s ? { ...s, execution: msg.execution as Execution } : s));
             scheduleJobs();
@@ -185,6 +199,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           case 'approvals':
             scheduleJobs();
             break;
+          case 'ui': {
+            // Agent → GUI: navigate_ui, or a job the agent just created.
+            const command = msg.command as { tab?: string; jobId?: string };
+            if (command.tab && (RIGHT_TABS as readonly string[]).includes(command.tab)) {
+              setTabState(command.tab as RightTab);
+              reportContext({ tab: command.tab as RightTab });
+            }
+            if (command.jobId) {
+              selectedRef.current = command.jobId;
+              setSelectedJobId(command.jobId);
+              reportContext({ jobId: command.jobId });
+              scheduleJobs();
+            }
+            break;
+          }
           case 'console':
             setConsoleLines((l) => [
               ...l.slice(-300),
@@ -205,7 +234,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (jobsTimer) clearTimeout(jobsTimer);
       ws?.close();
     };
-  }, [refresh, refreshJobs]);
+  }, [refresh, refreshJobs, reportContext]);
 
   const value = useMemo<Store>(
     () => ({
@@ -214,16 +243,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       jobs,
       approvals,
       executions,
-      messages,
       consoleLines,
       selectedJobId,
       preview,
       toasts,
-      selectJob(id) {
-        selectedRef.current = id;
-        setSelectedJobId(id);
-        void loadPreview(id, jobs);
-      },
+      tab,
+      setTab,
+      selectJob,
       refresh,
       async act(fn, success) {
         try {
@@ -246,12 +272,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       jobs,
       approvals,
       executions,
-      messages,
       consoleLines,
       selectedJobId,
       preview,
       toasts,
-      loadPreview,
+      tab,
+      setTab,
+      selectJob,
       refresh,
       notify,
     ],

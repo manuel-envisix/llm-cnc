@@ -24,4 +24,12 @@ test.describe('workspace shell', () => {
       await expect(page.getByRole('tab', { name: tab })).toBeVisible();
     }
   });
+
+  test('embeds the Agent-Native chat in the Assistant tab', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByTestId('agent-chat')).toHaveAttribute('src', /:4200\/chat/);
+    await expect(
+      page.frameLocator('[data-testid="agent-chat"]').getByRole('textbox').first(),
+    ).toBeVisible({ timeout: 60_000 });
+  });
 });

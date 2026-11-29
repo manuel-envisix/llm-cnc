@@ -5,7 +5,7 @@ import { build } from 'esbuild';
 const NATIVE = ['better-sqlite3', 'serialport', '@serialport/'];
 
 await build({
-  entryPoints: ['src/main.ts', 'src/mcp-stdio.ts'],
+  entryPoints: ['src/main.ts'],
   outdir: 'dist',
   bundle: true,
   platform: 'node',

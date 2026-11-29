@@ -1,3 +1,5 @@
+import type { ActionInput, ActionName } from '@envisix/actions';
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -26,9 +28,14 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
 
 export const api = {
   get: <T>(url: string) => request<T>('GET', url),
-  post: <T>(url: string, body: unknown = {}) => request<T>('POST', url, body),
-  put: <T>(url: string, body: unknown) => request<T>('PUT', url, body),
-  del: <T>(url: string) => request<T>('DELETE', url),
+  /**
+   * Calls a domain action from the shared contract (@envisix/actions). The agent uses the very
+   * same actions through Agent-Native — see AGENTS.md.
+   */
+  action: <T = unknown, N extends ActionName = ActionName>(
+    name: N,
+    input: ActionInput<N> | object = {},
+  ) => request<T>('POST', `/api/actions/${name}`, input),
 };
 
 export function errorMessage(err: unknown): string {

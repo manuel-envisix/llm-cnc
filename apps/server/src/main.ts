@@ -43,7 +43,7 @@ process.on('SIGTERM', () => void shutdown('SIGTERM'));
 try {
   await app.listen({ host: config.host, port: config.port });
   app.log.info(
-    { mode: config.machineMode, ai: ctx.assistant.info().label },
+    { mode: config.machineMode, agent: config.agentUrl ?? 'not configured' },
     'Envisix CNC server ready',
   );
 } catch (err) {

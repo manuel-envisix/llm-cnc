@@ -17,13 +17,13 @@ const ConfigSchema = z.object({
   baudRate: z.coerce.number().int().positive().default(115200),
   /** Directory with the built web app to serve (production / Docker). */
   webDist: z.string().optional(),
-  ai: z.object({
-    provider: z.enum(['offline', 'anthropic', 'openai', 'openai-compatible']).default('offline'),
-    model: z.string().optional(),
-    baseUrl: z.string().url().optional(),
-    apiKey: z.string().optional(),
-  }),
-  mcpToken: z.string().min(16).optional(),
+  /**
+   * Shared secret of the Agent-Native sidecar (apps/agent). Agent calls without it are refused.
+   * Unset = no agent access at all.
+   */
+  agentToken: z.string().min(16).optional(),
+  /** Browser-reachable URL of the agent chat, embedded in the workspace. */
+  agentUrl: z.string().url().optional(),
 });
 
 export type ServerConfig = z.infer<typeof ConfigSchema>;
@@ -34,11 +34,6 @@ export class ConfigError extends Error {
 
 /** Reads configuration from ENVISIX_* environment variables. Fails fast on invalid input. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
-  const provider = env.ENVISIX_AI_PROVIDER;
-  const apiKey =
-    env.ENVISIX_AI_API_KEY ??
-    (provider === 'anthropic' ? env.ANTHROPIC_API_KEY : undefined) ??
-    (provider === 'openai' ? env.OPENAI_API_KEY : undefined);
   const result = ConfigSchema.safeParse({
     host: env.ENVISIX_HOST,
     port: env.ENVISIX_PORT,
@@ -50,13 +45,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     serialPort: env.ENVISIX_SERIAL_PORT,
     baudRate: env.ENVISIX_BAUD_RATE,
     webDist: env.ENVISIX_WEB_DIST,
-    ai: {
-      provider,
-      model: env.ENVISIX_AI_MODEL,
-      baseUrl: env.ENVISIX_AI_BASE_URL,
-      apiKey,
-    },
-    mcpToken: env.ENVISIX_MCP_TOKEN,
+    agentToken: env.ENVISIX_AGENT_TOKEN || undefined,
+    agentUrl: env.ENVISIX_AGENT_URL || undefined,
   });
   if (!result.success) {
     throw new ConfigError(`Invalid configuration: ${z.prettifyError(result.error)}`);
@@ -64,15 +54,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const config = result.data;
   if (config.machineMode === 'hardware' && !config.serialPort) {
     throw new ConfigError('ENVISIX_MACHINE_MODE=hardware requires ENVISIX_SERIAL_PORT (e.g. COM3)');
-  }
-  if (
-    config.ai.provider !== 'offline' &&
-    config.ai.provider !== 'openai-compatible' &&
-    !config.ai.apiKey
-  ) {
-    throw new ConfigError(
-      `ENVISIX_AI_PROVIDER=${config.ai.provider} requires an API key (ENVISIX_AI_API_KEY)`,
-    );
   }
   return config;
 }

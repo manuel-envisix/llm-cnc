@@ -6,7 +6,9 @@ export type ServerEvent =
   | { type: 'simulation'; state: unknown }
   | { type: 'assistant'; message: unknown }
   | { type: 'console'; line: string; direction: 'in' | 'out' | 'info' }
-  | { type: 'workspace'; state: unknown };
+  | { type: 'workspace'; state: unknown }
+  /** Agent → GUI: show a tab / select a job (navigate_ui, new jobs). */
+  | { type: 'ui'; command: { tab?: string | undefined; jobId?: string | undefined } };
 
 type Listener = (event: ServerEvent) => void;
 

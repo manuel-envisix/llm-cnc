@@ -44,7 +44,7 @@ export function WorkpiecePanel() {
         </p>
         <Button
           size="sm"
-          onClick={() => act(() => api.put('/api/workspace/workpiece', wp), 'Workpiece saved')}
+          onClick={() => act(() => api.action('set_workpiece', wp), 'Workpiece saved')}
         >
           Save workpiece
         </Button>
@@ -73,7 +73,7 @@ export function WorkpiecePanel() {
                     variant="outline"
                     onClick={() =>
                       act(
-                        () => api.post('/api/tools/install', { toolId: t.id }),
+                        () => api.action('install_tool', { toolId: t.id }),
                         `Installed ${t.name} — Z must be referenced again`,
                       )
                     }

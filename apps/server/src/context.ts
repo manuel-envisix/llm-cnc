@@ -4,8 +4,6 @@ import { Store } from '@envisix/persistence';
 import { createCyclneRouterProfile, type MachineProfile } from '@envisix/shared';
 import type { ServerConfig } from './config.ts';
 import { createRuntime, type MachineRuntime } from './runtime.ts';
-import { AssistantService } from './services/assistant.ts';
-import type { BackendDeps } from './services/backend.ts';
 import { CameraService } from './services/camera.ts';
 import { EventHub } from './services/events.ts';
 import { JobService } from './services/jobs.ts';
@@ -21,8 +19,6 @@ export interface AppContext {
   workspace: WorkspaceService;
   jobs: JobService;
   camera: CameraService;
-  assistant: AssistantService;
-  backendDeps: BackendDeps;
   close(): void;
 }
 
@@ -47,8 +43,6 @@ export function createAppContext(config: ServerConfig, options: ContextOptions =
   const workspace = new WorkspaceService(store, runtime, profile, hub);
   const jobs = new JobService(store, runtime, workspace, profile, hub);
   const camera = new CameraService(runtime);
-  const backendDeps: BackendDeps = { runtime, profile, jobs, workspace, camera };
-  const assistant = new AssistantService(backendDeps, config, hub);
 
   // Machine snapshots to the event stream, throttled to ~10 Hz of wall time.
   let pending = false;
@@ -94,8 +88,6 @@ export function createAppContext(config: ServerConfig, options: ContextOptions =
     workspace,
     jobs,
     camera,
-    assistant,
-    backendDeps,
     close() {
       unsubscribe();
       if (timer) clearTimeout(timer);

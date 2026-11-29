@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { AssistantPanel } from '@/components/assistant-panel';
+import { AgentChatPanel } from '@/components/agent-chat-panel';
 import { CameraPanel } from '@/components/camera-panel';
 import { ConsolePanel } from '@/components/console-panel';
 import { ExecutionBar } from '@/components/execution-bar';
@@ -23,12 +23,12 @@ export function App() {
 }
 
 function Layout() {
-  const { approvals } = useStore();
+  const { approvals, tab, setTab } = useStore();
   const pending = approvals.filter((a) => a.status === 'pending' || a.status === 'approved').length;
   return (
     <div className="flex h-full flex-col">
       <StatusBar />
-      <main className="grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-auto p-2 md:grid-cols-[300px_1fr] xl:grid-cols-[300px_1fr_400px]">
+      <main className="grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-auto p-2 md:grid-cols-[300px_1fr] xl:grid-cols-[300px_1fr_440px]">
         <div className="flex min-h-0 flex-col gap-2">
           <SetupPanel />
           <PositionPanel />
@@ -45,8 +45,15 @@ function Layout() {
         <div className="flex min-h-[520px] flex-col gap-2 md:col-span-2 xl:col-span-1">
           <Tabs
             className="min-h-[300px] flex-1"
+            active={tab}
+            onChange={(id) => setTab(id as typeof tab)}
             tabs={[
-              { id: 'assistant', label: 'Assistant', content: <AssistantPanel /> },
+              {
+                id: 'assistant',
+                label: 'Assistant',
+                content: <AgentChatPanel />,
+                keepMounted: true,
+              },
               {
                 id: 'jobs',
                 label: (

@@ -27,7 +27,7 @@ const join = (...parts: Point2[][]): Point2[] => {
   const out: Point2[] = [];
   for (const part of parts) {
     for (const p of part) {
-      const last = out.at(-1);
+      const last = out[out.length - 1];
       if (!last || Math.abs(last[0] - p[0]) > 1e-6 || Math.abs(last[1] - p[1]) > 1e-6) out.push(p);
     }
   }

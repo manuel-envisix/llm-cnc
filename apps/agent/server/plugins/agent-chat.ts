@@ -1,0 +1,46 @@
+import { getOrgContext } from "@agent-native/core/org";
+import {
+  createAgentChatPlugin,
+  loadActionsFromStaticRegistry,
+} from "@agent-native/core/server";
+
+import actionsRegistry from "../../.generated/actions-registry.js";
+import {
+  searchConversationReferences,
+  validateConversationReferences,
+} from "../lib/composer-references.js";
+import { ENVISIX_INITIAL_TOOLS, envisixActionModules } from "../envisix/actions.js";
+import { ENVISIX_SYSTEM_PROMPT } from "../envisix/prompt.js";
+
+const INITIAL_TOOL_NAMES = ["view-screen", "navigate", "ask-question", ...ENVISIX_INITIAL_TOOLS];
+
+/**
+ * AI engines are Agent-Native's own: choose one in Settings → Agent (ChatGPT subscription,
+ * OpenAI/Anthropic keys, OpenRouter, Ollama, …). Without one, `pnpm dev` / Docker point the native
+ * OpenAI-compatible engine at the Envisix offline model (`ENVISIX_OFFLINE_AGENT=1`).
+ */
+const offline = process.env.ENVISIX_OFFLINE_AGENT === "1";
+
+export default createAgentChatPlugin({
+  appId: "envisix-agent",
+  mentionProviders: {
+    chats: {
+      label: "composerSources.group",
+      search: searchConversationReferences,
+    },
+  },
+  prepareRequest: async ({ references }) => {
+    await validateConversationReferences(references);
+  },
+  // One registry: the chat app's own actions plus every Envisix domain action from the shared
+  // contract. Chat tools, MCP (/mcp), HTTP and CLI are all derived from it.
+  actions: {
+    ...loadActionsFromStaticRegistry(actionsRegistry),
+    ...loadActionsFromStaticRegistry(envisixActionModules()),
+  },
+  mcp: { connectorCatalog: [], appApprovalPage: true },
+  initialToolNames: INITIAL_TOOL_NAMES,
+  resolveOrgId: async (event) => (await getOrgContext(event)).orgId,
+  systemPrompt: ENVISIX_SYSTEM_PROMPT,
+  ...(offline ? { model: "envisix-offline" } : {}),
+});
