@@ -1,0 +1,21 @@
+{
+  "name": "@envisix/simulator",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@envisix/gcode": "workspace:*",
+    "@envisix/machine-core": "workspace:*",
+    "@envisix/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "vitest": "5.1.2"
+  }
+}
