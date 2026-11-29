@@ -1,6 +1,7 @@
 import {
   MachineController,
   SystemClock,
+  VirtualClock,
   type Actor,
   type AuditSink,
   type MachineAdapter,
@@ -102,7 +103,8 @@ export function createRuntime(options: RuntimeOptions): MachineRuntime {
   if (!options.createHardwareAdapter) {
     throw new Error('Hardware mode requested but no hardware adapter factory is available');
   }
-  const clock = new SystemClock();
+  // Tests drive hardware mode (against the emulator) on a virtual clock.
+  const clock: SimulationClock = options.manualClock ? new VirtualClock() : new SystemClock();
   const adapter = options.createHardwareAdapter(clock);
   const controller = new MachineController({ adapter, profile, clock, audit });
   const lease = controller.acquireControl(LOCAL_OPERATOR);

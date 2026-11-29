@@ -8,7 +8,13 @@ import {
   type MachineController,
   type MachineState,
 } from '@envisix/machine-core';
-import { APP_NAME, AXES, type HealthResponse } from '@envisix/shared';
+import {
+  APP_NAME,
+  AXES,
+  compareProfileWithGrblSettings,
+  type HealthResponse,
+} from '@envisix/shared';
+import { listPorts } from './hardware.ts';
 import { SIMULATION_SPEEDS, type SimFailure } from '@envisix/simulator';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import { z, ZodError } from 'zod';
@@ -68,7 +74,6 @@ export function buildApp(ctx: AppContext): FastifyInstance {
   const app = Fastify({
     logger: config.logLevel === 'silent' ? false : { level: config.logLevel },
     bodyLimit: 12 * 1024 * 1024,
-    disableRequestLogging: config.logLevel !== 'debug' && config.logLevel !== 'trace',
   });
   const startedAt = performance.now();
   const op = () => ({ actor: LOCAL_OPERATOR, lease: runtime.lease });
@@ -250,6 +255,23 @@ export function buildApp(ctx: AppContext): FastifyInstance {
   app.get(
     '/api/machine/settings',
     handle(() => controller.readSettings(op())),
+  );
+  /** Compares the controller's $$ with the machine profile; mismatches must be resolved first. */
+  app.get(
+    '/api/machine/settings/compare',
+    handle(async () => {
+      const settings = await controller.readSettings(op());
+      return { mismatches: compareProfileWithGrblSettings(profile, settings) };
+    }),
+  );
+  app.get(
+    '/api/hardware/ports',
+    handle(async () => {
+      if (runtime.mode !== 'hardware') {
+        throw new Error('Serial ports are only listed in hardware mode');
+      }
+      return { configured: config.serialPort, ports: await listPorts() };
+    }),
   );
 
   // ---- workspace & tools ------------------------------------------------------------------

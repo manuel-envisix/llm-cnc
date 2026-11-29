@@ -15,6 +15,7 @@
     "@envisix/ai": "workspace:*",
     "@envisix/cam": "workspace:*",
     "@envisix/gcode": "workspace:*",
+    "@envisix/grbl-adapter": "workspace:*",
     "@envisix/machine-core": "workspace:*",
     "@envisix/persistence": "workspace:*",
     "@envisix/shared": "workspace:*",

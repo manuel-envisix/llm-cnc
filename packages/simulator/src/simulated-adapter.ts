@@ -424,6 +424,30 @@ export class SimulatedMachineAdapter implements MachineAdapter {
     return [];
   }
 
+  /**
+   * Line-level entry used by the GRBL emulator: plans one G-code line into the motion queue like
+   * GRBL's planner (the `ok` comes back immediately; motion runs asynchronously).
+   */
+  acceptLine(line: string): void {
+    this.requireConnected();
+    if (this.activeState === 'Alarm')
+      throw new AdapterCommandError('G-code locked out during alarm', 'error', 9);
+    if (this.activeState === 'Jog' || this.activeState === 'Home') {
+      throw new AdapterCommandError('G-code locked out during jog/homing', 'error', 9);
+    }
+    const blocks = this.blocksForLine(line, 0);
+    for (const b of blocks) this.enqueue({ ...b, line: null });
+    if (blocks.length > 0 && this.activeState === 'Idle') this.activeState = 'Run';
+    if (this.pauseRequested) {
+      this.pauseRequested = false;
+      this.feedHold();
+    }
+  }
+
+  get grblState(): GrblActiveState {
+    return this.activeState;
+  }
+
   async probe(request: ProbeRequest): Promise<ProbeCycleResult> {
     this.requireConnected();
     if (this.activeState !== 'Idle') throw new AdapterCommandError('Not idle', 'error', 8);

@@ -1,0 +1,24 @@
+{
+  "name": "@envisix/grbl-adapter",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@envisix/machine-core": "workspace:*",
+    "@envisix/shared": "workspace:*",
+    "@serialport/parser-readline": "^13.0.0",
+    "serialport": "^13.0.0"
+  },
+  "devDependencies": {
+    "@envisix/cam": "workspace:*",
+    "@envisix/simulator": "workspace:*",
+    "vitest": "5.1.2"
+  }
+}
