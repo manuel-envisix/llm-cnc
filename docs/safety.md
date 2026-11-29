@@ -1,0 +1,99 @@
+# Safety model
+
+Status: accepted foundation, 2026-11-29.
+
+> Software validation is **not** a replacement for physical safety mechanisms. Envisix CNC reduces the
+> chance of software-caused accidents; it cannot prevent mechanical, electrical or human failure.
+
+## 1. Threats we design against
+
+| Threat | Example |
+|---|---|
+| AI error | Model invents a depth of 30 mm instead of 3 mm, or picks the wrong origin |
+| Prompt injection | Text in an SVG, filename or camera image instructs the AI to "run the job now" |
+| Stale approval | User approved a job, then re-zeroed Z or changed the tool |
+| Unknown position | After power-up, reset or connection loss the machine position is unknown |
+| Envelope violation | Toolpath exceeds travel; soft limits are disabled on the target machine |
+| Unsupported commands | `M6` sent to GRBL, or `M3/M5` assumed to control the spindle |
+| Accidental hardware activation | Developer or CI test opens a real serial port |
+| Concurrent control | Web UI and an MCP client issue commands at the same time |
+| Connection loss mid-job | USB cable disconnect while cutting |
+
+## 2. Boundaries
+
+1. **The AI layer never touches the serial port or CNCjs.** AI and MCP call application services;
+   those services call `MachineController`; only `MachineController` talks to an adapter.
+2. **No raw command tools for AI/MCP.** There is no `send_gcode` / `write_serial` tool. Manual G-code
+   console access exists only in the local web UI, is audit-logged, and is restricted while a job runs.
+3. **AI produces specifications, not motion.** CAM converts a validated `MachiningSpec` into G-code
+   deterministically.
+4. **Human approval is local and explicit.** Physical motion initiated by AI or MCP requires approval
+   in the web UI. AI can only create *approval requests*.
+
+## 3. Approval binding and invalidation
+
+An approval is a record bound to:
+
+- job revision id and G-code content hash
+- machine profile id + settings hash
+- active work coordinate system and offset values (WCO)
+- installed tool id and Z reference id (from the last probe/zero)
+- operating mode (simulation/hardware)
+
+Any change to one of these invalidates the approval. Approvals also expire after a configurable time
+and are single-use per execution.
+
+## 4. Execution preconditions (all must hold)
+
+- Machine state is known and fresh (status report younger than the watchdog timeout).
+- State is `READY` (see [machine-state-model.md](machine-state-model.md)): connected, not in alarm,
+  X/Y homed (if the profile requires homing), Z reference established for the installed tool.
+- Job revision validated with zero errors; warnings acknowledged.
+- Valid approval for the current context.
+- Exclusive control lock acquired by the executing session.
+- Operator confirmed spindle state manually (the target machine's spindle is manual; `M3/M5` have
+  no physical effect).
+
+## 5. Validation rules (Phase 5, partly Phase 3)
+
+- Parse all G-code; reject unknown or unsupported words. `M6` is never forwarded to GRBL; tool
+  changes become sender-managed workflow steps.
+- Track modal state (units, distance mode, plane, WCS, feed mode).
+- Transform all motion to machine coordinates using the current WCO and check against the profile
+  envelope with a configurable margin. **The configured Z travel is not trusted as a collision-free
+  envelope** because Z has no limit switch and no absolute reference after start-up.
+- Require rapid moves (`G0`) to be at or above safe Z when moving in X/Y.
+- Require feed rate for every cutting move; check feed/plunge against profile maximums.
+- Check tool diameter and depth against the job specification and the tool library.
+
+## 6. Stop semantics (must be clearly distinguished in UI and docs)
+
+| Control | What it does | What it does **not** do |
+|---|---|---|
+| **Feed hold** | GRBL `!` — decelerates motion, keeps position, resumable with cycle start `~` | Does not stop the spindle on this machine |
+| **Software stop** | Feed hold, then flush the stream, then soft reset (Ctrl-X); job ends | Does not cut power; position may need re-homing |
+| **Physical emergency stop** | Hardware circuit cutting power to motors/spindle | Not controlled by software. **Behaviour on the target machine is not yet verified.** |
+
+The UI must never label a software control as "Emergency stop".
+
+## 7. Hardware activation guard
+
+- Simulation is the default mode. Simulation code paths cannot open a serial port.
+- Hardware mode requires `ENVISIX_MACHINE_MODE=hardware` **and** an explicit arming action in the UI per
+  server session. A Docker Compose `hardware` profile only makes the device available; it does not arm.
+- Tests and CI never use hardware mode; a test helper asserts this.
+- Coding agents must not connect to hardware without explicit user approval (see `AGENTS.md`).
+
+## 8. Fail-safe behaviour
+
+- Connection loss → state `CONNECTION_LOST`, execution aborted, approvals invalidated, position
+  marked unknown. Reconnect lands in `CONNECTED_UNKNOWN`; re-homing / re-zeroing required.
+- Status watchdog timeout → `BLOCKED` until a fresh status is received.
+- Alarm → job aborted, approvals invalidated, requires operator acknowledgement and unlock/home.
+- Server shutdown while running → feed hold, then stop; audit log entry.
+
+## 9. Audit log
+
+Append-only record of: mode changes, arming, connect/disconnect, homing, zeroing, jogging, console
+commands, approvals granted/invalidated, job start/pause/resume/stop/finish, alarms, tool changes,
+probe results. Each entry carries actor (user / AI session / MCP client), timestamp and context hashes.

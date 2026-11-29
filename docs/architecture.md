@@ -1,0 +1,125 @@
+# Architecture
+
+Status: accepted foundation, 2026-11-29. Decisions referenced here are recorded in [adr/](adr/).
+
+## 1. Goals that shape the architecture
+
+1. **Simulation-first.** Every feature works against a digital twin; hardware is an adapter swap,
+   not a different code path ([ADR-0003](adr/0003-simulation-first-adapters.md)).
+2. **Deterministic execution under AI control.** AI proposes, deterministic code decides
+   ([ADR-0004](adr/0004-ai-boundary-and-approval-binding.md)).
+3. **Local-first.** Machine control must work with no internet connection. Cloud AI is optional.
+4. **One modular process.** A single Node.js server with in-process modules, not microservices.
+   The only extra process is the CNCjs sidecar in hardware mode
+   ([ADR-0002](adr/0002-cncjs-as-headless-sidecar.md)).
+5. **Containerizable from day one** without requiring Docker for development
+   ([ADR-0007](adr/0007-deployment-and-serial-access.md)).
+
+## 2. Component view
+
+```
+ Browser (apps/web)                           MCP clients
+ React · Three.js · shadcn/ui                 stdio / Streamable HTTP
+        │ REST + WebSocket                          │
+        ▼                                           ▼
+┌──────────────────────────── apps/server ───────────────────────────────────┐
+│ Transport layer: HTTP routes, WS event hub, MCP endpoint, auth             │
+│                                                                            │
+│ AI orchestrator (packages/ai)     MCP tool layer (packages/mcp)            │
+│        └──────────────┬──────────────────┘                                 │
+│                       ▼   both call the SAME application services          │
+│ Application services: jobs · revisions · approvals · tools · camera ·      │
+│                       machine session · audit                              │
+│        │                         │                                         │
+│        ▼                         ▼                                         │
+│ packages/cam  ──G-code──▶  packages/validation ◀── packages/gcode          │
+│                                  │ (validated, approved revision only)     │
+│                                  ▼                                         │
+│ packages/machine-core: MachineController                                   │
+│   state machine · exclusive lock · serialized command queue · watchdog     │
+│                                  │ MachineAdapter interface                │
+│             ┌────────────────────┴─────────────────────┐                   │
+│  SimulatedMachineAdapter                    GrblMachineAdapter             │
+│  (packages/simulator)                       (packages/cncjs-adapter)       │
+│  virtual GRBL · SimulationClock ·           Socket.IO 2 client             │
+│  failure injection · heightmap stock                 │                     │
+└──────────────────────────────────────────────────────┼─────────────────────┘
+                                                       ▼
+                                          CNCjs (headless, 127.0.0.1)
+                                                       │ serial 115200
+                                                       ▼
+                                             GRBL 1.1h controller
+```
+
+Persistence (`packages/persistence`, SQLite + Drizzle) is used by application services only.
+
+## 3. Packages
+
+Packages are created when they get a real responsibility. Current and planned:
+
+| Package | Responsibility | Phase |
+|---|---|---|
+| `apps/server` | Composition root, HTTP/WS/MCP endpoints, config, logging, lifecycle | 2 |
+| `apps/web` | Workspace UI, 3D visualization (visualizer lives here until it needs its own package) | 2 |
+| `packages/shared` | Cross-cutting types, zod schemas, units, error types | 2 |
+| `packages/gcode` | Parser, modal state tracking, motion segment extraction, arc linearization | 3 |
+| `packages/machine-core` | Hardware abstraction interfaces, `MachineController`, tool-change workflow | 3 |
+| `packages/simulator` | Digital twin, virtual GRBL, `SimulationClock`, failure injection, material removal | 4 |
+| `packages/validation` | Job validation against profile, work offsets, tool and machine state | 5 |
+| `packages/persistence` | SQLite schema, migrations, repositories | 5 |
+| `packages/cam` | Deterministic shape/text/SVG → toolpath → G-code | 7 |
+| `packages/ai` | Provider abstraction, tool schemas, conversation orchestration | 8 |
+| `packages/mcp` | MCP server bound to application services | 8 |
+| `packages/cncjs-adapter` | `GrblMachineAdapter` implemented on CNCjs | 13 (interface earlier) |
+
+Dependency direction is strictly downward in the diagram. Enforced rules:
+
+- `ai` and `mcp` must not depend on `machine-core` adapters, `simulator`, `cncjs-adapter` or any
+  serial library.
+- `simulator` and `cncjs-adapter` depend on `machine-core` interfaces, never the reverse.
+- The rendering layer (Three.js) never owns simulation state; it renders snapshots.
+
+## 4. Hardware abstraction interfaces
+
+Defined in `packages/machine-core` (Phase 3). Sketch:
+
+| Interface | Purpose |
+|---|---|
+| `MachineAdapter` | High-level machine operations: connect, disconnect, status stream, jog, home, set work zero, stream job, hold/resume/stop/reset, overrides, settings read, probe. Implemented by `SimulatedMachineAdapter` and `GrblMachineAdapter`. |
+| `MachineTransport` | Byte/line transport under an adapter (serial, CNCjs socket, remote gateway, in-memory). Lets a future workshop **hardware gateway** run on another computer. |
+| `ProbeProvider` | Probe input state and probe cycle results (virtual touch plate or GRBL `PRB`). |
+| `CameraProvider` | Snapshot source: browser webcam upload, simulated twin render, uploaded test image. |
+| `SimulationClock` | Virtual time source: real-time, 2×, 5×, 10×, max, single-step. Real adapters use a wall clock. |
+
+The adapter contract test suite runs against every adapter implementation.
+
+## 5. Runtime flows
+
+**Manual job:** import G-code → new job revision (content hash) → parse + validate → 3D preview →
+local approval bound to revision + context → `MachineController` acquires exclusive control →
+streams through adapter → progress events → execution record + audit log.
+
+**AI job:** user request → AI asks for missing parameters → AI emits a `MachiningSpec` (zod schema)
+→ CAM generates G-code deterministically → same pipeline as the manual job. AI may *request*
+execution, which creates a pending approval visible in the UI; it can never grant one.
+
+## 6. Operating modes
+
+| Mode | Adapter | Serial access | Default |
+|---|---|---|---|
+| `simulation` | `SimulatedMachineAdapter` | never opened | **yes** |
+| `hardware` | `GrblMachineAdapter` | via CNCjs sidecar | no |
+
+Mode is chosen by configuration (`ENVISIX_MACHINE_MODE`) and is displayed permanently in the UI.
+Hardware mode additionally requires an in-app **arming** step before any motion command; see
+[safety.md](safety.md).
+
+## 7. Cross-cutting concerns
+
+- **Config:** environment variables validated with zod at startup; fail fast on invalid config.
+- **Logging:** structured JSON (pino), with a separate append-only audit log in SQLite for
+  machine-relevant actions (who/what/when/approval id).
+- **Lifecycle:** graceful shutdown on SIGINT/SIGTERM — stop accepting commands, feed-hold a running
+  job (hardware), close adapters, flush logs.
+- **Network binding:** server binds to `127.0.0.1` by default. Remote access is opt-in and requires
+  auth (Phase 5).

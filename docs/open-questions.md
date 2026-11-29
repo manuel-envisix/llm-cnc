@@ -1,0 +1,45 @@
+# Open questions and assumptions
+
+Items here are unverified. Resolve them by measurement, documentation or a decision — then move the
+answer into the relevant doc or ADR and delete the entry.
+
+## Product
+
+| # | Question | Current assumption |
+|---|---|---|
+| P1 | Repository is named `llm-cnc`, product "Envisix CNC". Rename repo? | Keep repo name; package scope `@envisix/*` |
+| P2 | First AI providers? | Anthropic, OpenAI, OpenAI-compatible local (Ollama) |
+| P3 | Is subscription-based auth (ChatGPT / Claude plans) usable for API access? | No; API keys only until officially documented options exist |
+| P4 | Single user or multi-user locally? | Single local operator + token-authenticated remote/MCP clients |
+
+## Target machine (verify at the machine, with the user present)
+
+| # | Question |
+|---|---|
+| H1 | Hardware emergency stop: what does it cut (motors, spindle, controller power)? Does GRBL see a reset? |
+| H2 | Touch plate thickness and wiring polarity (`$6=0`) once installed |
+| H3 | Exact machine coordinates after homing with `$23=2` and front-right homing |
+| H4 | Real usable Z travel and clearance with the current spindle/tool |
+| H5 | Is `$10=19` as intended (which position type and buffer/pin fields are reported)? |
+| H6 | Does the controller reset on serial (DTR) open? Affects connection-loss recovery. If yes, the unknown FastBoot bootloader delay precedes the GRBL banner — connect logic must tolerate it |
+| H7 | Is the spindle relay (Songle SRD-05VDC) wired to GRBL spindle-enable, i.e. do `M3`/`M5` switch it? Current assumption: manual spindle, no effect |
+| H8 | Microstepping, steps/rev, belt pulley teeth (pitch likely 3 mm), Z lead (≈1 mm?) — `$100`–`$102` not yet calibrated against measured travel |
+| H9 | Build info (`$I`), offsets (`$#`) and startup blocks (`$N`) not yet backed up |
+
+## CNCjs integration (verify against a running CNCjs, no hardware needed)
+
+| # | Question |
+|---|---|
+| C1 | Where is the JWT signing secret stored/generated and how should Envisix obtain a token for its own service user? |
+| C2 | Exact behaviour of `gcode:stop` vs `reset` for Grbl; does `gcode:stop {force:true}` soft-reset? |
+| C3 | How the CNCjs feeder/sender treats `M6`/`T` words and `%wait`; can we fully own tool changes? |
+| C4 | Can CNCjs be pointed at a virtual serial port (for integration tests against our simulator)? |
+| C5 | Does binding CNCjs to `127.0.0.1` with `--allow-remote-access=false` fully prevent LAN access? |
+| C6 | Packaging: run CNCjs from npm (`cncjs` global) or vendored as a pinned dependency of the server? |
+
+## Simulation
+
+| # | Question |
+|---|---|
+| S1 | Reuse `grbl-sim` (C) or cncjs-org `gcode-interpreter`/`gcode-toolpath` vs own TypeScript twin? |
+| S2 | Heightmap resolution vs performance for a 270 × 300 mm bed in the browser |
