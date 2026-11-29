@@ -1,10 +1,12 @@
 import { buildApp } from './app.ts';
 import { loadConfig } from './config.ts';
 import { createAppContext } from './context.ts';
-import { createHardwareAdapterFactory } from './hardware.ts';
+import { createHardwareAdapterFactory, listPorts } from './hardware.ts';
 
 const config = loadConfig();
 const ctx = createAppContext(config, {
+  prepareHardwareAdapter: createHardwareAdapterFactory,
+  discoverSerialPorts: listPorts,
   // Hardware code is only loaded in hardware mode; simulation never opens a serial port.
   ...(config.machineMode === 'hardware'
     ? { createHardwareAdapter: await createHardwareAdapterFactory(config) }

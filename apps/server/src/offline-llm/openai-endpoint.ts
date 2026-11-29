@@ -64,10 +64,27 @@ const textOf = (content: z.infer<typeof ContentSchema> | undefined): string =>
  * blocks); strip tagged blocks so the planner only reads the operator's words.
  */
 export function operatorText(content: z.infer<typeof ContentSchema> | undefined): string {
-  return textOf(content)
+  // Composer context items (e.g. pasted engraving artwork) come from the operator: keep their
+  // text, entity-decoded as Agent-Native encodes it, after the operator's own words.
+  const contexts: string[] = [];
+  const typed = textOf(content)
+    .replace(/<context(?=[\s>])[^>]*>([\s\S]*?)<\/context>/gi, (_m, body: string) => {
+      contexts.push(decodeEntities(body.trim()));
+      return ' ';
+    })
     .replace(/<([a-z][\w-]*)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<[a-z][\w-]*[^>]*\/>/gi, ' ')
     .trim();
+  return [typed, ...contexts].join('\n\n').trim();
+}
+
+function decodeEntities(text: string): string {
+  return text
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#0*39;|&#x0*27;/gi, "'")
+    .replace(/&amp;/g, '&');
 }
 
 const parse = (s: string): unknown => {

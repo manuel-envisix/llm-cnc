@@ -9,6 +9,74 @@ import { createHardwareAdapterFactory } from './hardware.ts';
 import { harness } from './test-harness.ts';
 
 describe('hardware mode (GRBL emulator)', () => {
+  it('discovers and suggests a matching controller while the simulator is active', async () => {
+    const h = harness(
+      {},
+      {
+        prepareHardwareAdapter: createHardwareAdapterFactory,
+        discoverSerialPorts: async () => [
+          { path: 'COM3', vendorId: '0x0403', productId: '6015' },
+          { path: 'COM7', vendorId: '1234', productId: '5678' },
+        ],
+      },
+    );
+    expect((await h.act('list_serial_ports')).json).toMatchObject({
+      suggested: 'COM3',
+      ports: [
+        { path: 'COM3', matchesProfile: true },
+        { path: 'COM7', matchesProfile: false },
+      ],
+    });
+    expect((await h.act('get_workspace_state')).json).toMatchObject({
+      mode: 'simulation',
+      machine: { state: 'DISCONNECTED' },
+    });
+  });
+
+  it('switches between disconnected sessions, isolates setup, and starts live disarmed', async () => {
+    const h = harness({}, { prepareHardwareAdapter: createHardwareAdapterFactory });
+    const live = { mode: 'hardware', serialPort: 'emulator' };
+    expect((await h.act('set_machine_mode', live, { as: 'agent' })).json.error).toBe(
+      'APPROVAL_REQUIRED',
+    );
+    await h.act('connect_machine', {}, { advanceMs: 2_000 });
+    expect((await h.act('set_machine_mode', live)).json.error).toBe('MACHINE_BUSY');
+    await h.act('disconnect_machine');
+    const job = (await h.act('create_job', JONAS_DEMO_SPEC)).json;
+    const requested = await h.act('request_job_execution', { revisionId: job.revisionId });
+    expect(requested.json.status).toBe('pending');
+    expect((await h.act('set_machine_mode', live)).json).toEqual({
+      mode: 'hardware',
+      armed: false,
+    });
+    expect((await h.app.inject({ url: '/api/health' })).json()).toMatchObject({
+      mode: 'hardware',
+      hardwareArmed: false,
+    });
+    expect((await h.act('get_workspace_state')).json).toMatchObject({
+      machine: { state: 'DISCONNECTED' },
+      workspace: { installedTool: null, touchPlateThicknessMm: null },
+      simulation: null,
+    });
+    expect((await h.act('list_approvals')).json).toContainEqual(
+      expect.objectContaining({ id: requested.json.id, status: 'invalidated' }),
+    );
+    expect((await h.act('connect_machine')).json.error).toBe('NOT_ARMED');
+    await h.act('arm_hardware', { armed: true });
+    await h.act('connect_machine', {}, { advanceMs: 5_000 });
+    await h.advance(1_000);
+    expect((await h.act('set_machine_mode', { mode: 'simulation' })).json.error).toBe(
+      'MACHINE_BUSY',
+    );
+    await h.act('disconnect_machine');
+    expect((await h.act('set_machine_mode', { mode: 'simulation' })).json.mode).toBe('simulation');
+    expect((await h.act('get_workspace_state')).json).toMatchObject({
+      simulation: { touchPlate: { thicknessMm: 10 } },
+      machine: { state: 'DISCONNECTED', flags: { xyHomed: false, zReferenced: false } },
+    });
+    expect((await h.act('set_machine_mode', live)).json.armed).toBe(false);
+  });
+
   it('requires arming, then runs the JONAS job through the GRBL protocol adapter', async () => {
     const env = { ENVISIX_MACHINE_MODE: 'hardware', ENVISIX_SERIAL_PORT: 'emulator' };
     const h = harness(env, {

@@ -6,18 +6,19 @@ import {
   type ActionContract,
   type ActionName,
 } from '@envisix/actions';
-import { generateJob } from '@envisix/cam';
+import { generateJob, traceRasterOutline } from '@envisix/cam';
 import {
   workPosition,
   type Actor,
   type MachineController,
   type MachineState,
 } from '@envisix/machine-core';
-import { compareProfileWithGrblSettings, type Axis } from '@envisix/shared';
+import { compareProfileWithGrblSettings, machineEnvelope, type Axis } from '@envisix/shared';
 import type { SimFailure, SimulationSpeed } from '@envisix/simulator';
 import type { AppContext } from './context.ts';
-import { listPorts } from './hardware.ts';
 import { LOCAL_OPERATOR } from './runtime.ts';
+import { ArtworkError, ArtworkService, artworkTool } from './services/artwork.ts';
+import { decodeImage } from './services/image-decode.ts';
 import { JobError } from './services/jobs.ts';
 import { simulationState } from './services/simulation.ts';
 
@@ -95,6 +96,15 @@ function waitForState(controller: MachineController, state: MachineState): Promi
 type Handler<N extends ActionName> = (args: ActionArgs<N>, actor: Actor) => unknown;
 type Handlers = { [N in ActionName]: Handler<N> };
 
+/** Hold-to-jog: stop when no keep-alive arrived for this long (button released, tab frozen…). */
+const HOLD_TIMEOUT_MS = 350;
+/** Hold-to-jog: one press moves at most this long (at the effective feed)… */
+const HOLD_MAX_SECONDS = 20;
+/** …and Z at most this far (no Z switch: its envelope is not trusted). */
+const HOLD_MAX_Z_MM = 10;
+/** Hold-to-jog stays this far inside the travel envelope (after homing). */
+const HOLD_ENVELOPE_MARGIN_MM = 0.5;
+
 export interface UiContext {
   tab: string | null;
   jobId: string | null;
@@ -103,13 +113,167 @@ export interface UiContext {
 
 /** Implements every action of the contract on top of the application services. */
 export function createActionRunner(ctx: AppContext) {
+  const ui: UiContext = { tab: null, jobId: null, updatedAt: null };
+  const artwork = new ArtworkService({
+    load: () => ctx.store.getSetting('artwork.staged'),
+    save: (state) => ctx.store.setSetting('artwork.staged', state),
+  });
+  let switching = false;
+  let activeChanges = 0;
+  let runtime = ctx.runtime;
+  let handlers = createHandlers(ctx, ui, artwork);
+  return {
+    ui,
+    catalog() {
+      return Object.values(ACTIONS).map((c) => ({
+        name: c.name,
+        title: c.title,
+        description: c.description,
+        safety: c.safety,
+        simulationOnly: c.simulationOnly ?? false,
+        uiOnly: c.uiOnly ?? false,
+      }));
+    },
+    async run(name: string, input: unknown, caller: ActionCaller): Promise<unknown> {
+      const contract = getAction(name);
+      if (!contract) throw new ActionError('UNKNOWN_ACTION', `Unknown action '${name}'`, 404);
+      const actor = resolveActor(contract, caller);
+      const changesState = contract.safety === 'guarded' || contract.safety === 'write';
+      if (switching && changesState) {
+        throw new ActionError(
+          'MODE_SWITCHING',
+          'Wait for the operating mode to finish switching',
+          409,
+        );
+      }
+      const changesMode = name === 'set_machine_mode';
+      if (changesMode && activeChanges > 0) {
+        throw new ActionError(
+          'MACHINE_BUSY',
+          'Wait for the current operation to finish before switching modes',
+          409,
+        );
+      }
+      if (runtime !== ctx.runtime) {
+        runtime = ctx.runtime;
+        handlers = createHandlers(ctx, ui, artwork);
+      }
+      if (contract.simulationOnly && !runtime.sim) {
+        throw new ActionError('SIMULATION_ONLY', `'${name}' is only available in simulation mode`);
+      }
+      if (
+        runtime.mode === 'hardware' &&
+        !runtime.armed &&
+        contract.safety === 'guarded' &&
+        !['set_machine_mode', 'arm_hardware', 'disconnect_machine', 'install_tool'].includes(name)
+      ) {
+        throw new ActionError('NOT_ARMED', 'Arm hardware before controlling the live machine');
+      }
+      const args = contract.schema.parse(input ?? {});
+      if (caller.kind === 'agent') {
+        ctx.store.appendAudit({
+          actor,
+          action: `action.${name}`,
+          outcome: 'accepted',
+          details: { via: 'agent' },
+        });
+      }
+      if (changesState) activeChanges++;
+      if (changesMode) switching = true;
+      try {
+        const handler = handlers[name as ActionName] as (a: unknown, actor: Actor) => unknown;
+        return (await handler(args, actor)) ?? { ok: true };
+      } finally {
+        if (changesMode) switching = false;
+        if (changesState) activeChanges--;
+      }
+    },
+  };
+}
+
+function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService): Handlers {
   const { runtime, jobs, workspace, camera, hub, profile, store, config } = ctx;
   const controller = runtime.controller;
-  const ui: UiContext = { tab: null, jobId: null, updatedAt: null };
   const cmd = (actor: Actor) => ({ actor, lease: runtime.lease });
   const requireSim = () => {
     if (!runtime.sim) throw new ActionError('SIMULATION_ONLY', 'Only available in simulation mode');
     return runtime.sim;
+  };
+  const artworkSetup = () => {
+    const tool = workspace.getInstalledTool();
+    if (!tool) throw new ActionError('TOOL_REQUIRED', 'Record the installed tool first');
+    return { tool, stock: workspace.getWorkpiece() };
+  };
+  const artworkCall = <T>(fn: () => T): T => {
+    try {
+      return fn();
+    } catch (err) {
+      if (err instanceof ArtworkError) throw new ActionError(err.code, err.message, err.status);
+      throw err;
+    }
+  };
+  // Hold-to-jog dead-man: keep-alives from the held button; silence stops the jog.
+  const clock = runtime.operatorClock;
+  const hold = (() => {
+    let active = false;
+    let last = 0;
+    let started = 0;
+    let timer: ReturnType<typeof clock.setInterval> | null = null;
+    const stop = (cancelJog: boolean, reason?: string) => {
+      if (!active) return;
+      active = false;
+      if (timer !== null) clock.clearInterval(timer);
+      timer = null;
+      if (cancelJog) {
+        try {
+          controller.jogCancel(cmd(LOCAL_OPERATOR));
+        } catch {
+          // Not jogging any more.
+        }
+      }
+      if (reason) {
+        store.appendAudit({
+          actor: LOCAL_OPERATOR,
+          action: 'jog.hold.stop',
+          outcome: 'completed',
+          details: { reason },
+        });
+      }
+    };
+    return {
+      start() {
+        active = true;
+        last = started = clock.now();
+        timer = clock.setInterval(() => {
+          const now = clock.now();
+          if (now - last > HOLD_TIMEOUT_MS) stop(true, 'dead-man: no keep-alive from the button');
+          else if (now - started > 1000 && controller.getSnapshot().state !== 'JOGGING') {
+            stop(false); // reached the capped distance or the end of travel
+          }
+        }, 50);
+      },
+      stop,
+      keepAlive() {
+        if (active) last = clock.now();
+        return active;
+      },
+    };
+  })();
+
+  const createJob: Handlers['create_job'] = (spec, actor) => {
+    const r = jobs.createFromSpec(spec, actor, {
+      source: actor.kind === 'ai' ? 'assistant' : 'cam',
+    });
+    if (!r.ok) throw new JobError('CAM_FAILED', 'CAM could not generate the job', r.diagnostics);
+    hub.publish({ type: 'ui', command: { jobId: r.job.id } });
+    return {
+      jobId: r.job.id,
+      name: r.job.name,
+      revisionId: r.revisionId,
+      camDiagnostics: r.diagnostics,
+      summary: r.camSummary,
+      validation: { ok: r.validation.ok, diagnostics: r.validation.report.diagnostics },
+    };
   };
 
   const machineStatus = () => {
@@ -135,14 +299,16 @@ export function createActionRunner(ctx: AppContext) {
     };
   };
 
-  const handlers: Handlers = {
+  return {
     // observation
     get_machine_status: () => machineStatus(),
     get_machine_position: () => {
       const s = controller.getSnapshot();
       return {
+        mode: runtime.mode,
         machine: s.status?.mpos ?? null,
         work: s.status ? workPosition(s.status) : null,
+        simulatedToolTip: runtime.sim?.adapter.tipPosition() ?? null,
         flags: s.flags,
         note: 'Machine Z is not absolute on this machine (no Z switch); rely on the work Z reference.',
       };
@@ -177,6 +343,7 @@ export function createActionRunner(ctx: AppContext) {
     get_workspace_state: () => ({
       mode: runtime.mode,
       armed: runtime.armed,
+      live: { available: ctx.liveAvailable, serialPort: ctx.serialPort ?? null },
       machine: controller.getSnapshot(),
       workspace: workspace.state(),
       simulation: simulationState(runtime),
@@ -218,10 +385,31 @@ export function createActionRunner(ctx: AppContext) {
     },
     get_audit_log: ({ limit }) => store.recentAudit(limit),
     list_serial_ports: async () => {
-      if (runtime.mode !== 'hardware') {
-        throw new ActionError('HARDWARE_ONLY', 'Serial ports are only listed in hardware mode');
+      if (!ctx.liveAvailable || !ctx.discoverSerialPorts) {
+        throw new ActionError(
+          'LIVE_UNAVAILABLE',
+          'Serial discovery requires a local CNC server',
+          409,
+        );
       }
-      return { configured: config.serialPort, ports: await listPorts() };
+      const { usb, portHint } = profile.controller;
+      const normalize = (id: string | undefined) =>
+        id?.toLowerCase().replace(/^0x/, '').padStart(4, '0');
+      const ports = (await ctx.discoverSerialPorts()).map((port) => ({
+        ...port,
+        matchesProfile: Boolean(
+          usb &&
+          normalize(port.vendorId) === normalize(usb.vendorId) &&
+          normalize(port.productId) === normalize(usb.productId),
+        ),
+      }));
+      const matches = ports.filter((port) => port.matchesProfile);
+      const hinted = ports.find(
+        (port) => port.path === portHint && (!port.vendorId || !port.productId),
+      );
+      const suggested =
+        matches.length === 1 ? matches[0]?.path : matches.length === 0 ? hinted?.path : undefined;
+      return { configured: ctx.serialPort ?? null, ports, suggested: suggested ?? null };
     },
 
     // UI sync
@@ -254,6 +442,42 @@ export function createActionRunner(ctx: AppContext) {
     },
 
     // machine
+    set_machine_mode: async (args, actor) => {
+      if (
+        args.mode === runtime.mode &&
+        (args.mode === 'simulation' || !args.serialPort || args.serialPort === ctx.serialPort)
+      ) {
+        return { mode: runtime.mode, armed: runtime.armed };
+      }
+      const state = controller.getSnapshot().state;
+      if ((state !== 'DISCONNECTED' && state !== 'CONNECTION_LOST') || jobs.currentExecution()) {
+        throw new ActionError(
+          'MACHINE_BUSY',
+          'Disconnect the controller and finish the current job before switching modes',
+          409,
+        );
+      }
+      if (args.mode === 'hardware' && !ctx.liveAvailable) {
+        throw new ActionError(
+          'LIVE_UNAVAILABLE',
+          'Interactive live mode requires a local CNC server',
+          409,
+        );
+      }
+      if (args.mode === 'hardware' && !(args.serialPort ?? ctx.serialPort)) {
+        throw new ActionError(
+          'LIVE_UNAVAILABLE',
+          'Choose a serial port to enable live mode on this server',
+          409,
+        );
+      }
+      await ctx.switchMode(
+        args.mode,
+        args.mode === 'hardware' ? args.serialPort : undefined,
+        actor,
+      );
+      return { mode: ctx.runtime.mode, armed: ctx.runtime.armed };
+    },
     arm_hardware: ({ armed }, actor) => {
       if (runtime.mode !== 'hardware') {
         throw new ActionError('HARDWARE_ONLY', 'Arming only applies to hardware mode');
@@ -268,12 +492,6 @@ export function createActionRunner(ctx: AppContext) {
       return { armed };
     },
     connect_machine: async (_a, actor) => {
-      if (runtime.mode === 'hardware' && !runtime.armed) {
-        throw new ActionError(
-          'NOT_ARMED',
-          'Hardware mode is not armed. Arm it explicitly before connecting to the machine.',
-        );
-      }
       await controller.connect(cmd(actor));
       return machineStatus();
     },
@@ -307,10 +525,58 @@ export function createActionRunner(ctx: AppContext) {
       return { accepted: true };
     },
     cancel_jog: (_a, actor) => {
+      hold.stop(false);
       controller.jogCancel(cmd(actor));
       return { ok: true };
     },
+    jog_hold_start: async ({ axis, direction, feedRateMmPerMin }, actor) => {
+      hold.stop(true);
+      const snap = controller.getSnapshot();
+      const feed = controller.effectiveJogFeed([axis], feedRateMmPerMin);
+      // Last line of defence if every stop fails: GRBL ends the jog after this distance.
+      let distance = (feed * HOLD_MAX_SECONDS) / 60;
+      if (axis === 'Z') distance = Math.min(distance, HOLD_MAX_Z_MM);
+      const status = snap.status;
+      if (snap.flags.xyHomed && status && (axis !== 'Z' || profile.safety.zEnvelopeTrusted)) {
+        const range = machineEnvelope(profile)[axis];
+        const pos = status.mpos[axis.toLowerCase() as 'x' | 'y' | 'z'];
+        const room = direction > 0 ? range.max - pos : pos - range.min;
+        distance = Math.min(distance, room - HOLD_ENVELOPE_MARGIN_MM);
+      }
+      if (distance < 0.05) {
+        throw new ActionError('AT_TRAVEL_END', `${axis} is at the end of its travel`);
+      }
+      const jog = controller.jog(cmd(actor), {
+        distance: { [axis]: direction * distance },
+        feedRateMmPerMin: feed,
+      });
+      hold.start();
+      jog.catch(() => undefined);
+      // Validation errors surface at once; the motion itself continues after this returns.
+      try {
+        await Promise.race([jog, new Promise((resolve) => setTimeout(resolve, 100))]);
+      } catch (err) {
+        hold.stop(false);
+        throw err;
+      }
+      return {
+        distanceMm: Math.round(distance * 1000) / 1000,
+        feedRateMmPerMin: feed,
+        deadManMs: HOLD_TIMEOUT_MS,
+      };
+    },
+    jog_hold_keepalive: () => ({ active: hold.keepAlive() }),
     set_work_zero: async ({ axes }, actor) => {
+      if (axes.includes('Z')) {
+        const snapshot = controller.getSnapshot();
+        if (!snapshot.flags.statusFresh || !snapshot.installedToolId) {
+          throw new ActionError(
+            'Z_REFERENCE_UNAVAILABLE',
+            'Manual Z zero requires a fresh controller position and an installed tool',
+            409,
+          );
+        }
+      }
       await controller.setWorkZero(cmd(actor), axes);
       return machineStatus();
     },
@@ -363,6 +629,72 @@ export function createActionRunner(ctx: AppContext) {
     },
 
     // jobs
+    stage_engraving_artwork: ({ name, image, width, height, rgba }) => {
+      let outline: ReturnType<typeof traceRasterOutline>;
+      try {
+        const pixels = image
+          ? decodeImage(Buffer.from(image, 'base64'))
+          : { width: width!, height: height!, rgba: Buffer.from(rgba!, 'base64') };
+        outline = traceRasterOutline(pixels.width, pixels.height, pixels.rgba);
+      } catch (err) {
+        throw new ActionError('ARTWORK_UNREADABLE', (err as Error).message);
+      }
+      const item = artwork.stage(name, outline);
+      hub.publish({ type: 'artwork', artworkId: item.id });
+      return { artworkId: item.id, name };
+    },
+    get_artwork: ({ artworkId, includeGeometry }) =>
+      artworkCall(() => {
+        const { tool, stock } = artworkSetup();
+        return artwork.describe(artwork.get(artworkId), stock, artworkTool(tool), includeGeometry);
+      }),
+    update_artwork: ({ artworkId, ...change }) =>
+      artworkCall(() => {
+        const { tool, stock } = artworkSetup();
+        const item = artwork.get(artworkId);
+        artwork.update(item, stock, artworkTool(tool), change);
+        hub.publish({ type: 'artwork', artworkId: item.id });
+        return artwork.describe(item, stock, artworkTool(tool), false);
+      }),
+    create_engraving_job: ({ artworkId, widthMm, depthMm, name }, actor) =>
+      artworkCall(() => {
+        const { tool, stock } = artworkSetup();
+        if (!tool.feedRateMmPerMin || !tool.plungeRateMmPerMin || !tool.depthPerPassMm) {
+          throw new ActionError(
+            'TOOL_SETTINGS_REQUIRED',
+            'Install a tool with configured cutting feed, plunge feed and depth per pass',
+          );
+        }
+        const item = artwork.get(artworkId);
+        artwork.update(item, stock, artworkTool(tool), { depthMm, widthMm, name });
+        const spec = artwork.spec(item, stock, tool, {
+          feedRateMmPerMin: tool.feedRateMmPerMin,
+          plungeRateMmPerMin: tool.plungeRateMmPerMin,
+          depthPerPassMm: Math.min(tool.depthPerPassMm, tool.diameterMm),
+          safeZMm: profile.safety.defaultSafeZMm,
+        });
+        const existing = item.jobId && jobs.list().some((j) => j.id === item.jobId);
+        const r = jobs.createFromSpec(spec, actor, {
+          source: actor.kind === 'ai' ? 'assistant' : 'cam',
+          ...(existing ? { jobId: item.jobId! } : {}),
+        });
+        if (!r.ok)
+          throw new JobError('CAM_FAILED', 'CAM could not generate the job', r.diagnostics);
+        item.jobId = r.job.id;
+        artwork.save();
+        hub.publish({ type: 'ui', command: { jobId: r.job.id } });
+        hub.publish({ type: 'artwork', artworkId: item.id });
+        const shapes = artwork.describe(item, stock, artworkTool(tool), false);
+        return {
+          jobId: r.job.id,
+          name: r.job.name,
+          revisionId: r.revisionId,
+          camDiagnostics: r.diagnostics,
+          summary: r.camSummary,
+          validation: { ok: r.validation.ok, diagnostics: r.validation.report.diagnostics },
+          artwork: shapes,
+        };
+      }),
     list_jobs: () => jobs.list(),
     get_job: ({ jobId }) => jobs.get(jobId),
     generate_cam_job: (spec) => {
@@ -374,21 +706,7 @@ export function createActionRunner(ctx: AppContext) {
         lines: cam.gcode.length,
       };
     },
-    create_job: (spec, actor) => {
-      const r = jobs.createFromSpec(spec, actor, {
-        source: actor.kind === 'ai' ? 'assistant' : 'cam',
-      });
-      if (!r.ok) throw new JobError('CAM_FAILED', 'CAM could not generate the job', r.diagnostics);
-      hub.publish({ type: 'ui', command: { jobId: r.job.id } });
-      return {
-        jobId: r.job.id,
-        name: r.job.name,
-        revisionId: r.revisionId,
-        camDiagnostics: r.diagnostics,
-        summary: r.camSummary,
-        validation: { ok: r.validation.ok, diagnostics: r.validation.report.diagnostics },
-      };
-    },
+    create_job: createJob,
     import_gcode: (args, actor) => {
       const r = jobs.importGcode(args, actor);
       hub.publish({ type: 'ui', command: { jobId: r.job.id } });
@@ -473,19 +791,20 @@ export function createActionRunner(ctx: AppContext) {
       const tip = sim.adapter.tipPosition();
       const off = sim.adapter.physicalToMachineOffset();
       const plate = sim.adapter.virtualTouchPlate?.thicknessMm ?? 0;
-      const dz = stock.topZ + plate + 10 - tip.z;
+      const dz = stock.topZ + plate + profile.safety.defaultSafeZMm * 2 - tip.z;
+      const zFeed = profile.axes.Z.maxRateMmPerMin;
       const idle = () => waitForState(controller, 'IDLE');
       if (dz > 0) {
-        await controller.jog(cmd(actor), { distance: { Z: dz }, feedRateMmPerMin: 250 });
+        await controller.jog(cmd(actor), { distance: { Z: dz }, feedRateMmPerMin: zFeed });
         await idle();
       }
       await controller.jog(cmd(actor), {
         machineTarget: { X: stock.placement.origin.x - off.x, Y: stock.placement.origin.y - off.y },
-        feedRateMmPerMin: 2000,
+        feedRateMmPerMin: Math.min(profile.axes.X.maxRateMmPerMin, profile.axes.Y.maxRateMmPerMin),
       });
       await idle();
       if (dz < 0) {
-        await controller.jog(cmd(actor), { distance: { Z: dz }, feedRateMmPerMin: 250 });
+        await controller.jog(cmd(actor), { distance: { Z: dz }, feedRateMmPerMin: zFeed });
         await idle();
       }
       return machineStatus();
@@ -494,39 +813,6 @@ export function createActionRunner(ctx: AppContext) {
       requireSim().adapter.inject(failure as SimFailure);
       store.appendAudit({ actor, action: 'sim.failure', outcome: 'completed', details: failure });
       return { injected: failure.kind };
-    },
-  };
-
-  return {
-    ui,
-    catalog() {
-      return Object.values(ACTIONS).map((c) => ({
-        name: c.name,
-        title: c.title,
-        description: c.description,
-        safety: c.safety,
-        simulationOnly: c.simulationOnly ?? false,
-        uiOnly: c.uiOnly ?? false,
-      }));
-    },
-    async run(name: string, input: unknown, caller: ActionCaller): Promise<unknown> {
-      const contract = getAction(name);
-      if (!contract) throw new ActionError('UNKNOWN_ACTION', `Unknown action '${name}'`, 404);
-      const actor = resolveActor(contract, caller);
-      if (contract.simulationOnly && !runtime.sim) {
-        throw new ActionError('SIMULATION_ONLY', `'${name}' is only available in simulation mode`);
-      }
-      const args = contract.schema.parse(input ?? {});
-      if (caller.kind === 'agent') {
-        store.appendAudit({
-          actor,
-          action: `action.${name}`,
-          outcome: 'accepted',
-          details: { via: 'agent' },
-        });
-      }
-      const handler = handlers[name as ActionName] as (a: unknown, actor: Actor) => unknown;
-      return (await handler(args, actor)) ?? { ok: true };
     },
   };
 }

@@ -25,6 +25,7 @@ export function simulationState(runtime: MachineRuntime) {
     virtualTimeMs: Math.round(sim.driver.clock.now()),
     physicalTip: tip,
     physicalToMachineOffset: offset,
+    tableZ: sim.adapter.tableHeight,
     tool: sim.adapter.currentTool,
     touchPlate: sim.adapter.virtualTouchPlate,
     stock: hm

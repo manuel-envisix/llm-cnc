@@ -8,7 +8,7 @@ import {
   type SimulationClock,
 } from '@envisix/machine-core';
 import type { Store } from '@envisix/persistence';
-import type { MachineMode, MachineProfile } from '@envisix/shared';
+import { machineEnvelope, type MachineMode, type MachineProfile } from '@envisix/shared';
 import {
   defaultStockPlacement,
   SimulatedMachineAdapter,
@@ -30,6 +30,11 @@ export interface SimulationHandle {
 export interface MachineRuntime {
   readonly mode: MachineMode;
   readonly clock: SimulationClock;
+  /**
+   * Wall time for operator-facing timeouts (hold-to-jog dead-man). Independent of the simulation
+   * speed; tests drive it with the virtual clock.
+   */
+  readonly operatorClock: SimulationClock;
   readonly adapter: MachineAdapter;
   readonly controller: MachineController;
   readonly sim: SimulationHandle | null;
@@ -66,12 +71,17 @@ class StoreAuditSink implements AuditSink {
 }
 
 /** Places the virtual stock on the simulated bed for a given workpiece size. */
-export function stockPlacementFor(size: { x: number; y: number; z: number }): StockPlacement {
+export function stockPlacementFor(
+  size: { x: number; y: number; z: number },
+  profile: MachineProfile,
+  tableZ: number,
+): StockPlacement {
   const base = defaultStockPlacement(size);
-  // Keep the board on the 270 × 300 bed with a little clearance from the homing corner.
-  const x = Math.max(-268, Math.min(base.origin.x, -10 - size.x));
-  const y = Math.max(-298, base.origin.y);
-  return { ...base, origin: { ...base.origin, x, y } };
+  const { X, Y } = machineEnvelope(profile);
+  // Virtual fixture clearances inside the profile's nominal travel.
+  const x = Math.max(X.min + 2, Math.min(X.min + 15, X.max - 10 - size.x));
+  const y = Math.max(Y.min + 2, Math.min(Y.min + 10, Y.max - 2 - size.y));
+  return { ...base, origin: { x, y, z: tableZ } };
 }
 
 export function createRuntime(options: RuntimeOptions): MachineRuntime {
@@ -88,6 +98,7 @@ export function createRuntime(options: RuntimeOptions): MachineRuntime {
     return {
       mode: 'simulation',
       clock: driver.clock,
+      operatorClock: options.manualClock ? driver.clock : new SystemClock(),
       adapter,
       controller,
       sim: { driver, adapter },
@@ -111,6 +122,7 @@ export function createRuntime(options: RuntimeOptions): MachineRuntime {
   return {
     mode: 'hardware',
     clock,
+    operatorClock: clock,
     adapter,
     controller,
     sim: null,

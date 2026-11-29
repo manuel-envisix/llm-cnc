@@ -1,4 +1,5 @@
 export type ServerEvent =
+  | { type: 'mode' }
   | { type: 'machine'; snapshot: unknown }
   | { type: 'jobs'; reason: string; jobId?: string }
   | { type: 'approvals'; reason: string; approvalId?: string }
@@ -8,7 +9,8 @@ export type ServerEvent =
   | { type: 'console'; line: string; direction: 'in' | 'out' | 'info' }
   | { type: 'workspace'; state: unknown }
   /** Agent → GUI: show a tab / select a job (navigate_ui, new jobs). */
-  | { type: 'ui'; command: { tab?: string | undefined; jobId?: string | undefined } };
+  | { type: 'ui'; command: { tab?: string | undefined; jobId?: string | undefined } }
+  | { type: 'artwork'; artworkId: string };
 
 type Listener = (event: ServerEvent) => void;
 

@@ -45,8 +45,7 @@ export function harness(env: Record<string, string> = {}, options: ContextOption
     { manualClock: true, ...options },
   );
   const app = buildApp(ctx);
-  const clock = ctx.runtime.clock as VirtualClock;
-  const advance = (ms: number) => clock.advanceAsync(ms);
+  const advance = (ms: number) => (ctx.runtime.clock as VirtualClock).advanceAsync(ms);
   const h: Harness = {
     ctx,
     app,

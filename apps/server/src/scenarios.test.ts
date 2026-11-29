@@ -3,11 +3,165 @@
  * driven through the shared action model exactly like the web UI and the Agent-Native sidecar.
  * The JONAS scenario is the acceptance demo from the project brief.
  */
+import pngjs from 'pngjs';
 import { JONAS_DEMO_SPEC } from '@envisix/cam';
 import { describe, expect, it } from 'vitest';
 import { harness, type As, type Harness } from './test-harness.ts';
 
 const state = async (h: Harness) => (await h.act('get_workspace_state')).json;
+
+it('traces pasted artwork and selects a validated outline job without requesting execution', async () => {
+  const h = harness();
+  await prepareMachine(h);
+  const width = 24;
+  const height = 16;
+  const rgba = Buffer.alloc(width * height * 4);
+  for (let y = 3; y < 13; y++) {
+    for (let x = 3; x < 21; x++) {
+      if (x >= 6 && x < 18 && y >= 6 && y < 10) continue;
+      rgba.fill(255, (y * width + x) * 4, (y * width + x + 1) * 4);
+    }
+  }
+  const staged = await h.act('stage_engraving_artwork', {
+    name: 'Ring logo',
+    width,
+    height,
+    rgba: rgba.toString('base64'),
+  });
+  expect(staged.status).toBe(200);
+  const created = await h.act(
+    'create_engraving_job',
+    { artworkId: staged.json.artworkId, widthMm: 90, depthMm: 0.5 },
+    { as: 'agent' },
+  );
+  expect(created.json).toMatchObject({ name: 'Ring logo', validation: { ok: true } });
+  const preview = await h.act('get_job_preview', { revisionId: created.json.revisionId });
+  expect(preview.json.report.cutBounds.min.z).toBeCloseTo(-0.5);
+  expect(preview.json.report.cutBounds.max.x - preview.json.report.cutBounds.min.x).toBeCloseTo(90);
+  expect((await h.act('list_approvals')).json).toEqual([]);
+  expect((await h.act('list_executions')).json).toEqual([]);
+});
+
+it('engraves an attached PNG logo (light text on a dark background)', async () => {
+  const h = harness();
+  const png = new pngjs.PNG({ width: 400, height: 100 });
+  for (let y = 0; y < 100; y++) {
+    for (let x = 0; x < 400; x++) {
+      const ink =
+        x > 60 && x < 340 && y > 30 && y < 70 && !(x > 120 && x < 280 && y > 45 && y < 55);
+      png.data.set(ink ? [240, 240, 240, 255] : [10, 10, 10, 255], (y * 400 + x) * 4);
+    }
+  }
+  const staged = await h.act(
+    'stage_engraving_artwork',
+    { name: 'vuture.tech_logo', image: pngjs.PNG.sync.write(png).toString('base64') },
+    { as: 'agent' },
+  );
+  expect(staged.status, JSON.stringify(staged.json)).toBe(200);
+  const created = await h.act(
+    'create_engraving_job',
+    { artworkId: staged.json.artworkId, depthMm: 0.5 },
+    { as: 'agent' },
+  );
+  expect(created.json).toMatchObject({ name: 'vuture.tech_logo' });
+  expect(created.json.revisionId).toBeTruthy();
+  const bad = await h.act(
+    'stage_engraving_artwork',
+    { name: 'x', image: 'R0lGODlh' },
+    { as: 'agent' },
+  );
+  expect(bad.json.error).toBe('ARTWORK_UNREADABLE');
+});
+
+it('lets GUI and agent choose modes per shape, update the job and guard the V-bit angle', async () => {
+  const h = harness();
+  // A wide bar (pocketable with 3 mm) and a thin bar (too narrow for a pocket).
+  const png = new pngjs.PNG({ width: 400, height: 200 });
+  for (let i = 0; i < 400 * 200; i++) png.data.set([255, 255, 255, 255], i * 4);
+  const fill = (x0: number, y0: number, x1: number, y1: number) => {
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++) png.data.set([0, 0, 0, 255], (y * 400 + x) * 4);
+  };
+  fill(20, 20, 380, 120); // wide
+  fill(20, 160, 380, 163); // thin (~1.9 mm after scaling to the stock)
+  const staged = await h.act('stage_engraving_artwork', {
+    name: 'Bars',
+    image: pngjs.PNG.sync.write(png).toString('base64'),
+  });
+  const artworkId = staged.json.artworkId;
+
+  const view = (await h.act('get_artwork', { includeGeometry: true }, { as: 'agent' })).json;
+  expect(view.shapes).toHaveLength(2);
+  expect(view.shapes.every((s: { mode: string }) => s.mode === 'outline')).toBe(true);
+  expect(view.shapes[0].loops.length).toBeGreaterThan(0);
+  expect(view.depthMm).toBeNull(); // a flat end mill needs an explicit depth
+  expect((await h.act('create_engraving_job', { artworkId })).json.error).toBe('DEPTH_REQUIRED');
+
+  const suggested = (
+    await h.act(
+      'update_artwork',
+      { useSuggestions: true, depthMm: 0.5, widthMm: 60 },
+      { as: 'agent' },
+    )
+  ).json;
+  const modes = suggested.shapes.map((s: { mode: string; strokeWidthMm: number }) => [
+    s.strokeWidthMm > 5 ? 'wide' : 'thin',
+    s.mode,
+  ]);
+  expect(Object.fromEntries(modes)).toEqual({ wide: 'pocket', thin: 'outline' });
+
+  const first = (await h.act('create_engraving_job', { artworkId }, { as: 'agent' })).json;
+  expect(first.jobId).toBeTruthy();
+  await h.act('update_artwork', { modes: { '0': 'skip' } });
+  const second = (await h.act('create_engraving_job', { artworkId })).json;
+  expect(second.jobId).toBe(first.jobId);
+  expect(second.revisionId).not.toBe(first.revisionId);
+
+  // V-bit: V-carve by default, depth suggested from the angle; a changed angle blocks the job.
+  const vbit = {
+    id: 'vbit-adj',
+    name: 'Adjustable V-bit',
+    type: 'v-bit',
+    diameterMm: 6,
+    angleDeg: 60,
+    tipDiameterMm: 0.2,
+    feedRateMmPerMin: 600,
+    plungeRateMmPerMin: 150,
+    depthPerPassMm: 1,
+  };
+  await h.act('save_tool', vbit);
+  expect((await h.act('install_tool', { toolId: 'vbit-adj' })).status).toBe(200);
+  await h.act('update_artwork', { allModes: 'vcarve' });
+  const carved = (await h.act('create_engraving_job', { artworkId })).json;
+  expect(carved.validation.diagnostics).not.toContainEqual(
+    expect.objectContaining({ code: 'TOOL_ANGLE_MISMATCH' }),
+  );
+  await h.act('save_tool', { ...vbit, angleDeg: 90 });
+  const check = (await h.act('validate_job', { revisionId: carved.revisionId })).json;
+  expect(check.report.diagnostics).toContainEqual(
+    expect.objectContaining({ code: 'TOOL_ANGLE_MISMATCH' }),
+  );
+});
+
+it('requires confirmation for manual Z zero and updates the work offset without motion', async () => {
+  const h = harness();
+  await h.act('connect_machine', {}, { advanceMs: 2_000 });
+  await h.act('home_machine', {}, { advanceMs: 60_000 });
+  await h.act('jog_machine', { distance: { Z: -5 }, feedRateMmPerMin: 250 }, { advanceMs: 5_000 });
+  const before = (await h.act('get_machine_position')).json;
+  expect(before.work.z).toBeCloseTo(-5);
+  expect((await h.act('set_work_zero', { axes: ['Z'] })).json.error).toBe('INVALID_REQUEST');
+  const confirmed = { axes: ['Z'], confirmToolAtZZero: true };
+  expect((await h.act('set_work_zero', confirmed, { as: 'agent' })).json.error).toBe(
+    'APPROVAL_REQUIRED',
+  );
+  expect((await h.act('set_work_zero', confirmed, { advanceMs: 2_000 })).status).toBe(200);
+  const after = (await h.act('get_machine_position')).json;
+  expect(after.machine).toEqual(before.machine);
+  expect(after.simulatedToolTip).toEqual(before.simulatedToolTip);
+  expect(after.work.z).toBeCloseTo(0);
+  expect(after.flags.zReferenced).toBe(true);
+});
 
 /** Connect, home, move to the stock corner, zero X/Y and probe Z with the 10 mm virtual plate. */
 async function prepareMachine(h: Harness, as: As = 'ui') {
@@ -106,6 +260,60 @@ describe('JONAS demo: agent creates → validate → preview → approve → exe
     const audit = (await h.act('get_audit_log', { limit: 500 })).json as { actor: string | null }[];
     expect(audit.some((e) => e.actor?.includes('agent-chat-approved'))).toBe(true);
   }, 120_000);
+});
+
+describe('hold-to-jog', () => {
+  const mpos = async (h: Harness) => (await state(h)).machine.status.mpos;
+  const homed = async () => {
+    const h = harness();
+    await h.act('connect_machine', {}, { advanceMs: 2_000 });
+    await h.act('home_machine', {}, { advanceMs: 60_000 });
+    await h.advance(500);
+    return h;
+  };
+
+  it('moves while keep-alives arrive and stops when the button is released', async () => {
+    const h = await homed();
+    const start = await mpos(h);
+    const r = await h.act('jog_hold_start', { axis: 'X', direction: -1, feedRateMmPerMin: 600 });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    for (let i = 0; i < 10; i++) {
+      await h.advance(100);
+      expect((await h.act('jog_hold_keepalive')).json.active).toBe(true);
+    }
+    expect((await state(h)).machine.state).toBe('JOGGING');
+    await h.act('cancel_jog');
+    await h.advance(1_000);
+    expect((await state(h)).machine.state).toBe('IDLE');
+    const moved = start.x - (await mpos(h)).x;
+    // ~1 s at 600 mm/min = 10 mm (plus deceleration), far below the 200 mm cap.
+    expect(moved).toBeGreaterThan(8);
+    expect(moved).toBeLessThan(14);
+  });
+
+  it('stops by itself when keep-alives stop (dead-man)', async () => {
+    const h = await homed();
+    await h.act('jog_hold_start', { axis: 'X', direction: -1, feedRateMmPerMin: 600 });
+    await h.advance(200);
+    expect((await state(h)).machine.state).toBe('JOGGING');
+    await h.advance(1_000); // no keep-alive: browser frozen, network gone, …
+    expect((await state(h)).machine.state).toBe('IDLE');
+    const audit = (await h.act('get_audit_log', { limit: 50 })).json as { action: string }[];
+    expect(audit.some((e) => e.action === 'jog.hold.stop')).toBe(true);
+  });
+
+  it('caps Z per press and is reserved for the workspace', async () => {
+    const h = await homed();
+    const r = await h.act('jog_hold_start', { axis: 'Z', direction: -1, feedRateMmPerMin: 250 });
+    expect(r.json.distanceMm).toBeLessThanOrEqual(10);
+    await h.act('cancel_jog');
+    const agent = await h.act(
+      'jog_hold_start',
+      { axis: 'X', direction: 1, feedRateMmPerMin: 600 },
+      { as: 'agent-approved' },
+    );
+    expect(agent.json.error).toBe('UI_ONLY');
+  });
 });
 
 describe('agent boundary', () => {

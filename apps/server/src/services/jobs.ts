@@ -184,14 +184,18 @@ export class JobService {
     const wp = this.workspace.getWorkpiece();
     const tool = this.workspace.getInstalledTool();
     const spec = revision.spec
-      ? (JSON.parse(revision.spec) as { tool?: { diameterMm: number } })
+      ? (JSON.parse(revision.spec) as { tool?: { diameterMm: number; angleDeg?: number } })
       : null;
     const workOffset = snap.flags.workOffsetValid && snap.status ? snap.status.wco : null;
     return validateProgram(revision.gcode, {
       profile: this.profile,
       workOffset,
-      installedTool: tool ? { id: tool.id, diameterMm: tool.diameterMm } : null,
-      expectedTool: spec?.tool ? { diameterMm: spec.tool.diameterMm } : null,
+      installedTool: tool
+        ? { id: tool.id, diameterMm: tool.diameterMm, angleDeg: tool.angleDeg ?? null }
+        : null,
+      expectedTool: spec?.tool
+        ? { diameterMm: spec.tool.diameterMm, angleDeg: spec.tool.angleDeg ?? null }
+        : null,
       stock: { widthMm: wp.widthMm, depthMm: wp.depthMm, thicknessMm: wp.thicknessMm },
     });
   }

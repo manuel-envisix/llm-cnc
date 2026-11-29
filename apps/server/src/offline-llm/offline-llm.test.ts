@@ -30,6 +30,21 @@ describe('offline planner', () => {
     expect(operatorText(`status${SCREEN}`)).toBe('status');
   });
 
+  it('keeps pasted artwork context and engraves it (composer <context> block)', () => {
+    const id = '0b8f9a52-6f1e-4c5b-9d3a-2f6e8c1a7b44';
+    // As Agent-Native's appendAgentChatContextToMessage encodes a composer context item.
+    const message =
+      'Graviere dieses Logo 0,5 mm tief.\n\n<context data-agentkit-context-encoding="entities-v1">\n' +
+      `## Engraving artwork: logo\nPasted engraving artwork. Its artworkId is ${id}. When asked to generate G-code from this image, use create_engraving_job with that artworkId.\n</context>${SCREEN}`;
+    const input = toPlannerInput([{ role: 'user', content: message }]);
+    expect(input.userText).toContain(`artworkId is ${id}`);
+    expect(input.userText).not.toContain('current-screen');
+    expect(plan(input)).toEqual({
+      kind: 'tools',
+      calls: [{ name: 'create_engraving_job', input: { artworkId: id, depthMm: 0.5 } }],
+    });
+  });
+
   it('continues the operator request after an approval continuation turn', () => {
     const input = toPlannerInput([
       { role: 'user', content: `Please set up the machine${SCREEN}` },

@@ -1,0 +1,285 @@
+import { randomUUID } from 'node:crypto';
+import {
+  analyzeArtwork,
+  artworkGeometry,
+  type ArtworkAnalysis,
+  type ArtworkGeometry,
+  type ArtworkTool,
+  type MachiningSpecInput,
+  type RegionMode,
+} from '@envisix/cam';
+import type { ToolRecord } from '@envisix/persistence';
+import type { Workpiece } from './workspace.ts';
+
+/** A traced drawing waiting to become (or already backing) an engraving job. */
+export interface StagedArtwork {
+  id: string;
+  name: string;
+  /** Traced outlines in source pixels. */
+  svg: string;
+  aspect: number;
+  expiresAt: number;
+  /** Mode per shape; null until the operator or agent chooses (tool-dependent default). */
+  modes: RegionMode[] | null;
+  depthMm: number | null;
+  widthMm: number | null;
+  jobId: string | null;
+}
+
+export class ArtworkError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly status = 400,
+  ) {
+    super(message);
+  }
+}
+
+const TTL_MS = 24 * 60 * 60_000;
+const MAX_ITEMS = 32;
+
+export function artworkTool(tool: ToolRecord): ArtworkTool {
+  return {
+    type: tool.type as ArtworkTool['type'],
+    diameterMm: tool.diameterMm,
+    ...(tool.type === 'v-bit' && tool.angleDeg
+      ? { angleDeg: tool.angleDeg, tipDiameterMm: tool.tipDiameterMm ?? 0 }
+      : {}),
+  };
+}
+
+const isVbit = (tool: ArtworkTool) => tool.type === 'v-bit' && Boolean(tool.angleDeg);
+const r2 = (v: number) => Math.round(v * 100) / 100;
+
+/**
+ * Staged artworks (traced logos) and their per-shape cutting choices. Shared by the workspace and
+ * the agent; the CAM turns an artwork into an `engrave-artwork` operation.
+ */
+/** Where staged artworks survive server restarts (the settings table). */
+export interface ArtworkPersistence {
+  load(): { items: StagedArtwork[]; currentId: string | null } | null;
+  save(state: { items: StagedArtwork[]; currentId: string | null }): void;
+}
+
+export class ArtworkService {
+  private readonly items = new Map<string, StagedArtwork>();
+  private currentId: string | null = null;
+
+  constructor(private readonly persistence?: ArtworkPersistence) {
+    const saved = persistence?.load();
+    const now = Date.now();
+    for (const item of saved?.items ?? []) if (item.expiresAt > now) this.items.set(item.id, item);
+    this.currentId = saved?.currentId ?? null;
+  }
+
+  /** Stores the artworks and choices (called after every change). */
+  save(): void {
+    this.persistence?.save({ items: [...this.items.values()], currentId: this.currentId });
+  }
+  private cache: { key: string; geometry: ArtworkGeometry; analysis: ArtworkAnalysis } | null =
+    null;
+
+  stage(name: string, outline: { svg: string; width: number; height: number }): StagedArtwork {
+    const now = Date.now();
+    for (const [id, entry] of this.items) if (entry.expiresAt <= now) this.items.delete(id);
+    if (this.items.size >= MAX_ITEMS) this.items.delete(this.items.keys().next().value!);
+    const item: StagedArtwork = {
+      id: randomUUID(),
+      name,
+      svg: outline.svg,
+      aspect: outline.height > 0 ? outline.width / outline.height : 1,
+      expiresAt: now + TTL_MS,
+      modes: null,
+      depthMm: null,
+      widthMm: null,
+      jobId: null,
+    };
+    this.items.set(item.id, item);
+    this.currentId = item.id;
+    this.save();
+    return item;
+  }
+
+  get current(): string | null {
+    return this.currentId && this.items.has(this.currentId) ? this.currentId : null;
+  }
+
+  get(id?: string): StagedArtwork {
+    const item = this.items.get(id ?? this.currentId ?? '');
+    if (!item || item.expiresAt <= Date.now()) {
+      throw new ArtworkError(
+        'ARTWORK_UNAVAILABLE',
+        'No artwork staged. Paste or attach the image in the chat again.',
+        404,
+      );
+    }
+    item.expiresAt = Date.now() + TTL_MS;
+    this.currentId = item.id;
+    return item;
+  }
+
+  /** Largest width that fits the stock with a margin for the tool. */
+  maxWidth(item: StagedArtwork, stock: Workpiece, tool: ArtworkTool): number {
+    const margin = Math.max(5, tool.diameterMm);
+    return Math.max(
+      0,
+      Math.min(stock.widthMm - 2 * margin, (stock.depthMm - 2 * margin) * item.aspect),
+    );
+  }
+
+  width(item: StagedArtwork, stock: Workpiece, tool: ArtworkTool): number {
+    return item.widthMm ?? Math.floor(this.maxWidth(item, stock, tool));
+  }
+
+  defaultMode(tool: ArtworkTool): RegionMode {
+    return isVbit(tool) ? 'vcarve' : 'outline';
+  }
+
+  /** Geometry and analysis for the current settings (cached for repeated reads). */
+  analyze(item: StagedArtwork, stock: Workpiece, tool: ArtworkTool) {
+    const width = this.width(item, stock, tool);
+    if (width <= 0) {
+      throw new ArtworkError('ARTWORK_TOO_LARGE', 'The workpiece is too small for this artwork');
+    }
+    const probeDepth = item.depthMm ?? 1;
+    const key = JSON.stringify([item.id, item.svg.length, width, tool, probeDepth, item.modes]);
+    if (this.cache?.key !== key) {
+      const geometry = artworkGeometry(item.svg, width);
+      const modes = this.modes(item, geometry, tool);
+      const analysis = analyzeArtwork(geometry, tool, probeDepth, modes);
+      this.cache = { key, geometry, analysis };
+    }
+    const { geometry, analysis } = this.cache;
+    return { width, geometry, analysis, modes: this.modes(item, geometry, tool) };
+  }
+
+  modes(item: StagedArtwork, geometry: ArtworkGeometry, tool: ArtworkTool): RegionMode[] {
+    const fallback = this.defaultMode(tool);
+    return geometry.regions.map((r) => item.modes?.[r.index] ?? fallback);
+  }
+
+  /** Effective depth: explicit, else the V-bit suggestion; null when the operator must choose. */
+  depth(item: StagedArtwork, analysis: ArtworkAnalysis, tool: ArtworkTool): number | null {
+    return item.depthMm ?? (isVbit(tool) ? analysis.suggestedDepthMm : null);
+  }
+
+  update(
+    item: StagedArtwork,
+    stock: Workpiece,
+    tool: ArtworkTool,
+    change: {
+      allModes?: RegionMode | undefined;
+      useSuggestions?: boolean | undefined;
+      modes?: Record<string, RegionMode> | undefined;
+      depthMm?: number | undefined;
+      widthMm?: number | undefined;
+      name?: string | undefined;
+    },
+  ): void {
+    if (change.name) item.name = change.name;
+    if (change.depthMm !== undefined) item.depthMm = change.depthMm;
+    if (change.widthMm !== undefined) {
+      const max = this.maxWidth(item, stock, tool);
+      if (change.widthMm > max + 1e-6) {
+        throw new ArtworkError(
+          'ARTWORK_TOO_LARGE',
+          `At most ${Math.floor(max)} mm wide fits the workpiece with tool clearance`,
+        );
+      }
+      item.widthMm = change.widthMm;
+    }
+    const { geometry, analysis, modes } = this.analyze(item, stock, tool);
+    let next = [...modes];
+    if (change.allModes) next = next.map(() => change.allModes!);
+    if (change.useSuggestions) next = analysis.regions.map((r) => r.suggestedMode);
+    for (const [index, mode] of Object.entries(change.modes ?? {})) {
+      const i = Number(index);
+      if (!(i >= 0 && i < geometry.regions.length)) {
+        throw new ArtworkError(
+          'SHAPE_UNKNOWN',
+          `Shape ${i} does not exist (0..${geometry.regions.length - 1})`,
+        );
+      }
+      next[i] = mode;
+    }
+    item.modes = next;
+    this.save();
+  }
+
+  /** Public view of an artwork for the workspace and the agent. */
+  describe(item: StagedArtwork, stock: Workpiece, tool: ArtworkTool, includeGeometry: boolean) {
+    const { width, geometry, analysis, modes } = this.analyze(item, stock, tool);
+    const depth = this.depth(item, analysis, tool);
+    return {
+      artworkId: item.id,
+      name: item.name,
+      jobId: item.jobId,
+      widthMm: r2(width),
+      heightMm: r2(analysis.heightMm),
+      maxWidthMm: Math.floor(this.maxWidth(item, stock, tool)),
+      depthMm: depth,
+      depthChosen: item.depthMm !== null,
+      suggestedDepthMm: analysis.suggestedDepthMm,
+      tool,
+      defaultMode: this.defaultMode(tool),
+      recommendations: analysis.recommendations,
+      shapes: analysis.regions.map((r) => ({
+        index: r.index,
+        label: r.label,
+        mode: modes[r.index]!,
+        suggestedMode: r.suggestedMode,
+        strokeWidthMm: r2(r.strokeWidthMm),
+        maxWidthMm: r2(r.maxWidthMm),
+        minGapMm: r.minGapMm === null ? null : r2(r.minGapMm),
+        pocketLossPercent: Math.round(r.pocketLoss * 100),
+        vcarveFullDepthMm: r.vcarveFullDepthMm === null ? null : r2(r.vcarveFullDepthMm),
+        holes: r.holes,
+        notes: r.notes,
+        ...(includeGeometry
+          ? {
+              bounds: [r2(r.minX), r2(r.minY), r2(r.maxX), r2(r.maxY)],
+              loops: geometry.regions[r.index]!.loops.map((loop) =>
+                loop.map(([x, y]) => [r2(x), r2(y)]),
+              ),
+            }
+          : {}),
+      })),
+    };
+  }
+
+  /** Machining spec for the artwork job. */
+  spec(
+    item: StagedArtwork,
+    stock: Workpiece,
+    tool: ToolRecord,
+    cutting: MachiningSpecInput['cutting'],
+  ): MachiningSpecInput {
+    const at = artworkTool(tool);
+    const { width, analysis, modes } = this.analyze(item, stock, at);
+    const depth = this.depth(item, analysis, at);
+    if (depth === null) {
+      throw new ArtworkError(
+        'DEPTH_REQUIRED',
+        'Choose an engraving depth first (ask the operator).',
+      );
+    }
+    return {
+      version: 1,
+      name: item.name,
+      stock,
+      tool: { id: tool.id, name: tool.name, ...at },
+      cutting,
+      operations: [
+        {
+          type: 'engrave-artwork',
+          svg: item.svg,
+          widthMm: width,
+          depthMm: depth,
+          regionModes: modes,
+          defaultMode: this.defaultMode(at),
+        },
+      ],
+    };
+  }
+}

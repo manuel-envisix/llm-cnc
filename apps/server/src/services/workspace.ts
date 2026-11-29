@@ -13,17 +13,24 @@ export const WorkpieceSchema = z.object({
 });
 export type Workpiece = z.infer<typeof WorkpieceSchema>;
 
-export const ToolInputSchema = z.object({
-  id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
-  name: z.string().trim().min(1).max(80),
-  type: z.enum(['flat-end-mill', 'ball-end-mill', 'v-bit']),
-  diameterMm: z.number().positive().max(50),
-  flutes: z.number().int().positive().max(12).nullable().optional(),
-  feedRateMmPerMin: z.number().positive().nullable().optional(),
-  plungeRateMmPerMin: z.number().positive().nullable().optional(),
-  depthPerPassMm: z.number().positive().nullable().optional(),
-  notes: z.string().max(500).nullable().optional(),
-});
+export const ToolInputSchema = z
+  .object({
+    id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
+    name: z.string().trim().min(1).max(80),
+    type: z.enum(['flat-end-mill', 'ball-end-mill', 'v-bit']),
+    diameterMm: z.number().positive().max(50),
+    flutes: z.number().int().positive().max(12).nullable().optional(),
+    feedRateMmPerMin: z.number().positive().nullable().optional(),
+    plungeRateMmPerMin: z.number().positive().nullable().optional(),
+    depthPerPassMm: z.number().positive().nullable().optional(),
+    angleDeg: z.number().min(10).max(170).nullable().optional(),
+    tipDiameterMm: z.number().min(0).max(10).nullable().optional(),
+    notes: z.string().max(500).nullable().optional(),
+  })
+  .refine((t) => t.type !== 'v-bit' || typeof t.angleDeg === 'number', {
+    message: 'A V-bit needs its angle (angleDeg)',
+    path: ['angleDeg'],
+  });
 
 const DEFAULT_WORKPIECE: Workpiece = {
   widthMm: 235,
@@ -63,12 +70,22 @@ const DEFAULT_TOOLS: z.infer<typeof ToolInputSchema>[] = [
     plungeRateMmPerMin: 120,
     depthPerPassMm: 0.5,
   },
+  {
+    id: 'vbit-adj',
+    name: 'Adjustable V-bit',
+    type: 'v-bit',
+    diameterMm: 6,
+    angleDeg: 60,
+    tipDiameterMm: 0.2,
+    feedRateMmPerMin: 600,
+    plungeRateMmPerMin: 150,
+    depthPerPassMm: 1,
+    notes: 'Set the angle to the current setting of the bit.',
+  },
 ];
 
 const KEYS = {
   workpiece: 'workspace.workpiece',
-  installedTool: 'workspace.installedTool',
-  touchPlate: 'workspace.touchPlateThicknessMm',
 } as const;
 
 export interface WorkspaceState {
@@ -80,36 +97,48 @@ export interface WorkspaceState {
 
 /** Workpiece setup, tool library, installed tool and touch plate — shared by UI, AI and MCP. */
 export class WorkspaceService {
+  private readonly installedToolKey: string;
+  private readonly touchPlateKey: string;
+
   constructor(
     private readonly store: Store,
     private readonly runtime: MachineRuntime,
     private readonly profile: MachineProfile,
     private readonly hub: EventHub,
+    serialPort?: string,
   ) {
-    if (this.store.listTools().length === 0) {
-      for (const tool of DEFAULT_TOOLS) this.store.upsertTool(normalizeTool(tool));
+    // Legacy keys were shared with the simulator. Live setup requires its own recorded tool and measured plate.
+    const scope = runtime.mode === 'hardware' ? `workspace.live.${serialPort ?? ''}` : 'workspace';
+    this.installedToolKey = `${scope}.installedTool`;
+    this.touchPlateKey = `${scope}.touchPlateThicknessMm`;
+    // Seed default tools that are missing (new defaults also reach existing libraries).
+    for (const tool of DEFAULT_TOOLS) {
+      if (!this.store.getTool(tool.id)) this.store.upsertTool(normalizeTool(tool));
     }
     if (!this.store.getSetting(KEYS.workpiece))
       this.store.setSetting(KEYS.workpiece, DEFAULT_WORKPIECE);
     if (runtime.sim) {
       // Simulation starts with the 3 mm tool installed and the virtual 10 mm touch plate.
-      if (this.store.getSetting(KEYS.installedTool) === null)
-        this.store.setSetting(KEYS.installedTool, 'em-3');
-      if (this.store.getSetting(KEYS.touchPlate) === null) {
+      if (this.store.getSetting(this.installedToolKey) === null)
+        this.store.setSetting(this.installedToolKey, 'em-3');
+      if (this.store.getSetting(this.touchPlateKey) === null) {
         this.store.setSetting(
-          KEYS.touchPlate,
+          this.touchPlateKey,
           runtime.sim.adapter.virtualTouchPlate?.thicknessMm ?? 10,
         );
       }
     } else if (
-      this.store.getSetting(KEYS.touchPlate) === null &&
+      this.store.getSetting(this.touchPlateKey) === null &&
       profile.probe.touchPlateThicknessMm
     ) {
-      this.store.setSetting(KEYS.touchPlate, profile.probe.touchPlateThicknessMm);
+      this.store.setSetting(this.touchPlateKey, profile.probe.touchPlateThicknessMm);
     }
     const installed = this.getInstalledTool();
     runtime.controller.setInstalledTool({ actor: SYSTEM_ACTOR }, installed?.id ?? null);
-    this.syncSimulation();
+    this.syncSimulatedStock(this.getWorkpiece());
+    this.syncSimulatedTool(installed);
+    const thicknessMm = this.store.getSetting<number>(this.touchPlateKey);
+    runtime.sim?.adapter.setTouchPlate(thicknessMm === null ? null : { thicknessMm });
   }
 
   state(): WorkspaceState {
@@ -117,7 +146,7 @@ export class WorkspaceService {
       workpiece: this.getWorkpiece(),
       tools: this.store.listTools(),
       installedTool: this.getInstalledTool(),
-      touchPlateThicknessMm: this.store.getSetting<number>(KEYS.touchPlate),
+      touchPlateThicknessMm: this.store.getSetting<number>(this.touchPlateKey),
     };
   }
 
@@ -129,7 +158,7 @@ export class WorkspaceService {
     const wp = WorkpieceSchema.parse(input);
     this.assertNotRunning();
     this.store.setSetting(KEYS.workpiece, wp);
-    this.syncSimulation();
+    this.syncSimulatedStock(wp);
     this.publish();
     return wp;
   }
@@ -140,12 +169,14 @@ export class WorkspaceService {
 
   saveTool(input: unknown): ToolRecord {
     const tool = this.store.upsertTool(normalizeTool(ToolInputSchema.parse(input)));
+    // Geometry changes of the installed tool (e.g. a new V-bit angle) reach the simulator.
+    if (this.getInstalledTool()?.id === tool.id) this.syncSimulatedTool(tool);
     this.publish();
     return tool;
   }
 
   getInstalledTool(): ToolRecord | null {
-    const id = this.store.getSetting<string>(KEYS.installedTool);
+    const id = this.store.getSetting<string>(this.installedToolKey);
     return id ? this.store.getTool(id) : null;
   }
 
@@ -154,25 +185,37 @@ export class WorkspaceService {
     const tool = toolId ? this.store.getTool(toolId) : null;
     if (toolId && !tool) throw new Error(`Unknown tool '${toolId}'`);
     this.runtime.controller.setInstalledTool({ actor, lease }, tool?.id ?? null);
-    this.store.setSetting(KEYS.installedTool, tool?.id ?? null);
-    this.syncSimulation();
+    this.store.setSetting(this.installedToolKey, tool?.id ?? null);
+    this.syncSimulatedTool(tool);
     this.publish();
     return tool;
   }
 
   setTouchPlateThickness(mm: number): void {
     if (!(mm > 0 && mm <= 50)) throw new Error('Touch plate thickness must be 0–50 mm');
-    this.store.setSetting(KEYS.touchPlate, mm);
+    this.store.setSetting(this.touchPlateKey, mm);
+    this.runtime.sim?.adapter.setTouchPlate({ thicknessMm: mm });
     this.publish();
   }
 
-  private syncSimulation(): void {
+  private syncSimulatedStock(wp: Workpiece): void {
     const sim = this.runtime.sim;
     if (!sim) return;
-    const wp = this.getWorkpiece();
-    sim.adapter.setStock(stockPlacementFor({ x: wp.widthMm, y: wp.depthMm, z: wp.thicknessMm }));
-    const tool = this.getInstalledTool();
-    if (tool) sim.adapter.setTool({ diameterMm: tool.diameterMm, lengthOffsetMm: 0 });
+    const size = { x: wp.widthMm, y: wp.depthMm, z: wp.thicknessMm };
+    const placement = stockPlacementFor(size, this.profile, sim.adapter.tableHeight);
+    sim.adapter.setStock({ ...placement, material: wp.material });
+  }
+
+  private syncSimulatedTool(tool: ToolRecord | null): void {
+    if (tool) {
+      this.runtime.sim?.adapter.setTool({
+        diameterMm: tool.diameterMm,
+        lengthOffsetMm: 0,
+        ...(tool.type === 'v-bit' && tool.angleDeg
+          ? { angleDeg: tool.angleDeg, tipDiameterMm: tool.tipDiameterMm ?? 0 }
+          : {}),
+      });
+    }
   }
 
   private assertNotRunning(): void {
@@ -197,6 +240,8 @@ function normalizeTool(t: z.infer<typeof ToolInputSchema>) {
     feedRateMmPerMin: t.feedRateMmPerMin ?? null,
     plungeRateMmPerMin: t.plungeRateMmPerMin ?? null,
     depthPerPassMm: t.depthPerPassMm ?? null,
+    angleDeg: t.type === 'v-bit' ? (t.angleDeg ?? null) : null,
+    tipDiameterMm: t.type === 'v-bit' ? (t.tipDiameterMm ?? 0) : null,
     notes: t.notes ?? null,
   };
 }

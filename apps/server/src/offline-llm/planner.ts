@@ -148,6 +148,32 @@ export function plan(input: PlannerInput): PlannerDecision {
   const lastAssistant = input.assistantTexts[input.assistantTexts.length - 1] ?? '';
   const askedDepthFor = /How deep should "([^"]+)"/.exec(lastAssistant)?.[1];
   const bareNumber = new RegExp(String.raw`^\s*${NUMBER}\s*(?:mm)?\s*$`, 'i').exec(text)?.[1];
+  const artworkId = /Pasted engraving artwork\. Its artworkId is ([0-9a-f-]{36})\./i.exec(
+    text,
+  )?.[1];
+  const artworkRequest = text.split('Pasted engraving artwork.')[0] ?? '';
+  if (artworkId && /\b(engrave|outline|logo|artwork|g-?code|gravier\w*)\b/i.test(artworkRequest)) {
+    const depth = extractDepth(artworkRequest);
+    if (depth === null) {
+      return {
+        kind: 'reply',
+        text: 'How deep should the pasted artwork be engraved? For example, say "engrave the logo 0.5 mm deep".',
+      };
+    }
+    const created = turn.find((r) => r.name === 'create_engraving_job');
+    if (created) {
+      return {
+        kind: 'reply',
+        text: created.ok
+          ? describeJob(created.data, String(obj(created.data).name ?? 'Pasted artwork'), depth)
+          : `I could not create the job: ${errorText(created)}`,
+      };
+    }
+    return {
+      kind: 'tools',
+      calls: [{ name: 'create_engraving_job', input: { artworkId, depthMm: depth } }],
+    };
+  }
   if (has(text, ENGRAVE) || (askedDepthFor && bareNumber)) {
     const engraveText = has(text, ENGRAVE) ? extractEngraveText(text) : (askedDepthFor ?? null);
     const depth = extractDepth(text) ?? num(bareNumber);
@@ -214,7 +240,11 @@ export function plan(input: PlannerInput): PlannerDecision {
   }
 
   // ---- job lifecycle ---------------------------------------------------------------------
-  const lastJob = obj(lastResult(input.allResults, 'create_job')?.data);
+  const lastJob = obj(
+    [...input.allResults]
+      .reverse()
+      .find((r) => r.ok && (r.name === 'create_job' || r.name === 'create_engraving_job'))?.data,
+  );
   const lastApproval = obj(lastResult(input.allResults, 'request_job_execution')?.data);
 
   if (has(text, START)) {

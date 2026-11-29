@@ -58,7 +58,7 @@ export interface BuiltApp extends FastifyInstance {
 }
 
 export function buildApp(ctx: AppContext): BuiltApp {
-  const { config, runtime, camera, hub } = ctx;
+  const { config, hub } = ctx;
   const app = Fastify({
     logger: config.logLevel === 'silent' ? false : { level: config.logLevel },
     bodyLimit: 12 * 1024 * 1024,
@@ -73,8 +73,8 @@ export function buildApp(ctx: AppContext): BuiltApp {
     status: 'ok',
     name: APP_NAME,
     version: pkg.version,
-    mode: config.machineMode,
-    hardwareArmed: runtime.mode === 'hardware' && runtime.armed,
+    mode: ctx.runtime.mode,
+    hardwareArmed: ctx.runtime.mode === 'hardware' && ctx.runtime.armed,
     uptimeSeconds: (performance.now() - startedAt) / 1000,
   }));
 
@@ -96,11 +96,11 @@ export function buildApp(ctx: AppContext): BuiltApp {
   // ---- binary/bulk read endpoints used for rendering ---------------------------------------
 
   app.get('/api/camera/snapshots/:id', async (req, reply) => {
-    const s = camera.get((req.params as { id: string }).id);
+    const s = ctx.camera.get((req.params as { id: string }).id);
     if (!s) return reply.code(404).send({ error: 'NOT_FOUND' });
     return reply.type(s.mimeType).send(Buffer.from(s.data));
   });
-  app.get('/api/sim/heightmap', async () => heightmapPayload(runtime) ?? { available: false });
+  app.get('/api/sim/heightmap', async () => heightmapPayload(ctx.runtime) ?? { available: false });
 
   // ---- events (WebSocket) -----------------------------------------------------------------
 
@@ -110,7 +110,7 @@ export function buildApp(ctx: AppContext): BuiltApp {
       const send = (payload: unknown) => {
         if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(payload));
       };
-      send({ type: 'hello', mode: runtime.mode });
+      send({ type: 'hello', mode: ctx.runtime.mode });
       const unsubscribe = hub.subscribe(send);
       socket.on('close', unsubscribe);
     });

@@ -1,8 +1,9 @@
 import { join } from 'node:path';
-import type { MachineAdapter, SimulationClock } from '@envisix/machine-core';
+import type { Actor, MachineAdapter, SimulationClock } from '@envisix/machine-core';
 import { Store } from '@envisix/persistence';
-import { createCyclneRouterProfile, type MachineProfile } from '@envisix/shared';
+import { createCyclneRouterProfile, type MachineMode, type MachineProfile } from '@envisix/shared';
 import type { ServerConfig } from './config.ts';
+import type { listPorts } from './hardware.ts';
 import { createRuntime, type MachineRuntime } from './runtime.ts';
 import { CameraService } from './services/camera.ts';
 import { EventHub } from './services/events.ts';
@@ -19,31 +20,119 @@ export interface AppContext {
   workspace: WorkspaceService;
   jobs: JobService;
   camera: CameraService;
+  serialPort: string | undefined;
+  liveAvailable: boolean;
+  discoverSerialPorts: typeof listPorts | undefined;
+  switchMode(mode: MachineMode, serialPort: string | undefined, actor: Actor): Promise<void>;
   close(): void;
 }
 
 export interface ContextOptions {
   manualClock?: boolean;
   createHardwareAdapter?: (clock: SimulationClock) => MachineAdapter;
+  discoverSerialPorts?: typeof listPorts;
+  prepareHardwareAdapter?: (
+    config: ServerConfig,
+  ) => Promise<(clock: SimulationClock) => MachineAdapter>;
 }
 
 export function createAppContext(config: ServerConfig, options: ContextOptions = {}): AppContext {
   const profile = createCyclneRouterProfile();
   const store = new Store(config.database ?? join(config.dataDir, 'envisix.db'));
   const hub = new EventHub();
-  const runtime = createRuntime({
+  const openSession = (
+    sessionConfig: ServerConfig,
+    createHardwareAdapter?: ContextOptions['createHardwareAdapter'],
+  ) => {
+    const runtime = createRuntime({
+      config: sessionConfig,
+      profile,
+      store,
+      ...(options.manualClock ? { manualClock: true } : {}),
+      ...(createHardwareAdapter ? { createHardwareAdapter } : {}),
+    });
+    try {
+      const workspace = new WorkspaceService(
+        store,
+        runtime,
+        profile,
+        hub,
+        sessionConfig.serialPort,
+      );
+      const jobs = new JobService(store, runtime, workspace, profile, hub);
+      return { runtime, workspace, jobs };
+    } catch (error) {
+      runtime.dispose();
+      throw error;
+    }
+  };
+
+  let session = openSession(config, options.createHardwareAdapter);
+  let stopEvents = publishRuntimeEvents(session.runtime, hub);
+  const context: AppContext = {
     config,
     profile,
     store,
-    ...(options.manualClock ? { manualClock: true } : {}),
-    ...(options.createHardwareAdapter
-      ? { createHardwareAdapter: options.createHardwareAdapter }
-      : {}),
-  });
-  const workspace = new WorkspaceService(store, runtime, profile, hub);
-  const jobs = new JobService(store, runtime, workspace, profile, hub);
-  const camera = new CameraService(runtime);
+    hub,
+    camera: new CameraService(() => session.runtime),
+    ...session,
+    serialPort: config.serialPort,
+    discoverSerialPorts: options.discoverSerialPorts,
+    liveAvailable:
+      Boolean(options.prepareHardwareAdapter) &&
+      ['127.0.0.1', '::1', 'localhost'].includes(config.host),
+    async switchMode(mode, port, actor) {
+      const previous = session;
+      const nextPort = port ?? context.serialPort;
+      if (
+        mode === previous.runtime.mode &&
+        (mode === 'simulation' || nextPort === context.serialPort)
+      )
+        return;
+      const sessionConfig = { ...config, machineMode: mode, serialPort: nextPort };
+      const factory =
+        mode === 'hardware' ? await options.prepareHardwareAdapter?.(sessionConfig) : undefined;
+      const next = openSession(sessionConfig, factory);
+      try {
+        for (const approval of store.listApprovals()) {
+          if (approval.status === 'pending' || approval.status === 'approved') {
+            store.updateApproval(approval.id, {
+              status: 'invalidated',
+              reason: 'Operating mode or controller changed',
+            });
+          }
+        }
+        store.appendAudit({
+          actor,
+          action: 'machine.mode',
+          outcome: 'completed',
+          details: {
+            from: previous.runtime.mode,
+            to: mode,
+            ...(mode === 'hardware' ? { serialPort: nextPort } : {}),
+          },
+        });
+      } catch (error) {
+        next.runtime.dispose();
+        throw error;
+      }
+      stopEvents();
+      previous.runtime.dispose();
+      session = next;
+      Object.assign(context, next, { serialPort: nextPort });
+      stopEvents = publishRuntimeEvents(next.runtime, hub);
+      hub.publish({ type: 'mode' });
+    },
+    close() {
+      stopEvents();
+      session.runtime.dispose();
+      store.close();
+    },
+  };
+  return context;
+}
 
+function publishRuntimeEvents(runtime: MachineRuntime, hub: EventHub): () => void {
   // Machine snapshots to the event stream, throttled to ~10 Hz of wall time.
   let pending = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -67,8 +156,11 @@ export function createAppContext(config: ServerConfig, options: ContextOptions =
       const state = simulationState(runtime);
       if (!state) return;
       const key = JSON.stringify([
-        state.stock?.revision,
+        state.stock,
         state.physicalTip,
+        state.physicalToMachineOffset,
+        state.touchPlate,
+        state.tool,
         state.speed,
         state.warnings.length,
       ]);
@@ -79,21 +171,9 @@ export function createAppContext(config: ServerConfig, options: ContextOptions =
     simTimer.unref?.();
   }
 
-  return {
-    config,
-    profile,
-    store,
-    hub,
-    runtime,
-    workspace,
-    jobs,
-    camera,
-    close() {
-      unsubscribe();
-      if (timer) clearTimeout(timer);
-      if (simTimer) clearInterval(simTimer);
-      runtime.dispose();
-      store.close();
-    },
+  return () => {
+    unsubscribe();
+    if (timer) clearTimeout(timer);
+    if (simTimer) clearInterval(simTimer);
   };
 }

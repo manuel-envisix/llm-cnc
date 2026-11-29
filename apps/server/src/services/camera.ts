@@ -11,14 +11,14 @@ export class SimulatedCameraProvider implements CameraProvider {
   readonly kind = 'simulated' as const;
   readonly label = 'Simulated top camera';
 
-  constructor(private readonly runtime: MachineRuntime) {}
+  constructor(private readonly getRuntime: () => MachineRuntime) {}
 
   async isAvailable(): Promise<boolean> {
-    return this.runtime.sim !== null;
+    return this.getRuntime().sim !== null;
   }
 
   async captureSnapshot(): Promise<CameraSnapshot> {
-    const sim = this.runtime.sim;
+    const sim = this.getRuntime().sim;
     if (!sim) throw new Error('Simulated camera is only available in simulation mode');
     const W = 540;
     const H = 600;
@@ -85,8 +85,8 @@ export class CameraService {
   private readonly snapshots: StoredSnapshot[] = [];
   private readonly simulated: SimulatedCameraProvider;
 
-  constructor(runtime: MachineRuntime) {
-    this.simulated = new SimulatedCameraProvider(runtime);
+  constructor(getRuntime: () => MachineRuntime) {
+    this.simulated = new SimulatedCameraProvider(getRuntime);
   }
 
   async capture(preferred?: CameraSourceKind): Promise<StoredSnapshot> {
