@@ -19,7 +19,8 @@ RUN pnpm --filter @envisix/server deploy --prod --legacy /out \
 FROM node:26-bookworm-slim AS agent
 ENV NODE_ENV=production \
     PORT=4200 \
-    HOST=0.0.0.0
+    HOST=0.0.0.0 \
+    ENVISIX_UPLOAD_DIR=/data/uploads
 # DATABASE_URL must point at Postgres (see compose.yaml); the production build refuses PGlite.
 WORKDIR /app
 COPY --from=build --chown=node:node /repo/apps/agent/.output /app/.output

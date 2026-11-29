@@ -56,24 +56,26 @@ const services = [
   },
 ];
 
-const children = services.map((s) => {
-  const child = spawn('pnpm', s.args, {
-    cwd: root,
-    env: { ...process.env, ...s.env },
-    shell: process.platform === 'win32',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const prefix = `[${s.name}] `;
-  const pipe = (stream, out) =>
-    stream.on('data', (chunk) => {
-      for (const line of String(chunk).split(/\r?\n/))
-        if (line.trim()) out.write(prefix + line + '\n');
+const children = services
+  .filter((s) => process.env.ENVISIX_EXTERNAL_AGENT !== '1' || s.name !== 'agent')
+  .map((s) => {
+    const child = spawn('pnpm', s.args, {
+      cwd: root,
+      env: { ...process.env, ...s.env },
+      shell: process.platform === 'win32',
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
-  pipe(child.stdout, process.stdout);
-  pipe(child.stderr, process.stderr);
-  child.on('exit', (code) => console.log(`${prefix}exited with ${code}`));
-  return child;
-});
+    const prefix = `[${s.name}] `;
+    const pipe = (stream, out) =>
+      stream.on('data', (chunk) => {
+        for (const line of String(chunk).split(/\r?\n/))
+          if (line.trim()) out.write(prefix + line + '\n');
+      });
+    pipe(child.stdout, process.stdout);
+    pipe(child.stderr, process.stderr);
+    child.on('exit', (code) => console.log(`${prefix}exited with ${code}`));
+    return child;
+  });
 
 console.log(`Envisix: web http://127.0.0.1:5173 · server :${SERVER_PORT} · agent ${agentUrl}`);
 const stop = () => {

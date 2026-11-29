@@ -106,6 +106,7 @@ import {
   writeFailedChatHandoff,
 } from "@/lib/chat-paths";
 import { TAB_ID } from "@/lib/tab-id";
+import { stagePastedArtwork } from "@/lib/pasted-artwork";
 
 // Module scope on purpose: CoreAgentKitRoot memoizes the client on its options, so
 // a new callback each render would rebuild the client and drop the stream.
@@ -1237,6 +1238,28 @@ function ChatCanvas({
   const { threadId } = useAgentKit();
   const thread = useAgentThread();
   const control = useAgentKitControl(threadId);
+  const [artwork, setArtwork] = useState<{
+    key: string; title: string; context: string; status: "pending" | "ready" | "error";
+    statusMessage?: string; blocksSubmission: boolean;
+  } | null>(null);
+  function pasteArtwork(clipboard: DataTransfer) {
+    const image = Array.from(clipboard.files).find((file) => file.type.startsWith("image/"));
+    if (!image) return false;
+    const key = `engraving-artwork:${crypto.randomUUID()}`;
+    setArtwork({ key, title: "Preparing engraving artwork", context: "", status: "pending", blocksSubmission: true });
+    void stagePastedArtwork(image).then(({ artworkId, name }) => {
+      setArtwork((current) => current?.key !== key ? current : {
+        key, title: `Engraving artwork: ${name}`, status: "ready", blocksSubmission: false,
+        context: `Pasted engraving artwork. Its artworkId is ${artworkId}. When asked to generate G-code from this image, use create_engraving_job with that artworkId.`,
+      });
+    }, (error: unknown) => {
+      setArtwork((current) => current?.key !== key ? current : {
+        key, title: "Artwork could not be prepared", context: "", status: "error", blocksSubmission: true,
+        statusMessage: error instanceof Error ? error.message : String(error),
+      });
+    });
+    return true;
+  }
   const stopButton = useAgentKitStopButton({
     label: t("agentChat.composer.stopResponse"), // i18n-key-ignore shared framework catalog
     onError: (error) => toast.error(error.message),
@@ -1500,6 +1523,14 @@ function ChatCanvas({
                 onSubmit: retryInitialDraft,
               }
             : {}),
+          contextItems: [...(recoveryOptions?.contextItems ?? []), ...(artwork ? [artwork] : [])],
+          onPasteContext: pasteArtwork,
+          onRemoveContextItem: (key: string) => {
+            if (key === artwork?.key) setArtwork(null);
+            else if (recoveryOptions?.contextItems) {
+              onRecoveryOptionsChange({ contextItems: recoveryOptions.contextItems.filter((item) => item.key !== key) });
+            }
+          },
           stopButton,
           queueWhileRunning: true,
           autoFocus: true,

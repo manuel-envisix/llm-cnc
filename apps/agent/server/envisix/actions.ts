@@ -16,6 +16,14 @@ function approvalQuestion(c: ActionContract, args: unknown): string {
   if (c.name === "approve_job") {
     return "Approve this job for execution in the current setup (work zero, Z reference, tool)?";
   }
+  if (c.name === "set_machine_mode") {
+    return a.mode === "hardware"
+      ? `Switch to live mode${typeof a.serialPort === "string" ? ` on ${a.serialPort}` : ""}? The controller stays disarmed and disconnected.`
+      : "Return to the simulator? The controller must be disconnected before switching.";
+  }
+  if (c.name === "set_work_zero" && Array.isArray(a.axes) && a.axes.includes("Z")) {
+    return "Set work Z zero at the current position? Only approve if you have checked that the installed tool tip is at the intended Z zero.";
+  }
   return `Allow the agent to run "${c.title}"${summarize(args)}? This may move the machine.`;
 }
 
@@ -30,7 +38,7 @@ function approvalQuestion(c: ActionContract, args: unknown): string {
 export function envisixActionModules(): Record<string, { default: unknown }> {
   const modules: Record<string, { default: unknown }> = {};
   for (const c of ACTION_LIST) {
-    if (c.uiOnly) continue;
+    if (c.uiOnly || c.name === "stage_engraving_artwork") continue;
     const guarded = c.safety === "guarded";
     modules[c.name] = {
       default: defineAction({
@@ -56,4 +64,6 @@ export function envisixActionModules(): Record<string, { default: unknown }> {
  * All Envisix actions are always loaded (not behind tool-search): the agent must be able to do
  * everything the workspace can do without discovering tools first.
  */
-export const ENVISIX_INITIAL_TOOLS = ACTION_LIST.filter((c) => !c.uiOnly).map((c) => c.name);
+export const ENVISIX_INITIAL_TOOLS = ACTION_LIST.filter(
+  (c) => !c.uiOnly && c.name !== "stage_engraving_artwork",
+).map((c) => c.name);

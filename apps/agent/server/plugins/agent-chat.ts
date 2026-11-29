@@ -12,7 +12,13 @@ import {
 import { ENVISIX_INITIAL_TOOLS, envisixActionModules } from "../envisix/actions.js";
 import { ENVISIX_SYSTEM_PROMPT } from "../envisix/prompt.js";
 
-const INITIAL_TOOL_NAMES = ["view-screen", "navigate", "ask-question", ...ENVISIX_INITIAL_TOOLS];
+const INITIAL_TOOL_NAMES = [
+  "view-screen",
+  "navigate",
+  "ask-question",
+  "engrave-chat-image",
+  ...ENVISIX_INITIAL_TOOLS,
+];
 
 /**
  * AI engines are Agent-Native's own: choose one in Settings → Agent (ChatGPT subscription,
