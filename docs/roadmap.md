@@ -25,6 +25,20 @@ Remaining larger items: guided tool change workflow (ADR-0005), persisted/editab
 in the UI, operator authentication for remote access, remote hardware gateway, CNCjs transport
 (ADR-0002), vision input to LLM providers, UI polish and accessibility review.
 
+Sender features compared with Universal G-code Sender and Estlcam (2026-12-01). Done: outline/frame
+trace, go to work zero, keyboard jogging, elapsed/remaining time, controller events in the console,
+job archive, image open/drop in Artwork. Candidates, roughly by value:
+
+| Feature | Seen in | Notes |
+|---|---|---|
+| Resume a stopped job from a line | UGS, Estlcam | Must rebuild modal state (units, WCS, feed, Z) and re-validate from that line; needs its own approval binding |
+| X/Y(/Z) corner probing with the touch plate | UGS probe module | Extends the guided Z probe; profile needs plate geometry |
+| Surface probing / height-map levelling | UGS, Estlcam | Valuable for engraving on uneven stock; probe grid + G-code Z warping, validated as a new revision |
+| GRBL settings table (`$$`) with profile diff | UGS | `compare_machine_settings` exists; a read-only table first |
+| Rapid override | UGS | Real-time `0x95–0x97`; spindle override irrelevant (manual spindle) |
+| Macros (operator-defined button sequences) | UGS | Only as named sequences of contract actions, never raw G-code for the agent |
+| Holding tabs, ramped plunges | Estlcam CAM | CAM for through-cuts and contours |
+
 This plan turns the two brief documents (core product brief + "Digital Twin, Simulation and
 Containerization" addendum) into phased, verifiable work. It is meant to live in the repo and be
 updated as decisions land. Detailed decisions go to `docs/adr/`.
