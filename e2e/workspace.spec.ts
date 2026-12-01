@@ -26,6 +26,8 @@ test.describe('workspace shell', () => {
   });
 
   test('embeds the Agent-Native chat in the Assistant tab', async ({ page }) => {
+    // A cold agent dev server compiles the chat on first load; allow for it.
+    test.setTimeout(90_000);
     await page.goto('/');
     await expect(page.getByTestId('agent-chat')).toHaveAttribute('src', /:4200\/chat/);
     await expect(
