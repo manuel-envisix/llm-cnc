@@ -386,7 +386,7 @@ export function interpret(
           report(
             'info',
             'UNKNOWN_START_POSITION',
-            'Start position unknown until X, Y and Z are all set; preview begins there',
+            'The program sets X, Y and Z here for the first time; its preview starts at this line',
             lineNo,
           );
         }

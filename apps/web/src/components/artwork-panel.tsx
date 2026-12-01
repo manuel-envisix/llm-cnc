@@ -192,7 +192,7 @@ export function ArtworkPanel() {
 
   return (
     <div
-      className="flex h-full flex-col gap-3 p-3 text-sm outline-none"
+      className="flex min-h-full flex-col gap-3 p-3 text-sm outline-none *:shrink-0"
       aria-label="Artwork"
       tabIndex={-1}
       onKeyDown={(e) => {

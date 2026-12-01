@@ -35,7 +35,10 @@ export function Tabs({
     <section
       className={cn('flex min-h-0 flex-col overflow-hidden rounded-md border bg-panel', className)}
     >
-      <div role="tablist" className="flex h-8 shrink-0 items-stretch border-b bg-panel-header">
+      <div
+        role="tablist"
+        className="flex h-8 shrink-0 items-stretch overflow-x-auto overflow-y-hidden border-b bg-panel-header [scrollbar-width:none]"
+      >
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -44,7 +47,7 @@ export function Tabs({
             aria-selected={active === t.id}
             onClick={() => select(t.id)}
             className={cn(
-              'border-r px-3 text-xs font-semibold tracking-wide uppercase text-muted-foreground hover:text-foreground',
+              'shrink-0 border-r px-2 text-[11px] font-semibold tracking-wide whitespace-nowrap uppercase text-muted-foreground hover:text-foreground',
               active === t.id && 'bg-panel text-foreground shadow-[inset_0_-2px_0_var(--primary)]',
             )}
           >

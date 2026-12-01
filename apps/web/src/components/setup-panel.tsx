@@ -88,7 +88,10 @@ export function SetupPanel() {
           </li>
         )}
         {state.simulation && (
-          <Step done={false} label="Move to stock front-left corner">
+          <Step
+            done={m.flags.xyHomed && m.flags.workOffsetValid}
+            label="Move to stock front-left corner"
+          >
             <Button
               size="sm"
               variant="secondary"
