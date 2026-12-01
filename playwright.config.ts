@@ -51,7 +51,6 @@ export default defineConfig({
         ENVISIX_URL: SERVER,
         ENVISIX_AGENT_TOKEN: AGENT_TOKEN,
         AUTH_DISABLED: 'true',
-        ENVISIX_OFFLINE_AGENT: '1',
         OPENAI_BASE_URL: `${SERVER}/api/offline-llm/v1`,
         OPENAI_API_KEY: AGENT_TOKEN,
         DATABASE_URL: `pglite:./data/e2e-${Date.now()}`,

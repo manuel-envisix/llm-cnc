@@ -21,11 +21,14 @@ const INITIAL_TOOL_NAMES = [
 ];
 
 /**
- * AI engines are Agent-Native's own: choose one in Settings → Agent (ChatGPT subscription,
+ * AI engines are Agent-Native's own: choose one in Settings → Model (ChatGPT plan access,
  * OpenAI/Anthropic keys, OpenRouter, Ollama, …). Without one, `pnpm dev` / Docker point the native
- * OpenAI-compatible engine at the Envisix offline model (`ENVISIX_OFFLINE_AGENT=1`).
+ * OpenAI-compatible engine at the Envisix offline model through OPENAI_BASE_URL.
+ *
+ * Never pin `model` here: a mount-level model outranks the model stored for the engine the
+ * operator chose, so every provider (ChatGPT plan access in particular, which accepts any model
+ * id) would be asked for the offline model and fail. The offline endpoint answers to any model id.
  */
-const offline = process.env.ENVISIX_OFFLINE_AGENT === "1";
 
 export default createAgentChatPlugin({
   appId: "envisix-agent",
@@ -48,5 +51,4 @@ export default createAgentChatPlugin({
   initialToolNames: INITIAL_TOOL_NAMES,
   resolveOrgId: async (event) => (await getOrgContext(event)).orgId,
   systemPrompt: ENVISIX_SYSTEM_PROMPT,
-  ...(offline ? { model: "envisix-offline" } : {}),
 });

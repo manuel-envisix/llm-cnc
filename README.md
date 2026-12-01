@@ -58,8 +58,16 @@ you can click, you can ask for.
   the server refuses the call otherwise. Raw console lines stay GUI-only.
 - **Providers.** Without a key the agent uses the built-in **offline model** (deterministic planner
   for status, the setup sequence, engraving jobs, run/stop). For free-form requests set
-  `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `OPENROUTER_API_KEY` before `pnpm dev`, or connect a
-  provider, Ollama or a **ChatGPT subscription** in the chat under *Settings → Agent*.
+  `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `OPENROUTER_API_KEY` before `pnpm dev`, or add a
+  provider or Ollama in the chat under *Settings → Model*.
+- **ChatGPT account (no API key).** Start with **`pnpm dev:chatgpt`** instead of `pnpm dev`.
+  "Sign in with ChatGPT" only works against the built agent listening directly on 127.0.0.1 (the
+  hot-reload dev agent sits behind a proxy and reports *requires local loopback*); the script builds
+  the agent when its sources changed. Then, in the chat: *Settings → Labs →* enable **ChatGPT plan
+  access**, *Settings → Model →* **Continue with ChatGPT**, and choose a ChatGPT model as the
+  default (or in the model picker). Until then the offline model answers. The ChatGPT login is
+  stored in `apps/agent/data/chatgpt-desktop/` — separate from the `pnpm dev` agent's data, so a
+  login made there is not visible under plain `pnpm dev`.
 - **Images.** Paste or attach a logo (PNG/JPEG) in the chat and ask to engrave it ("engrave this
   logo 0.5 mm deep"); the Envisix server traces its shapes and builds the job. In the
   **Artwork** tab (or by chat) each shape is cut as **outline**, **pocket** (exact edge, where the
@@ -75,6 +83,7 @@ you can click, you can ask for.
 
 | Command | What it does |
 |---|---|
+| `pnpm dev` / `pnpm dev:chatgpt` | Server, web and agent; the latter with ChatGPT sign-in (built agent) |
 | `pnpm build` | Bundle the server, build the web app and the agent sidecar |
 | `pnpm typecheck` / `pnpm lint` / `pnpm format` | Static checks |
 | `pnpm test` | Unit, integration, adapter-contract and scenario tests (no hardware) |

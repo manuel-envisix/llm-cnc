@@ -9,7 +9,7 @@ answer into the relevant doc or ADR and delete the entry.
 |---|---|---|
 | P1 | Repository is named `llm-cnc`, product "Envisix CNC". Rename repo? | Keep repo name; package scope `@envisix/*` |
 | P2 | First AI providers? | Anthropic, OpenAI, OpenAI-compatible local (Ollama) |
-| P3 | Is subscription-based auth usable? | Agent-Native offers a ChatGPT subscription login (Settings → Agent); not yet tried with a real account |
+| P3 | Is subscription-based auth usable? | Agent-Native's "ChatGPT plan access" works only on the built agent on 127.0.0.1 (`pnpm dev:chatgpt`); the redirect to OpenAI is verified; a full login with a real account has not been tested here |
 | P4 | Single user or multi-user locally? | Single local operator; agent sidecar without login on 127.0.0.1 |
 
 ## Target machine (verify at the machine, with the user present)
@@ -51,7 +51,7 @@ answer into the relevant doc or ADR and delete the entry.
 |---|---|
 | V1 | Agent-Native providers (API keys, ChatGPT subscription, Ollama) were not exercised with real credentials; only the offline model is tested |
 | V2 | Docker image and compose files are checked in CI only (no Docker on the dev machine). The agent container (production build + Postgres + `AUTH_DISABLED`) is unverified until CI runs |
-| V5 | Agent chat cosmetics: the model picker may show a stored default model name while the offline endpoint answers; the `approvalLabel` text is not shown on the framework's approval card |
+| V5 | Agent chat cosmetics: the model picker shows the OpenAI engine's default model name (e.g. "GPT-6 Luna") while the offline endpoint answers — the agent must not pin a model to hide this, a pinned model overrides the operator's provider choice; the `approvalLabel` text is not shown on the framework's approval card |
 | V6 | Agent-Native is pinned (`core 0.235.0`, toolkit `0.231.0`); upgrade path and template drift unreviewed |
 | V3 | `GrblMachineAdapter` is tested against the emulator; behaviour on the real Cyclne controller (banner timing with the FastBoot bootloader, `$10=19` report format) must be confirmed at bring-up |
 | V4 | Single local operator: all web clients act as `local-ui`; remote access needs authentication before binding beyond 127.0.0.1 |
