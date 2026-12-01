@@ -136,7 +136,29 @@ function publishRuntimeEvents(runtime: MachineRuntime, hub: EventHub): () => voi
   // Machine snapshots to the event stream, throttled to ~10 Hz of wall time.
   let pending = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const unsubscribe = runtime.controller.subscribe(() => {
+  // Controller events for the operator console (state changes and alarms), unthrottled.
+  let lastState = runtime.controller.getSnapshot().state;
+  let lastAlarm: number | null = null;
+  const unsubscribe = runtime.controller.subscribe((snap) => {
+    if (snap.state !== lastState) {
+      hub.publish({
+        type: 'console',
+        line: `[state] ${lastState} → ${snap.state}`,
+        direction: 'info',
+      });
+      lastState = snap.state;
+    }
+    const alarm = snap.alarm?.code ?? null;
+    if (alarm !== lastAlarm) {
+      if (snap.alarm) {
+        hub.publish({
+          type: 'console',
+          line: `[alarm] ALARM:${snap.alarm.code} ${snap.alarm.message}`,
+          direction: 'info',
+        });
+      }
+      lastAlarm = alarm;
+    }
     if (pending) return;
     pending = true;
     timer = setTimeout(() => {

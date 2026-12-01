@@ -1,7 +1,28 @@
 import { Hand, OctagonX, Pause, Play, RotateCcw } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
 import { useStore } from '@/state/store';
+
+/** m:ss or h:mm:ss. */
+function duration(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const mm = String(Math.floor((s % 3600) / 60)).padStart(h ? 2 : 1, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+/** Wall-clock time, ticking every second while `active`. */
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [active]);
+  return now;
+}
 
 /** Execution controls. Software stop ≠ feed hold ≠ physical emergency stop (docs/safety.md §6). */
 export function ExecutionBar() {
@@ -18,6 +39,16 @@ export function ExecutionBar() {
       : 0;
   const jobName = exec ? jobs.find((j) => j.id === exec.jobId)?.name : undefined;
   const connected = m && !['DISCONNECTED', 'CONNECTION_LOST', 'CONNECTING'].includes(m.state);
+  const active = exec?.status === 'running';
+  const now = useNow(active);
+  const elapsedMs = exec
+    ? (exec.finishedAt ? Date.parse(exec.finishedAt) : now) - Date.parse(exec.startedAt)
+    : 0;
+  const done = program?.completedLines ?? exec?.completedLines ?? 0;
+  const fraction = exec ? done / Math.max(1, exec.totalLines) : 0;
+  // Linear extrapolation over lines, as senders do; shown once there is enough progress.
+  const remainingMs =
+    active && !held && fraction > 0.02 ? (elapsedMs * (1 - fraction)) / fraction : null;
 
   return (
     <section
@@ -30,9 +61,7 @@ export function ExecutionBar() {
             {jobName ?? 'No job running'}
           </span>
           <span data-testid="execution-status" className="shrink-0 font-mono text-muted-foreground">
-            {exec
-              ? `${exec.status} · ${program?.completedLines ?? exec.completedLines}/${exec.totalLines} lines`
-              : '—'}
+            {exec ? `${exec.status} · ${done}/${exec.totalLines} lines` : '—'}
           </span>
         </div>
         <div className="h-2 overflow-hidden rounded bg-muted">
@@ -42,10 +71,19 @@ export function ExecutionBar() {
             data-testid="execution-progress"
           />
         </div>
-        {/* Reserved line: an error appearing does not grow the bar and shrink the 3D view. */}
-        <span className="h-4 truncate text-xs text-danger" title={exec?.error ?? undefined}>
-          {exec?.error ?? ''}
-        </span>
+        {/* Reserved line (error, else times): content never grows the bar and shrinks the 3D view. */}
+        {exec?.error ? (
+          <span className="h-4 truncate text-xs text-danger" title={exec.error}>
+            {exec.error}
+          </span>
+        ) : (
+          <span className="flex h-4 justify-between font-mono text-[11px] text-muted-foreground">
+            <span data-testid="execution-elapsed">
+              {exec ? `${duration(elapsedMs)} elapsed` : ''}
+            </span>
+            <span>{remainingMs !== null ? `~${duration(remainingMs)} left` : ''}</span>
+          </span>
+        )}
       </div>
       <Button
         variant="warn"

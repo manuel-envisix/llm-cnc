@@ -1,5 +1,13 @@
-import { AlertTriangle, ImageIcon, Lightbulb, RefreshCw, RotateCcw, Undo2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ImagePlus,
+  ImageIcon,
+  Lightbulb,
+  RefreshCw,
+  RotateCcw,
+  Undo2,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
 import { api } from '@/lib/api';
@@ -53,7 +61,76 @@ const MODE_HINT: Record<Mode, string> = {
   skip: 'Not cut',
 };
 
-/** Pre-processing of a pasted/attached logo: choose per shape how it is cut, then create the job. */
+const IMAGE_TYPES = ['image/png', 'image/jpeg'];
+
+/** Reads a PNG/JPEG file as base64 (without the data: prefix). */
+function readBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ''));
+    reader.onerror = () => reject(reader.error ?? new Error('Could not read the file'));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Load a logo from disk (button or drag & drop), the same action the chat uses for pasted images. */
+function useImageOpen() {
+  const { act, notify } = useStore();
+  const input = useRef<HTMLInputElement>(null);
+  const [loading, setLoading] = useState(false);
+  const open = useCallback(
+    async (file: File | undefined) => {
+      if (!file) return;
+      if (!IMAGE_TYPES.includes(file.type)) {
+        notify('error', 'Choose a PNG or JPEG image (logo, lettering or line drawing).');
+        return;
+      }
+      if (file.size > 8_000_000) {
+        notify('error', 'The image is larger than 8 MB.');
+        return;
+      }
+      setLoading(true);
+      try {
+        const image = await readBase64(file);
+        const name =
+          file.name
+            .replace(/\.[^.]+$/, '')
+            .trim()
+            .slice(0, 100) || 'Logo';
+        await act(() => api.action('stage_engraving_artwork', { name, image }), `Traced ${name}`);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [act, notify],
+  );
+  const element = (
+    <input
+      ref={input}
+      type="file"
+      accept={IMAGE_TYPES.join(',')}
+      hidden
+      onChange={(e) => {
+        void open(e.target.files?.[0]);
+        e.target.value = '';
+      }}
+    />
+  );
+  const dropProps = {
+    onDragOver: (e: React.DragEvent) => {
+      if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+    },
+    onDrop: (e: React.DragEvent) => {
+      const file = e.dataTransfer.files[0];
+      if (!file) return;
+      e.preventDefault();
+      void open(file);
+    },
+  };
+  return { element, choose: () => input.current?.click(), loading, dropProps };
+}
+
+/** Pre-processing of a logo: choose per shape how it is cut, then create the job. */
 export function ArtworkPanel() {
   const { artwork: signal, state, act, setTab } = useStore();
   const [data, setData] = useState<Artwork | null>(null);
@@ -66,6 +143,7 @@ export function ArtworkPanel() {
   const [history, setHistory] = useState<{ artworkId: string; modes: Mode[] }[]>([]);
   const tool = state?.workspace.installedTool ?? null;
   const workpiece = state?.workspace.workpiece;
+  const image = useImageOpen();
 
   const [reloadTick, setReloadTick] = useState(0);
   const load = useCallback(() => setReloadTick((t) => t + 1), []);
@@ -114,15 +192,24 @@ export function ArtworkPanel() {
 
   if (missing || !data) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
+      <div
+        className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground"
+        {...image.dropProps}
+      >
+        {image.element}
         <ImageIcon className="size-8" />
         <p>
-          Paste or attach a logo in the chat and ask to engrave it. Its shapes appear here: choose
-          outline, pocket or V-carve per shape.
+          Open or drop a logo (PNG/JPEG), or paste it in the chat and ask to engrave it. Its shapes
+          appear here: choose outline, pocket or V-carve per shape.
         </p>
-        <Button size="sm" variant="outline" onClick={() => setTab('assistant')}>
-          Open chat
-        </Button>
+        <div className="flex gap-2">
+          <Button size="sm" disabled={image.loading} onClick={image.choose}>
+            <ImagePlus /> Open image…
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setTab('assistant')}>
+            Open chat
+          </Button>
+        </div>
       </div>
     );
   }
@@ -195,6 +282,7 @@ export function ArtworkPanel() {
       className="flex min-h-full flex-col gap-3 p-3 text-sm outline-none *:shrink-0"
       aria-label="Artwork"
       tabIndex={-1}
+      {...image.dropProps}
       onKeyDown={(e) => {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && undoable.length) {
           e.preventDefault();
@@ -209,6 +297,17 @@ export function ArtworkPanel() {
         <span className="font-mono text-xs text-muted-foreground">
           {data.widthMm} × {data.heightMm} mm · {data.shapes.length} shapes
         </span>
+        {image.element}
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={image.loading}
+          onClick={image.choose}
+          aria-label="Open another image"
+          title="Open another image (or drop one here)"
+        >
+          <ImagePlus className="size-3.5" />
+        </Button>
         <Button size="sm" variant="ghost" onClick={() => load()} aria-label="Reload">
           <RefreshCw className={cn('size-3.5', busy && 'animate-spin')} />
         </Button>

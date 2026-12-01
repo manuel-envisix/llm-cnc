@@ -413,6 +413,11 @@ export class JobService {
     });
     this.store.updateApproval(approval.id, { status: 'consumed' });
     this.activeExecution = { id: execution.id, approvalId: approval.id, lastPersist: 0 };
+    this.hub.publish({
+      type: 'console',
+      line: `[job] "${this.store.getJob(approval.jobId)?.name ?? approval.jobId}" started: ${lines.length} lines`,
+      direction: 'info',
+    });
     const run = controller.runProgram({ actor, lease: this.runtime.lease }, lines, {
       approvalId: approval.id,
       programHash: programHash(lines),
@@ -456,6 +461,15 @@ export class JobService {
     if (this.activeExecution?.id === id) this.activeExecution = null;
     this.publishExecution(id);
     this.hub.publish({ type: 'jobs', reason: `execution-${status}` });
+    const execution = this.store.getExecution(id);
+    if (execution) {
+      const job = this.store.getJob(execution.jobId);
+      this.hub.publish({
+        type: 'console',
+        line: `[job] "${job?.name ?? execution.jobId}" ${status}: ${execution.completedLines}/${execution.totalLines} lines${error ? ` (${error})` : ''}`,
+        direction: 'info',
+      });
+    }
   }
 
   private publishExecution(id: string): void {
