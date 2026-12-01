@@ -34,6 +34,12 @@ Postgres).
    **Start job** — or say *run it* in the chat and click its approval cards.
 5. Watch the virtual board being engraved (heightmap material removal), then inspect it.
 
+Handy before and around a cut (Position panel and Job details; the chat can do the same):
+**Outline** drives once around the area the selected job cuts (tool edge, at safe height) so you
+see that it fits the workpiece and misses the clamps; **Go to X0 Y0** returns to the work zero
+without lowering Z; **Keys** turns on keyboard jogging (arrows = X/Y, Page Up/Down = Z, Esc =
+cancel; off by default); the archive button removes old jobs from the list (history is kept).
+
 The same flow is covered by tests: `apps/server/src/scenarios.test.ts`, `e2e/jonas.spec.ts`
 (browser), `apps/server/src/hardware-mode.test.ts` (GRBL protocol adapter + emulator).
 

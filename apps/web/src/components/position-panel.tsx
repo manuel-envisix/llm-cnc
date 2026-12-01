@@ -5,6 +5,8 @@ import {
   ArrowUp,
   ChevronsDown,
   ChevronsUp,
+  Keyboard,
+  LocateFixed,
   Square,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -12,6 +14,7 @@ import { Panel } from '@/components/panel';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/input';
 import { api } from '@/lib/api';
+import { cn } from '@/lib/utils';
 import { useStore } from '@/state/store';
 
 const AXES = ['x', 'y', 'z'] as const;
@@ -86,6 +89,8 @@ export function PositionPanel() {
         }
         onCancel={() => act(() => api.action('cancel_jog'))}
         onError={(err) => notify('error', err instanceof Error ? err.message : String(err))}
+        canGoToZero={Boolean(state?.machine.ready && state.machine.state === 'IDLE')}
+        onGoToZero={() => act(() => api.action('go_to_work_zero'))}
       />
     </Panel>
   );
@@ -141,6 +146,21 @@ function useHoldJog(onError: (err: unknown) => void) {
   return { start, stop };
 }
 
+/** Keyboard jogging (opt-in): arrows move X/Y, Page Up/Down move Z. */
+const JOG_KEYS: Record<string, ['X' | 'Y' | 'Z', 1 | -1]> = {
+  ArrowLeft: ['X', -1],
+  ArrowRight: ['X', 1],
+  ArrowUp: ['Y', 1],
+  ArrowDown: ['Y', -1],
+  PageUp: ['Z', 1],
+  PageDown: ['Z', -1],
+};
+
+/** Keys typed into a form field or an embedded frame never jog. */
+const typingTarget = (t: EventTarget | null) =>
+  t instanceof HTMLElement &&
+  (t.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA', 'IFRAME'].includes(t.tagName));
+
 function JogPad({
   disabled,
   holdDisabled,
@@ -148,6 +168,8 @@ function JogPad({
   onJog,
   onCancel,
   onError,
+  canGoToZero,
+  onGoToZero,
 }: {
   disabled: boolean;
   holdDisabled: boolean;
@@ -155,15 +177,57 @@ function JogPad({
   onJog: (d: Record<string, number>, feed: number) => void;
   onCancel: () => void;
   onError: (err: unknown) => void;
+  canGoToZero: boolean;
+  onGoToZero: () => void;
 }) {
   const [step, setStep] = useState(10);
   const [feed, setFeed] = useState(1000);
+  const [keys, setKeys] = useState(false);
   const hold = useHoldJog(onError);
   const holdMode = step === HOLD;
   const feedFor = (axis: 'X' | 'Y' | 'Z') => (axis === 'Z' ? Math.min(feed, 250) : feed);
   const jog = (axis: 'X' | 'Y' | 'Z', sign: number) => {
     if (!holdMode) onJog({ [axis]: sign * step }, feedFor(axis));
   };
+
+  // Latest values for the window key listener without re-subscribing on every render.
+  const live = useRef({ disabled, holdDisabled, jogging, holdMode, jog, feedFor, onCancel });
+  useEffect(() => {
+    live.current = { disabled, holdDisabled, jogging, holdMode, jog, feedFor, onCancel };
+  });
+  useEffect(() => {
+    if (!keys) return;
+    const down = (e: KeyboardEvent) => {
+      const l = live.current;
+      if (e.key === 'Escape' && l.jogging) {
+        e.preventDefault();
+        hold.stop();
+        l.onCancel();
+        return;
+      }
+      const mapped = JOG_KEYS[e.key];
+      if (!mapped || e.altKey || e.ctrlKey || e.metaKey || typingTarget(e.target)) return;
+      e.preventDefault();
+      // One step per press; holding a key never queues a stream of steps.
+      if (e.repeat) return;
+      const [axis, sign] = mapped;
+      if (l.holdMode) {
+        if (!l.holdDisabled) hold.start(axis, sign, l.feedFor(axis));
+      } else if (!l.disabled) {
+        l.jog(axis, sign);
+      }
+    };
+    const up = (e: KeyboardEvent) => {
+      if (JOG_KEYS[e.key] && live.current.holdMode) hold.stop();
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      hold.stop();
+    };
+  }, [keys, hold]);
   /** Props of a jog button: click = one step; in hold mode press-and-hold. */
   const jogButton = (axis: 'X' | 'Y' | 'Z', sign: 1 | -1) =>
     holdMode
@@ -278,6 +342,27 @@ function JogPad({
             </Select>
           </label>
         </div>
+      </div>
+      <div className="mt-2 flex items-center gap-1.5">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!canGoToZero}
+          onClick={onGoToZero}
+          title="Raise to the safe height (if lower), then move to X/Y work zero. Never lowers Z."
+        >
+          <LocateFixed /> Go to X0 Y0
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          aria-pressed={keys}
+          onClick={() => setKeys((k) => !k)}
+          className={cn('ml-auto', keys && 'border-primary bg-primary/15 text-foreground')}
+          title="Keyboard jogging: arrows = X/Y, Page Up/Down = Z, Esc = cancel jog. Uses the step and feed above; ignored while typing."
+        >
+          <Keyboard /> {keys ? 'Keys on' : 'Keys'}
+        </Button>
       </div>
     </div>
   );

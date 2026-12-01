@@ -1,4 +1,12 @@
-import { CheckCircle2, FileUp, Play, ShieldCheck, XCircle } from 'lucide-react';
+import {
+  Archive,
+  CheckCircle2,
+  FileUp,
+  Play,
+  ShieldCheck,
+  SquareDashed,
+  XCircle,
+} from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/input';
@@ -24,7 +32,7 @@ export function JobsPanel() {
   };
 
   return (
-    <div className="flex h-full flex-col gap-3 p-3 text-sm">
+    <div className="flex min-h-full flex-col gap-3 p-3 text-sm *:shrink-0">
       {open.length > 0 && (
         <section aria-label="Approvals" className="space-y-2">
           <h3 className="text-xs font-semibold tracking-wide uppercase text-muted-foreground">
@@ -101,7 +109,27 @@ export function JobsPanel() {
       {selected && selected.currentRevision && (
         <section aria-label="Job details" className="space-y-2 border-t pt-3">
           <div className="flex items-center gap-2">
-            <h3 className="flex-1 font-semibold">{selected.name}</h3>
+            <h3 className="flex-1 truncate font-semibold" title={selected.name}>
+              {selected.name}
+            </h3>
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="Archive job"
+              title="Archive: remove from the list (history and audit log are kept)"
+              disabled={
+                state?.execution?.status === 'running' && state.execution.jobId === selected.id
+              }
+              onClick={() => {
+                if (!window.confirm(`Archive "${selected.name}"? It leaves the job list.`)) return;
+                void act(
+                  () => api.action('archive_job', { jobId: selected.id }),
+                  `Archived ${selected.name}`,
+                ).then((r) => r && selectJob(null));
+              }}
+            >
+              <Archive />
+            </Button>
             <Button
               size="sm"
               variant="outline"
@@ -114,6 +142,27 @@ export function JobsPanel() {
               }
             >
               Validate
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!state?.machine.ready || state.machine.state !== 'IDLE'}
+              title={
+                state?.machine.ready
+                  ? 'Frame check: drive once around the area this job cuts, at safe height, to see that it fits on the workpiece and misses the clamps. Moves the machine.'
+                  : 'Set up the machine first (READY)'
+              }
+              onClick={() =>
+                act(
+                  () =>
+                    api.action('trace_job_outline', {
+                      revisionId: selected.currentRevision?.id ?? '',
+                    }),
+                  'Outline traced',
+                )
+              }
+            >
+              <SquareDashed /> Outline
             </Button>
             <Button
               size="sm"

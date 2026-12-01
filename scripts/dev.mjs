@@ -46,7 +46,14 @@ const agentBundle = join(agentDir, '.output', 'server', 'index.mjs');
 
 /** Newest modification time of the sources the agent bundle is built from. */
 function newestSourceMtime() {
-  const skip = new Set(['node_modules', '.output', 'data', 'build', '.react-router', '.agent-native']);
+  const skip = new Set([
+    'node_modules',
+    '.output',
+    'data',
+    'build',
+    '.react-router',
+    '.agent-native',
+  ]);
   let newest = 0;
   const walk = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {

@@ -95,4 +95,8 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE tools ADD COLUMN angle_deg REAL;
   ALTER TABLE tools ADD COLUMN tip_diameter_mm REAL;
   `,
+  // Archived jobs leave the job list; revisions, executions and the audit log stay.
+  `
+  ALTER TABLE jobs ADD COLUMN archived_at TEXT;
+  `,
 ];

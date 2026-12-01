@@ -96,6 +96,26 @@ export class JobService {
     return this.store.listJobs().map((j) => this.summarize(j));
   }
 
+  /**
+   * Removes a job from the job list. Its revisions, executions and audit entries stay; open
+   * approvals are withdrawn. A running job cannot be archived.
+   */
+  archive(jobId: string): { archived: string; name: string } {
+    const job = this.requireJob(jobId);
+    if (this.activeExecution && this.store.getExecution(this.activeExecution.id)?.jobId === jobId) {
+      throw new JobError('JOB_RUNNING', 'Stop the job before archiving it');
+    }
+    for (const a of this.store.listApprovals({ jobId })) {
+      if (a.status === 'pending' || a.status === 'approved') {
+        this.store.updateApproval(a.id, { status: 'invalidated', reason: 'Job archived' });
+      }
+    }
+    this.store.archiveJob(jobId);
+    this.hub.publish({ type: 'jobs', reason: 'archived', jobId });
+    this.hub.publish({ type: 'approvals', reason: 'invalidated' });
+    return { archived: jobId, name: job.name };
+  }
+
   get(jobId: string) {
     const job = this.requireJob(jobId);
     const revisions = this.store.listRevisions(jobId);
@@ -241,7 +261,7 @@ export class JobService {
   /** Anyone (operator, AI, MCP) may request execution; only the local operator can approve. */
   requestExecution(revisionId: string, actor: Actor): ApprovalView {
     const revision = this.requireRevision(revisionId);
-    const job = this.requireJob(revision.jobId);
+    const job = this.requireActiveJob(revision.jobId);
     if (job.currentRevisionId !== revision.id) {
       throw new JobError(
         'NOT_CURRENT_REVISION',
@@ -531,6 +551,12 @@ export class JobService {
   private requireJob(id: string): JobRecord {
     const job = this.store.getJob(id);
     if (!job) throw new JobError('NOT_FOUND', `Job ${id} not found`);
+    return job;
+  }
+
+  private requireActiveJob(id: string): JobRecord {
+    const job = this.requireJob(id);
+    if (job.archivedAt) throw new JobError('JOB_ARCHIVED', `Job "${job.name}" is archived`);
     return job;
   }
 

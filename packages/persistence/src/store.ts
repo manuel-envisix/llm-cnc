@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import Database from 'better-sqlite3';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { MIGRATIONS } from './migrations.ts';
 import * as schema from './schema.ts';
@@ -170,8 +170,18 @@ export class Store {
     return row;
   }
 
+  /** Jobs that are not archived, most recently changed first. */
   listJobs(): JobRecord[] {
-    return this.db.select().from(schema.jobs).orderBy(desc(schema.jobs.updatedAt)).all();
+    return this.db
+      .select()
+      .from(schema.jobs)
+      .where(isNull(schema.jobs.archivedAt))
+      .orderBy(desc(schema.jobs.updatedAt))
+      .all();
+  }
+
+  archiveJob(id: string): void {
+    this.db.update(schema.jobs).set({ archivedAt: now() }).where(eq(schema.jobs.id, id)).run();
   }
 
   getJob(id: string): JobRecord | null {

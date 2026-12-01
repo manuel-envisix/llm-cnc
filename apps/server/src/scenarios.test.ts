@@ -513,3 +513,108 @@ describe('safety scenarios', () => {
     expect(machine.flags.zReferenced).toBe(false);
   }, 60_000);
 });
+
+describe('motion helpers: outline trace and go to work zero', () => {
+  it('traces the rectangle the job cuts (tool edge) at safe height, then returns to work zero', async () => {
+    const h = harness();
+    await prepareMachine(h);
+    const job = await createJonasAsAgent(h);
+    const preview = (await h.act('get_job_preview', { revisionId: job.revisionId })).json;
+    const bounds = preview.report.cutBounds;
+    const radius = (await state(h)).workspace.installedTool.diameterMm / 2;
+
+    const traced = await h.act(
+      'trace_job_outline',
+      { revisionId: job.revisionId },
+      { advanceMs: 180_000 },
+    );
+    expect(traced.status, JSON.stringify(traced.json)).toBe(200);
+    expect(traced.json.traced.xMm[0]).toBeCloseTo(bounds.min.x - radius);
+    expect(traced.json.traced.xMm[1]).toBeCloseTo(bounds.max.x + radius);
+    expect(traced.json.traced.yMm[1]).toBeCloseTo(bounds.max.y + radius);
+    await h.advance(1_000);
+    let s = await state(h);
+    const safeZ = h.ctx.profile.safety.defaultSafeZMm;
+    expect(s.machine.status.mpos.x - s.machine.status.wco.x).toBeCloseTo(bounds.min.x - radius, 1);
+    expect(s.machine.status.mpos.y - s.machine.status.wco.y).toBeCloseTo(bounds.min.y - radius, 1);
+    expect(s.machine.status.mpos.z - s.machine.status.wco.z).toBeGreaterThanOrEqual(safeZ - 0.05);
+    // Motion helpers keep every reference: the job can still be approved without re-zeroing.
+    expect(s.machine.ready).toBe(true);
+
+    const home = await h.act('go_to_work_zero', {}, { advanceMs: 60_000 });
+    expect(home.status, JSON.stringify(home.json)).toBe(200);
+    await h.advance(1_000);
+    s = await state(h);
+    expect(s.machine.status.mpos.x - s.machine.status.wco.x).toBeCloseTo(0, 1);
+    expect(s.machine.status.mpos.y - s.machine.status.wco.y).toBeCloseTo(0, 1);
+    expect(s.machine.status.mpos.z - s.machine.status.wco.z).toBeGreaterThanOrEqual(safeZ - 0.05);
+  });
+
+  it('stops the sequence when the operator cancels the jog', async () => {
+    const h = harness();
+    await prepareMachine(h);
+    const job = await createJonasAsAgent(h);
+    const pending = h.act('trace_job_outline', {
+      revisionId: job.revisionId,
+      feedRateMmPerMin: 300,
+    });
+    await h.advance(3_000);
+    expect((await h.act('cancel_jog', {}, { advanceMs: 2_000 })).status).toBe(200);
+    await h.advance(60_000);
+    const result = await pending;
+    expect(result.status).toBe(409);
+    expect(result.json.error).toBe('INTERRUPTED');
+    expect((await state(h)).machine.state).toBe('IDLE');
+  });
+
+  it('refuses without a ready machine and needs a human approval for the agent', async () => {
+    const h = harness();
+    const notReady = await h.act('go_to_work_zero');
+    expect(notReady.status).toBe(409);
+    expect(notReady.json.error).toBe('NOT_READY');
+    await prepareMachine(h);
+    const job = await createJonasAsAgent(h);
+    const agent = await h.act('trace_job_outline', { revisionId: job.revisionId }, { as: 'agent' });
+    expect(agent.status).toBe(403);
+    expect(agent.json.error).toBe('APPROVAL_REQUIRED');
+  });
+});
+
+describe('archiving jobs', () => {
+  it('removes a job from the list, withdraws its requests and refuses new ones', async () => {
+    const h = harness();
+    await prepareMachine(h);
+    const job = await createJonasAsAgent(h);
+    const requested = await h.act('request_job_execution', { revisionId: job.revisionId });
+    expect(requested.status).toBe(200);
+
+    const archived = await h.act('archive_job', { jobId: job.jobId }, { as: 'agent' });
+    expect(archived.status, JSON.stringify(archived.json)).toBe(200);
+    expect((await h.act('list_jobs')).json).toEqual([]);
+    const [approval] = (await h.act('list_approvals')).json;
+    expect(approval).toMatchObject({ id: requested.json.id, status: 'invalidated' });
+    // History stays reachable.
+    expect((await h.act('get_job', { jobId: job.jobId })).json.name).toBe('JONAS name plate');
+    const again = await h.act('request_job_execution', { revisionId: job.revisionId });
+    expect(again.status).toBe(409);
+    expect(again.json.error).toBe('JOB_ARCHIVED');
+  });
+
+  it('refuses to archive the running job', async () => {
+    const h = harness();
+    await prepareMachine(h);
+    const job = await createJonasAsAgent(h);
+    const requested = await h.act('request_job_execution', { revisionId: job.revisionId });
+    await h.act('approve_job', { approvalId: requested.json.id });
+    const started = await h.act('start_job', {
+      approvalId: requested.json.id,
+      spindleConfirmed: true,
+      areaClear: true,
+    });
+    expect(started.status, JSON.stringify(started.json)).toBe(200);
+    await h.advance(2_000);
+    const refused = await h.act('archive_job', { jobId: job.jobId });
+    expect(refused.status).toBe(409);
+    expect(refused.json.error).toBe('JOB_RUNNING');
+  });
+});

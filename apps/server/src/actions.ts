@@ -10,6 +10,7 @@ import { generateJob, traceRasterOutline } from '@envisix/cam';
 import {
   workPosition,
   type Actor,
+  type JogRequest,
   type MachineController,
   type MachineState,
 } from '@envisix/machine-core';
@@ -88,6 +89,55 @@ function waitForState(controller: MachineController, state: MachineState): Promi
       } else if (seenOther || snap.statusAgeMs === 0) {
         unsubscribe();
         resolve();
+      }
+    });
+  });
+}
+
+/** A move of a multi-move sequence, with the machine position it must end at. */
+interface SequenceMove {
+  request: JogRequest;
+  target: Partial<Record<'x' | 'y' | 'z', number>>;
+}
+
+/** Position tolerance (mm) for "the move reached its target". */
+const SEQUENCE_TOLERANCE_MM = 0.02;
+
+/**
+ * Waits until a jog has ended: resolves `true` at the target, `false` when the machine stands
+ * still elsewhere (jog cancelled, feed hold), rejects on alarm, connection loss or timeout.
+ */
+function waitForMoveEnd(
+  controller: MachineController,
+  target: SequenceMove['target'],
+  timeoutMs: number,
+): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    let seenOther = false;
+    const at = (mpos: { x: number; y: number; z: number }) =>
+      (['x', 'y', 'z'] as const).every(
+        (k) => target[k] === undefined || Math.abs(mpos[k] - target[k]) <= SEQUENCE_TOLERANCE_MM,
+      );
+    const timer = setTimeout(() => {
+      unsubscribe();
+      reject(new ActionError('MOVE_TIMEOUT', 'The move did not finish in time', 409));
+    }, timeoutMs);
+    const unsubscribe = controller.subscribe((snap) => {
+      const finish = (fn: () => void) => {
+        clearTimeout(timer);
+        unsubscribe();
+        fn();
+      };
+      if (snap.state === 'ALARM' || snap.state === 'CONNECTION_LOST') {
+        finish(() =>
+          reject(new ActionError('MACHINE_ALARM', `Machine entered ${snap.state}`, 409)),
+        );
+      } else if (snap.state !== 'IDLE') {
+        seenOther = true;
+      } else if (snap.status && at(snap.status.mpos)) {
+        finish(() => resolve(true));
+      } else if (seenOther) {
+        finish(() => resolve(false));
       }
     });
   });
@@ -199,6 +249,77 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
   const { runtime, jobs, workspace, camera, hub, profile, store, config } = ctx;
   const controller = runtime.controller;
   const cmd = (actor: Actor) => ({ actor, lease: runtime.lease });
+  // Multi-move sequences (go to work zero, outline trace). Every stop command and every new
+  // sequence ends the running one before its next move.
+  let sequenceEpoch = 0;
+  const interruptSequences = () => {
+    sequenceEpoch++;
+  };
+  /** The machine is READY and standing still: its position and work offset are known. */
+  const requireReadyPosition = (what: string) => {
+    const snap = controller.getSnapshot();
+    if (!snap.ready || snap.state !== 'IDLE' || !snap.status) {
+      throw new ActionError(
+        'NOT_READY',
+        `To ${what}, the machine must be READY: ${snap.notReadyReasons.join('; ') || snap.state}`,
+        409,
+      );
+    }
+    return snap.status;
+  };
+  /** Moves up to the safe height above work Z zero first, unless the tool is already higher. */
+  const safeZMoves = (status: { mpos: { z: number }; wco: { z: number } }): SequenceMove[] => {
+    const safeMachineZ = status.wco.z + profile.safety.defaultSafeZMm;
+    if (status.mpos.z >= safeMachineZ - SEQUENCE_TOLERANCE_MM) return [];
+    return [
+      {
+        request: {
+          distance: { Z: safeMachineZ - status.mpos.z },
+          feedRateMmPerMin: profile.axes.Z.maxRateMmPerMin,
+        },
+        target: { z: safeMachineZ },
+      },
+    ];
+  };
+  const xyMove = (machineX: number, machineY: number, feed: number): SequenceMove => ({
+    request: { machineTarget: { X: machineX, Y: machineY }, feedRateMmPerMin: feed },
+    target: { x: machineX, y: machineY },
+  });
+  const runSequence = async (actor: Actor, label: string, moves: SequenceMove[]) => {
+    const epoch = ++sequenceEpoch;
+    for (const move of moves) {
+      if (epoch !== sequenceEpoch) {
+        throw new ActionError('INTERRUPTED', `${label} was stopped`, 409);
+      }
+      const start = controller.getSnapshot().status?.mpos;
+      const remaining = (['x', 'y', 'z'] as const).some(
+        (k) =>
+          move.target[k] !== undefined &&
+          (!start || Math.abs(move.target[k] - start[k]) > SEQUENCE_TOLERANCE_MM),
+      );
+      if (!remaining) continue;
+      const length = start
+        ? Math.hypot(
+            ...(['x', 'y', 'z'] as const).map((k) =>
+              move.target[k] === undefined ? 0 : move.target[k] - start[k],
+            ),
+          )
+        : 0;
+      const minutes = length / Math.max(1, move.request.feedRateMmPerMin);
+      // The simulator's clock may run slower than real time; allow for it generously.
+      const timeoutMs = 30_000 + minutes * 60_000 * 20;
+      const ended = waitForMoveEnd(controller, move.target, timeoutMs);
+      try {
+        await controller.jog(cmd(actor), move.request);
+      } catch (err) {
+        ended.catch(() => undefined);
+        throw err;
+      }
+      if (!(await ended) || epoch !== sequenceEpoch) {
+        throw new ActionError('INTERRUPTED', `${label} was stopped`, 409);
+      }
+    }
+  };
   const requireSim = () => {
     if (!runtime.sim) throw new ActionError('SIMULATION_ONLY', 'Only available in simulation mode');
     return runtime.sim;
@@ -560,6 +681,7 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       return { accepted: true };
     },
     cancel_jog: (_a, actor) => {
+      interruptSequences();
       hold.stop(false);
       // Releasing a hold-to-jog button after the axis already stopped is not an error.
       const state = controller.getSnapshot().state;
@@ -590,6 +712,64 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       };
     },
     jog_hold_keepalive: async () => ({ active: await hold.keepAlive() }),
+    go_to_work_zero: async ({ feedRateMmPerMin }, actor) => {
+      const status = requireReadyPosition('go to work zero');
+      const feed = controller.effectiveJogFeed(['X', 'Y'], feedRateMmPerMin ?? 2000);
+      await runSequence(actor, 'Go to work zero', [
+        ...safeZMoves(status),
+        xyMove(status.wco.x, status.wco.y, feed),
+      ]);
+      return machineStatus();
+    },
+    trace_job_outline: async ({ revisionId, feedRateMmPerMin }, actor) => {
+      const status = requireReadyPosition('trace the job outline');
+      const validation = jobs.validate(revisionId);
+      const errors = validation.report.diagnostics.filter((d) => d.severity === 'error');
+      if (errors.length > 0) {
+        throw new ActionError(
+          'VALIDATION_FAILED',
+          `Fix the job's validation errors first: ${errors.map((e) => e.message).join('; ')}`,
+          409,
+        );
+      }
+      const bounds = validation.report.cutBounds;
+      if (!bounds) throw new ActionError('NO_CUTS', 'The job has no cutting moves to trace');
+      // The rectangle the tool edge reaches, not only its centre line.
+      const r = (workspace.getInstalledTool()?.diameterMm ?? 0) / 2;
+      const x0 = bounds.min.x - r + status.wco.x;
+      const x1 = bounds.max.x + r + status.wco.x;
+      const y0 = bounds.min.y - r + status.wco.y;
+      const y1 = bounds.max.y + r + status.wco.y;
+      const feed = controller.effectiveJogFeed(['X', 'Y'], feedRateMmPerMin ?? 1500);
+      store.appendAudit({
+        actor,
+        action: 'job.outline',
+        outcome: 'accepted',
+        details: {
+          revisionId,
+          work: {
+            x: [x0 - status.wco.x, x1 - status.wco.x],
+            y: [y0 - status.wco.y, y1 - status.wco.y],
+          },
+        },
+      });
+      await runSequence(actor, 'Outline trace', [
+        ...safeZMoves(status),
+        xyMove(x0, y0, feed),
+        xyMove(x1, y0, feed),
+        xyMove(x1, y1, feed),
+        xyMove(x0, y1, feed),
+        xyMove(x0, y0, feed),
+      ]);
+      return {
+        traced: {
+          xMm: [x0 - status.wco.x, x1 - status.wco.x],
+          yMm: [y0 - status.wco.y, y1 - status.wco.y],
+          toolRadiusMm: r,
+        },
+        position: machineStatus(),
+      };
+    },
     set_work_zero: async ({ axes }, actor) => {
       if (axes.includes('Z')) {
         const snapshot = controller.getSnapshot();
@@ -615,6 +795,7 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       });
     },
     feed_hold: (_a, actor) => {
+      interruptSequences();
       controller.feedHold(cmd(actor));
       return { ok: true };
     },
@@ -623,11 +804,13 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       return { ok: true };
     },
     software_stop: (_a, actor) => {
+      interruptSequences();
       // Stopping is always allowed: use the operator lease for safety commands.
       controller.softStop({ actor, lease: runtime.lease });
       return { ok: true };
     },
     soft_reset: (_a, actor) => {
+      interruptSequences();
       controller.softReset(cmd(actor));
       return { ok: true };
     },
@@ -737,6 +920,11 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       return r;
     },
     validate_job: ({ revisionId }) => jobs.validate(revisionId),
+    archive_job: ({ jobId }, actor) => {
+      const result = jobs.archive(jobId);
+      store.appendAudit({ actor, action: 'job.archive', outcome: 'completed', details: result });
+      return result;
+    },
     get_job_preview: ({ revisionId, includeSegments }) => {
       const p = jobs.preview(revisionId);
       return includeSegments

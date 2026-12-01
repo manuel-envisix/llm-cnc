@@ -31,6 +31,7 @@ export const jobs = sqliteTable('jobs', {
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
   currentRevisionId: text('current_revision_id'),
+  archivedAt: text('archived_at'),
 });
 
 /** Immutable job revisions. The G-code is stored with its SHA-256 content hash. */

@@ -42,6 +42,12 @@ Status: accepted foundation, 2026-11-29.
    let anyone approve chat cards. Remote use needs real authentication first
    ([ADR-0009](adr/0009-agent-native-sidecar-and-shared-actions.md)).
 
+7. **Motion helpers are short, visible and interruptible.** *Go to X/Y work zero* and *trace job
+   outline* (frame check) are `guarded`, need a READY machine (and, for the outline, a job revision
+   without validation errors), never move below the safe height above work Z zero (they only raise
+   Z), and run as individual jogs. Feed hold, jog cancel, software stop and soft reset end the
+   sequence before its next move; a move that does not reach its target ends it too.
+
 ## 3. Approval binding and invalidation
 
 An approval is a record bound to:

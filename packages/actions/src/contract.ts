@@ -308,6 +308,26 @@ export const ACTIONS = {
     uiOnly: true,
     schema: none,
   }),
+  go_to_work_zero: action({
+    name: 'go_to_work_zero',
+    title: 'Go to X/Y work zero',
+    description:
+      'Raise the tool to the safe height above the work Z zero (if it is lower), then move to X/Y work zero. Never lowers Z. Needs a READY machine. Moves the machine.',
+    safety: 'guarded',
+    schema: z.object({
+      feedRateMmPerMin: z.number().positive().max(5000).optional(),
+    }),
+  }),
+  trace_job_outline: action({
+    name: 'trace_job_outline',
+    title: 'Trace job outline',
+    description:
+      'Frame check before cutting: at the safe height (never lower than the tool is now), drive once around the rectangle the job cuts in X/Y and end above its first corner, so the operator can see the job fits on the workpiece and clamps. Needs a READY machine and a job revision without validation errors. Moves the machine.',
+    safety: 'guarded',
+    schema: revision.extend({
+      feedRateMmPerMin: z.number().positive().max(5000).optional(),
+    }),
+  }),
   set_work_zero: action({
     name: 'set_work_zero',
     title: 'Set work zero',
@@ -455,6 +475,14 @@ export const ACTIONS = {
     description: 'Job details including revisions, G-code, spec and executions.',
     safety: 'read',
     schema: z.object({ jobId: z.string().min(1) }),
+  }),
+  archive_job: action({
+    name: 'archive_job',
+    title: 'Archive job',
+    description:
+      'Remove a job from the job list (e.g. a failed import or an old version). Its revisions, executions and audit entries are kept; open execution requests for it are withdrawn. A running job cannot be archived.',
+    safety: 'write',
+    schema: z.object({ jobId: z.string().min(1).describe('Job id') }),
   }),
   generate_cam_job: action({
     name: 'generate_cam_job',
