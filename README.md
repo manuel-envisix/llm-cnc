@@ -18,6 +18,7 @@ Requirements: Node.js ≥ 26.12.1, pnpm 12.
 ```sh
 pnpm install
 pnpm dev            # server :4100 · web http://127.0.0.1:5173 · agent chat :4200
+pnpm demo           # the same in simulation with its own database (data/demo)
 ```
 
 Or with Docker: `docker compose up --build` → http://127.0.0.1:4100 (server, agent sidecar and its
@@ -47,9 +48,11 @@ The same flow is covered by tests: `apps/server/src/scenarios.test.ts`, `e2e/jon
 
 | Mode | Start | Notes |
 |---|---|---|
-| Simulation (default) | `pnpm dev` | Digital twin of the target router; never opens a serial port |
-| Hardware dress rehearsal | `ENVISIX_MACHINE_MODE=hardware ENVISIX_SERIAL_PORT=emulator` | Real GRBL protocol code against the emulator |
-| Hardware | `ENVISIX_MACHINE_MODE=hardware ENVISIX_SERIAL_PORT=COM3` | Requires **arming** in the UI; follow [bring-up](docs/hardware/bring-up.md) |
+| Simulation (default) | `pnpm dev` or `pnpm dev:simulation` | Digital twin of the target router; never opens a serial port |
+| Hardware dress rehearsal | `ENVISIX_SERIAL_PORT=emulator pnpm dev:hardware` | Real GRBL protocol code against the emulator |
+| Hardware | `ENVISIX_SERIAL_PORT=COM3 pnpm dev:hardware` | Starts disarmed and does not open the port until you **arm** and connect in the UI; follow [bring-up](docs/hardware/bring-up.md) |
+
+In PowerShell set the port first: `$env:ENVISIX_SERIAL_PORT = "COM3"; pnpm dev:hardware`.
 
 ## Agent (chat, AI providers, MCP)
 
@@ -90,6 +93,9 @@ you can click, you can ask for.
 | Command | What it does |
 |---|---|
 | `pnpm dev` / `pnpm dev:chatgpt` | Server, web and agent; the latter with ChatGPT sign-in (built agent) |
+| `pnpm dev:simulation` / `pnpm dev:hardware` | The same, forced to simulation / live mode (port from `ENVISIX_SERIAL_PORT`) |
+| `pnpm demo` | Simulation with its own database in `data/demo`; `pnpm demo --reset` starts it fresh |
+| `pnpm check` | Format check, lint, typecheck and tests: what CI runs, and what to run before a commit |
 | `pnpm build` | Bundle the server, build the web app and the agent sidecar |
 | `pnpm typecheck` / `pnpm lint` / `pnpm format` | Static checks |
 | `pnpm test` | Unit, integration, adapter-contract and scenario tests (no hardware) |

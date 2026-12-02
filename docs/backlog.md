@@ -86,7 +86,7 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 
 ## P1 — Developer experience and contracts
 
-### B-06 Root commands
+### B-06 Root commands — done
 - `pnpm check` (format, lint, typecheck, test), `pnpm demo` (simulation + seeded demo job),
   `pnpm dev:simulation` (= `pnpm dev`), `pnpm dev:hardware` (live mode, disarmed, port from env).
 - Acceptance: listed in README and AGENTS.md; `pnpm check` is what CI runs.

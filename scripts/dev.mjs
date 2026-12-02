@@ -5,14 +5,50 @@
 //   pnpm dev            agent in dev mode (hot reload)
 //   pnpm dev:chatgpt    agent as a local production build, which is what "Sign in with ChatGPT"
 //                       needs (direct 127.0.0.1 loopback, personal scope). Rebuilt when stale.
+//   pnpm dev:simulation simulation mode, whatever ENVISIX_MACHINE_MODE says (= pnpm dev by default)
+//   pnpm dev:hardware   live mode on ENVISIX_SERIAL_PORT; starts disarmed and does not connect
+//   pnpm demo           simulation with its own database in data/demo (--reset starts it fresh)
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const chatgpt = process.argv.includes('--chatgpt');
+const demo = process.argv.includes('--demo');
+const hardware = process.argv.includes('--hardware');
+const simulation = process.argv.includes('--simulation') || demo;
+
+/** Server environment for the chosen mode. Hardware never starts armed or connected. */
+const modeEnv = {};
+if (hardware) {
+  if (!process.env.ENVISIX_SERIAL_PORT) {
+    console.error(
+      'pnpm dev:hardware needs the serial port of the controller, e.g.\n' +
+        '  PowerShell: $env:ENVISIX_SERIAL_PORT = "COM3"; pnpm dev:hardware\n' +
+        '  bash:       ENVISIX_SERIAL_PORT=/dev/ttyUSB0 pnpm dev:hardware',
+    );
+    process.exit(1);
+  }
+  modeEnv.ENVISIX_MACHINE_MODE = 'hardware';
+} else if (simulation) {
+  modeEnv.ENVISIX_MACHINE_MODE = 'simulation';
+}
+if (demo) {
+  const demoDir = join(root, 'data', 'demo');
+  if (process.argv.includes('--reset')) rmSync(demoDir, { recursive: true, force: true });
+  mkdirSync(demoDir, { recursive: true });
+  modeEnv.ENVISIX_DATA_DIR = demoDir;
+}
 const tokenFile = join(root, 'data', 'agent-token');
 if (!existsSync(tokenFile)) {
   mkdirSync(dirname(tokenFile), { recursive: true });
@@ -88,7 +124,12 @@ const services = [
     name: 'server',
     command: 'pnpm',
     args: ['--filter', '@envisix/server', 'dev'],
-    env: { ENVISIX_PORT: SERVER_PORT, ENVISIX_AGENT_TOKEN: token, ENVISIX_AGENT_URL: agentUrl },
+    env: {
+      ENVISIX_PORT: SERVER_PORT,
+      ENVISIX_AGENT_TOKEN: token,
+      ENVISIX_AGENT_URL: agentUrl,
+      ...modeEnv,
+    },
   },
   { name: 'web', command: 'pnpm', args: ['--filter', '@envisix/web', 'dev'], env: {} },
   chatgpt
@@ -137,6 +178,13 @@ const children = services
   });
 
 console.log(`Envisix: web http://127.0.0.1:5173 · server :${SERVER_PORT} · agent ${agentUrl}`);
+if (hardware) {
+  console.log(
+    `Hardware mode on ${process.env.ENVISIX_SERIAL_PORT}: starts disarmed and does not open the port\n` +
+      '         until you arm and connect in the workspace. The physical E-stop stays your stop.',
+  );
+}
+if (demo) console.log('Demo: simulation with its own database in data/demo (pnpm demo --reset).');
 if (chatgpt) {
   console.log(
     'ChatGPT: open http://127.0.0.1:5173 → Assistant → Settings → Labs → "ChatGPT plan access",\n' +

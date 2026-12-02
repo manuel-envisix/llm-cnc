@@ -15,14 +15,16 @@ under `packages/`. It controls GRBL CNC machines
 ```sh
 pnpm install
 pnpm dev            # server :4100 + web :5173 + agent :4200 (offline model without a key)
-pnpm typecheck
-pnpm lint
+pnpm dev:simulation # the same, forced to simulation mode
+pnpm dev:hardware   # live mode on ENVISIX_SERIAL_PORT (only when the human asks; see rule 1)
+pnpm demo           # simulation with its own database in data/demo (--reset: fresh)
+pnpm check          # format check + lint + typecheck + test (what CI runs)
 pnpm test           # Vitest, no hardware required
 pnpm test:e2e       # Playwright (after: pnpm exec playwright install chromium)
 pnpm build
 ```
 
-Run `pnpm typecheck && pnpm lint && pnpm test` before every commit.
+Run `pnpm check` before every commit.
 
 ## Hard safety rules (never violate)
 

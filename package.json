@@ -1,7 +1,7 @@
 {
   "name": "envisix-cnc",
   "private": true,
-  "description": "Envisix CNC \u2014 open-source, AI-native CNC control and CAM platform",
+  "description": "Envisix CNC — open-source, AI-native CNC control and CAM platform",
   "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@12.23.0",
@@ -10,7 +10,11 @@
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
+    "dev:simulation": "node scripts/dev.mjs --simulation",
+    "dev:hardware": "node scripts/dev.mjs --hardware",
     "dev:chatgpt": "node scripts/dev.mjs --chatgpt",
+    "demo": "node scripts/dev.mjs --demo",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint .",
