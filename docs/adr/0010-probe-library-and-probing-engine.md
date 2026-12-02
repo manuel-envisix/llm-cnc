@@ -64,6 +64,12 @@ for Y; return to the start XY. Work offsets are set at each contact
 (`packages/machine-core/src/probing.ts`). `rotation` touches the Y edge twice and only reports the angle. The work origin stays at the
 stock's front-left corner whichever corner is probed. All probe cycles are incremental (G91).
 
+### 4c. One layout for the 3D view and the twin (B-04)
+`probeLayout(profile, stock)` in `@envisix/shared` turns a profile into footprint, heights and
+placement. The simulator's contact geometry and the 3D mesh both come from it, so what is drawn is
+what the twin touches. A loose under-tool plate is drawn as a ghost under the tool only while
+positioning or probing, not during a job.
+
 ### 5. Agent-native
 Library management, selection, placement and probing are contract actions (ADR-0009). Probing
 actions that move the machine are `guarded`; library edits are `write`. A change publishes a

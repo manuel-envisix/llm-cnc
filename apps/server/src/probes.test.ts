@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { probeLayout, type ProbeProfile } from '@envisix/shared';
 import { loadConfig } from './config.ts';
 import { createHardwareAdapterFactory } from './hardware.ts';
 import { harness } from './test-harness.ts';
@@ -243,5 +244,37 @@ describe('XYZ corner probing (B-03)', () => {
     await h.act('install_tool', { toolId: 'vbit-adj' });
     const r = await h.act('probe_corner', { operation: 'xyz' });
     expect(r.json.error).toBe('TOOL_UNSUITABLE');
+  });
+});
+
+describe('probe in the 3D workspace (B-04)', () => {
+  it('the simulated contact is the layout the 3D view draws, and follows edits', async () => {
+    const h = harness();
+    await h.act('select_probe', { id: 'ottertools-xyz-90' });
+    const sim = h.ctx.runtime.sim!.adapter;
+    const stock = sim.stock!.placement;
+    const probes = async () => (await h.act('list_probes')).json.probes as ProbeProfile[];
+    let probe = (await probes()).find((p) => p.id === 'ottertools-xyz-90')!;
+    expect(sim.virtualTouchPlate).toEqual(probeLayout(probe, stock));
+    // Front-left corner: lips 10 mm beyond the stock edges, body 5 mm on the stock.
+    expect(sim.virtualTouchPlate).toMatchObject({
+      thicknessMm: 5,
+      heightMm: 8,
+      placement: { mode: 'fixed', x: stock.origin.x - 10 + 45, y: stock.origin.y - 10 + 45 },
+    });
+
+    const r = await h.act('save_probe', {
+      ...probe,
+      geometry: { ...probe.geometry, widthMm: 100, heightMm: 9 },
+      placement: { ...probe.placement, corner: 'back-right' },
+    });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    probe = (await probes()).find((p) => p.id === 'ottertools-xyz-90')!;
+    expect(sim.virtualTouchPlate).toEqual(probeLayout(probe, stock));
+    expect(sim.virtualTouchPlate).toMatchObject({
+      thicknessMm: 6,
+      footprint: { kind: 'rect', widthMm: 100 },
+      placement: { x: stock.origin.x + stock.size.x + 10 - 50 },
+    });
   });
 });

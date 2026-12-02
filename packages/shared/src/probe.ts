@@ -141,3 +141,69 @@ export function derivedProbeOffsets(p: Pick<ProbeProfile, 'type' | 'geometry'>) 
   }
   return { xMm: 0, yMm: 0, zMm: p.geometry.heightMm };
 }
+
+/** Stock box in the frame the probe is laid out in (origin = front-left bottom corner). */
+export interface ProbeStockBox {
+  origin: { x: number; y: number; z: number };
+  size: { x: number; y: number; z: number };
+}
+
+/**
+ * Where a probe physically is and what it looks like, from its profile: the simulator's contact
+ * geometry and the 3D view use this one layout, so what is drawn is what the twin touches.
+ */
+export interface ProbeLayout {
+  /** Height of the top contact face above the surface the probe rests on. */
+  thicknessMm: number;
+  /** Total body height; corner plate lips reach `heightMm − thicknessMm` below that surface. */
+  heightMm: number;
+  footprint:
+    { kind: 'circle'; radiusMm: number } | { kind: 'rect'; widthMm: number; lengthMm: number };
+  placement:
+    | { mode: 'under-tool' }
+    | { mode: 'fixed'; x: number; y: number; rotationDeg: number; base: 'stock' | 'table' };
+}
+
+/**
+ * Lays a probe out in the stock's frame. A corner plate rests with its lips on two stock edges,
+ * so its footprint reaches the lip width beyond them. `bed-fixed` positions are machine X/Y.
+ */
+export function probeLayout(probe: ProbeProfile, stock: ProbeStockBox): ProbeLayout {
+  const g = probe.geometry;
+  const thicknessMm = probe.type === 'xyz-corner' ? g.heightMm - g.recessDepthMm : g.heightMm;
+  const footprint: ProbeLayout['footprint'] =
+    probe.type === 'z-round'
+      ? { kind: 'circle', radiusMm: (g.diameterMm ?? 0) / 2 }
+      : { kind: 'rect', widthMm: g.widthMm ?? 0, lengthMm: g.lengthMm ?? 0 };
+  const place = probe.placement;
+  const o = stock.origin;
+  const base = { thicknessMm, heightMm: g.heightMm, footprint };
+  if (place.mode === 'under-tool') return { ...base, placement: { mode: 'under-tool' } };
+  if (place.mode === 'bed-fixed' || place.mode === 'stock-top') {
+    const onStock = place.mode === 'stock-top';
+    return {
+      ...base,
+      placement: {
+        mode: 'fixed',
+        x: (onStock ? o.x : 0) + place.xMm,
+        y: (onStock ? o.y : 0) + place.yMm,
+        rotationDeg: place.rotationDeg,
+        base: onStock ? 'stock' : 'table',
+      },
+    };
+  }
+  const w = g.widthMm ?? 0;
+  const l = g.lengthMm ?? 0;
+  const right = place.corner.endsWith('right');
+  const back = place.corner.startsWith('back');
+  return {
+    ...base,
+    placement: {
+      mode: 'fixed',
+      x: right ? o.x + stock.size.x + g.overhangMm.x - w / 2 : o.x - g.overhangMm.x + w / 2,
+      y: back ? o.y + stock.size.y + g.overhangMm.y - l / 2 : o.y - g.overhangMm.y + l / 2,
+      rotationDeg: 0,
+      base: 'stock',
+    },
+  };
+}

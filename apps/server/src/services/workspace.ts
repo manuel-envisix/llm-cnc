@@ -5,6 +5,7 @@ import {
   ProbeProfileSchema,
   type MachineProfile,
   type ProbeProfile,
+  probeLayout,
 } from '@envisix/shared';
 import { z } from 'zod';
 import type { SimProbe, StockPlacement } from '@envisix/simulator';
@@ -108,66 +109,9 @@ function measuredZPlate(thicknessMm: number) {
   });
 }
 
-/**
- * Converts a probe profile into the simulator's probe: physical geometry (not the calibrated
- * offsets) at its placement in the physical frame. A corner plate rests with its lips on two stock
- * edges, so its footprint reaches the lip width beyond them.
- */
+/** The simulator's probe: the same layout the 3D view draws (`probeLayout`). */
 export function simulatedProbe(probe: ProbeProfile, stock: StockPlacement): SimProbe {
-  const g = probe.geometry;
-  const thicknessMm = probe.type === 'xyz-corner' ? g.heightMm - g.recessDepthMm : g.heightMm;
-  const footprint: NonNullable<SimProbe['footprint']> =
-    probe.type === 'z-round'
-      ? { kind: 'circle', radiusMm: (g.diameterMm ?? 0) / 2 }
-      : { kind: 'rect', widthMm: g.widthMm ?? 0, lengthMm: g.lengthMm ?? 0 };
-  const place = probe.placement;
-  const o = stock.origin;
-  if (place.mode === 'under-tool')
-    return { thicknessMm, heightMm: g.heightMm, footprint, placement: { mode: 'under-tool' } };
-  if (place.mode === 'bed-fixed') {
-    return {
-      thicknessMm,
-      heightMm: g.heightMm,
-      footprint,
-      placement: {
-        mode: 'fixed',
-        x: place.xMm,
-        y: place.yMm,
-        rotationDeg: place.rotationDeg,
-        base: 'table',
-      },
-    };
-  }
-  if (place.mode === 'stock-top') {
-    return {
-      thicknessMm,
-      heightMm: g.heightMm,
-      footprint,
-      placement: {
-        mode: 'fixed',
-        x: o.x + place.xMm,
-        y: o.y + place.yMm,
-        rotationDeg: place.rotationDeg,
-        base: 'stock',
-      },
-    };
-  }
-  const w = g.widthMm ?? 0;
-  const l = g.lengthMm ?? 0;
-  const right = place.corner.endsWith('right');
-  const back = place.corner.startsWith('back');
-  return {
-    thicknessMm,
-    heightMm: g.heightMm,
-    footprint,
-    placement: {
-      mode: 'fixed',
-      x: right ? o.x + stock.size.x + g.overhangMm.x - w / 2 : o.x - g.overhangMm.x + w / 2,
-      y: back ? o.y + stock.size.y + g.overhangMm.y - l / 2 : o.y - g.overhangMm.y + l / 2,
-      rotationDeg: 0,
-      base: 'stock',
-    },
-  };
+  return probeLayout(probe, stock);
 }
 
 export interface WorkspaceState {

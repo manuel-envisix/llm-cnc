@@ -255,12 +255,14 @@ function ProbeEditor({
           Physical dimensions (mm) — for the 3D view and simulated contact
         </legend>
         <div className="grid grid-cols-3 gap-2">
-          {p.type === 'z-round'
-            ? field('Diameter', p.geometry.diameterMm, (v) => geo({ diameterMm: v }))
-            : [
-                field('Width X', p.geometry.widthMm, (v) => geo({ widthMm: v })),
-                field('Length Y', p.geometry.lengthMm, (v) => geo({ lengthMm: v })),
-              ]}
+          {p.type === 'z-round' ? (
+            field('Diameter', p.geometry.diameterMm, (v) => geo({ diameterMm: v }))
+          ) : (
+            <>
+              {field('Width X', p.geometry.widthMm, (v) => geo({ widthMm: v }))}
+              {field('Length Y', p.geometry.lengthMm, (v) => geo({ lengthMm: v }))}
+            </>
+          )}
           {field('Height', p.geometry.heightMm, (v) => geo({ heightMm: v }))}
           {corner &&
             field(
@@ -398,10 +400,10 @@ function ProbeEditor({
             </select>
           </label>
         ) : (
-          [
-            field('Centre X', p.placement.xMm, (v) => plc({ xMm: v })),
-            field('Centre Y', p.placement.yMm, (v) => plc({ yMm: v })),
-          ]
+          <>
+            {field('Centre X', p.placement.xMm, (v) => plc({ xMm: v }))}
+            {field('Centre Y', p.placement.yMm, (v) => plc({ yMm: v }))}
+          </>
         )}
         {field('Rotation °', p.placement.rotationDeg, (v) => plc({ rotationDeg: v }))}
       </fieldset>

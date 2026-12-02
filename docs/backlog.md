@@ -72,7 +72,7 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Acceptance: simulated XYZ probe sets X/Y/Z zero to the true stock corner within 0.05 mm
   for 3 mm and 6 mm tools; X/Y probing refused for a Z-only probe (UI and agent); emulator test.
 
-### B-04 Probe in the 3D workspace
+### B-04 Probe in the 3D workspace — done
 - Geometry generated from the profile (circle/rectangle/recessed corner), placed on the stock top,
   at a corner/edge or fixed on the bed; rotation; dimensions and effective offsets labelled.
 - Edits update the view and the simulated contact geometry immediately.

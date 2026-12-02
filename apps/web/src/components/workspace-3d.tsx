@@ -1,7 +1,8 @@
-import { homedMachinePosition } from '@envisix/shared';
+import { homedMachinePosition, probeLayout, type ProbeStockBox } from '@envisix/shared';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { probeMesh, probeSummary } from '@/components/probe-mesh';
 import { api } from '@/lib/api';
 import type { HeightmapPayload, Preview, ServerState, Vec3 } from '@/lib/types';
 import { useStore } from '@/state/store';
@@ -23,6 +24,7 @@ interface SceneRefs {
   controls: OrbitControls;
   envelope: THREE.Group;
   stock: THREE.Group;
+  probe: THREE.Group;
   toolpath: THREE.Group;
   tool: THREE.Group;
   mcs: THREE.AxesHelper;
@@ -86,6 +88,7 @@ export function Workspace3D() {
     const groups = {
       envelope: new THREE.Group(),
       stock: new THREE.Group(),
+      probe: new THREE.Group(),
       toolpath: new THREE.Group(),
       tool: new THREE.Group(),
     };
@@ -408,6 +411,54 @@ export function Workspace3D() {
     if (tip) r.tool.position.set(tip.x, tip.y, tip.z);
   }, [tip, toolDia]);
 
+  // ---- probe (B-04): the active probe's geometry where the twin touches it ----
+  const activeProbe = state?.workspace.probes?.find((p) => p.id === state.workspace.activeProbeId);
+  const probeKey = activeProbe ? JSON.stringify(activeProbe) : '';
+  const stockBox: ProbeStockBox | null = simStock
+    ? { origin: simStock.origin, size: simStock.size }
+    : liveStock && workpiece
+      ? {
+          origin: { x: wx ?? 0, y: wy ?? 0, z: (wz ?? 0) - workpiece.thicknessMm },
+          size: { x: workpiece.widthMm, y: workpiece.depthMm, z: workpiece.thicknessMm },
+        }
+      : null;
+  const stockKey = stockBox ? JSON.stringify(stockBox) : '';
+  const underTool = activeProbe?.placement.mode === 'under-tool';
+  const needsStock = activeProbe?.placement.mode.startsWith('stock') ?? false;
+  const [tipX, tipY] = underTool && tip ? [tip.x, tip.y] : [0, 0];
+  // A loose plate is only under the tool while positioning and probing, not during a job.
+  const machineState = state?.machine.state;
+  const plateInUse = ['IDLE', 'JOGGING', 'PROBING'].includes(machineState ?? '');
+  const probeVisible = Boolean(
+    activeProbe && (!needsStock || stockBox) && (!underTool || (tip && plateInUse)),
+  );
+  useEffect(() => {
+    const r = refs.current;
+    if (!r) return;
+    disposeChildren(r.probe);
+    if (!probeKey || !probeVisible) return;
+    const probe = JSON.parse(probeKey) as NonNullable<typeof activeProbe>;
+    const box: ProbeStockBox = stockKey
+      ? (JSON.parse(stockKey) as ProbeStockBox)
+      : { origin: { x: 0, y: 0, z: tableZ }, size: { x: 0, y: 0, z: 0 } };
+    const layout = probeLayout(probe, box);
+    const stockTop = box.origin.z + box.size.z;
+    const onStock = (x: number, y: number) =>
+      x >= box.origin.x &&
+      x <= box.origin.x + box.size.x &&
+      y >= box.origin.y &&
+      y <= box.origin.y + box.size.y;
+    const place = layout.placement;
+    const mesh = probeMesh(probe, layout, place.mode === 'under-tool');
+    if (place.mode === 'under-tool') {
+      mesh.position.set(tipX, tipY, stockKey && onStock(tipX, tipY) ? stockTop : tableZ);
+    } else {
+      mesh.position.set(place.x, place.y, place.base === 'stock' ? stockTop : tableZ);
+      mesh.rotation.z = (place.rotationDeg * Math.PI) / 180;
+    }
+    r.probe.add(mesh);
+  }, [probeKey, stockKey, probeVisible, tipX, tipY, tableZ]);
+
   const errors = preview?.report.diagnostics.filter((d) => d.severity === 'error').length ?? 0;
   return (
     <div
@@ -450,6 +501,17 @@ export function Workspace3D() {
         )}
         {!isSim && workpiece && !liveStock && (
           <div className="text-muted-foreground">Workpiece shown after Zero X/Y</div>
+        )}
+        {activeProbe && (
+          <div className="text-[#b06ad9]" data-testid="workspace-probe">
+            <div>
+              Probe · {activeProbe.name} · {probeSummary(activeProbe).size}
+            </div>
+            <div data-testid="workspace-probe-offsets">
+              Offsets {probeSummary(activeProbe).offsets} mm
+              {needsStock && !stockBox && ' · placed when the stock is known'}
+            </div>
+          </div>
         )}
         {!state?.profile.safety.zEnvelopeTrusted && (
           <div className="text-warn">Dashed envelope: Z travel not verified</div>
