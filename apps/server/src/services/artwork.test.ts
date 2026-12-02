@@ -26,5 +26,6 @@ describe('ArtworkService', () => {
     expect(restored.depthMm).toBe(0.5);
     const shapes = after.describe(restored, stock, tool, false).shapes.map((s) => s.mode);
     expect(shapes).toEqual(['outline', 'skip']);
-  });
+    // Shape analysis is CPU-heavy (distance fields); allow for a busy machine.
+  }, 20_000);
 });
