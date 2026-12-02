@@ -111,7 +111,7 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 
 ## P2 — Hardware fidelity and diagnostics
 
-### B-10 GRBL session recorder and replay
+### B-10 GRBL session recorder and replay — done (real-machine fixture pending, open question S5)
 - Record outgoing lines, responses, status reports, alarms, timestamps and connection events in
   hardware mode (opt-in, local files). Replay transport for tests without hardware.
 - Acceptance: a recorded session from the real machine replays through `GrblMachineAdapter` in a

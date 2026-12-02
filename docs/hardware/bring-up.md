@@ -37,6 +37,10 @@ $env:ENVISIX_MACHINE_MODE='hardware'; $env:ENVISIX_SERIAL_PORT='COM3'; pnpm dev
 profile's FTDI FT230X `0403:6015` is suggested).
 On Linux use `/dev/ttyUSB0` (user in group `dialout`) or `docker compose --profile hardware up`.
 
+To keep a record of what was sent and answered (recommended for the first sessions), also set
+`$env:ENVISIX_GRBL_RECORD_DIR='data/grbl-sessions'`. Each connection is written as a JSON Lines file
+that tests can replay; see [simulator gaps](simulator-gaps.md#recording-a-real-session).
+
 ## 2. First connection (no motion)
 
 1. Spindle **off** at its own switch. Hand on the E-stop.

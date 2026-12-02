@@ -58,6 +58,8 @@ connect or arm anything.
 
 To start directly in live mode, set `ENVISIX_MACHINE_MODE=hardware` and `ENVISIX_SERIAL_PORT` before
 `pnpm dev` (PowerShell: `$env:ENVISIX_MACHINE_MODE='hardware'; $env:ENVISIX_SERIAL_PORT='COM3'`).
+Set `ENVISIX_GRBL_RECORD_DIR` to record every GRBL session for replay in tests; what the twin
+cannot reproduce is listed in [simulator gaps](docs/hardware/simulator-gaps.md).
 
 ## Agent (chat, AI providers, MCP)
 

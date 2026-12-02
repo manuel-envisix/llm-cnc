@@ -2,7 +2,11 @@
  * Hardware mode, end to end, against the GRBL emulator: the real GRBL protocol adapter talks to the
  * digital twin through a line-level transport. No serial port is opened.
  */
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { JONAS_DEMO_SPEC } from '@envisix/cam';
+import { parseSession } from '@envisix/grbl-adapter';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from './config.ts';
 import { createHardwareAdapterFactory } from './hardware.ts';
@@ -143,5 +147,32 @@ describe('hardware mode (GRBL emulator)', () => {
     }
     expect(execution?.status, JSON.stringify(execution)).toBe('completed');
     expect(execution.completedLines).toBe(execution.totalLines);
+  }, 120_000);
+
+  it('records the GRBL session when ENVISIX_GRBL_RECORD_DIR is set (B-10)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'envisix-grbl-'));
+    try {
+      const env = {
+        ENVISIX_MACHINE_MODE: 'hardware',
+        ENVISIX_SERIAL_PORT: 'emulator',
+        ENVISIX_GRBL_RECORD_DIR: dir,
+      };
+      const h = harness(env, {
+        createHardwareAdapter: await createHardwareAdapterFactory(loadConfig(env)),
+      });
+      await h.act('arm_hardware', { armed: true });
+      expect((await h.act('connect_machine', {}, { advanceMs: 2_000 })).status).toBe(200);
+      await h.act('home_machine', {}, { advanceMs: 60_000 });
+      await h.act('disconnect_machine');
+      const files = readdirSync(dir).filter((f) => f.endsWith('.jsonl'));
+      expect(files).toHaveLength(1);
+      const session = parseSession(readFileSync(join(dir, files[0]!), 'utf8'));
+      expect(session.events[0]).toMatchObject({ k: 'open' });
+      expect(session.events.some((e) => e.k === 'tx' && e.d === '$H')).toBe(true);
+      expect(session.events.some((e) => e.k === 'rx' && e.d.startsWith('<'))).toBe(true);
+      expect(session.events.at(-1)).toMatchObject({ k: 'close', reason: 'requested' });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }, 120_000);
 });
