@@ -107,6 +107,7 @@ import {
 } from "@/lib/chat-paths";
 import { TAB_ID } from "@/lib/tab-id";
 import { stagePastedArtwork } from "@/lib/pasted-artwork";
+import { AiStatusBadge } from "./AiStatusBadge";
 
 // Module scope on purpose: CoreAgentKitRoot memoizes the client on its options, so
 // a new callback each render would rebuild the client and drop the stream.
@@ -1401,6 +1402,8 @@ function ChatCanvas({
 
   const toolbar = useMemo(
     () => (
+      <>
+        <AiStatusBadge />
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
@@ -1418,6 +1421,7 @@ function ChatCanvas({
         </TooltipTrigger>
         <TooltipContent>{t("settings.workspaceTitle")}</TooltipContent>
       </Tooltip>
+      </>
     ),
     [setWorkspaceOpen, t, workspaceOpen],
   );

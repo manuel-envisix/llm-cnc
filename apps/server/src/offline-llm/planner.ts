@@ -360,7 +360,7 @@ export function plan(input: PlannerInput): PlannerDecision {
 
   return {
     kind: 'reply',
-    text: 'I am the offline Envisix agent (no AI model configured). I can: "set up the machine", "engrave \\"JONAS\\" centered, 3 mm deep", "run it", "approve", "start the job", "status", "hold", "stop". Configure an AI provider in Settings for free-form requests.',
+    text: 'I am the offline Envisix agent (no AI model configured). I can: "set up the machine", "engrave \\"JONAS\\" centered, 3 mm deep", "run it", "approve", "start the job", "status", "hold", "stop". For free-form requests connect ChatGPT or another AI: the "Connect AI" link at the top of this chat, or Settings → Model (http://127.0.0.1:4200/settings/model), then pick that model in the chat.',
   };
 }
 

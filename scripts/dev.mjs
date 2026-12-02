@@ -119,7 +119,9 @@ const children = services
     const child = spawn(s.command, s.args, {
       cwd: root,
       env: { ...process.env, ...s.env },
-      shell: process.platform === 'win32',
+      // pnpm is a .cmd shim on Windows and needs a shell; node itself must not go through one
+      // (its path, "C:\Program Files\nodejs\node.exe", would be split at the space).
+      shell: process.platform === 'win32' && s.command === 'pnpm',
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const prefix = `[${s.name}] `;
