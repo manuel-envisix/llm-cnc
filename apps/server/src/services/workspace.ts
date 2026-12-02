@@ -114,6 +114,16 @@ export function simulatedProbe(probe: ProbeProfile, stock: StockPlacement): SimP
   return probeLayout(probe, stock);
 }
 
+/**
+ * Each simulated tool sits a little differently in the collet (−5…+5 mm, fixed per tool id), so a
+ * tool change really changes the tip height and Z has to be re-referenced or measured (B-05).
+ */
+export function simulatedStickOut(toolId: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < toolId.length; i++) h = Math.imul(h ^ toolId.charCodeAt(i), 16777619) >>> 0;
+  return Math.round(((h % 1001) / 100 - 5) * 100) / 100;
+}
+
 export interface WorkspaceState {
   workpiece: Workpiece;
   tools: ToolRecord[];
@@ -386,7 +396,7 @@ export class WorkspaceService {
     if (tool) {
       this.runtime.sim?.adapter.setTool({
         diameterMm: tool.diameterMm,
-        lengthOffsetMm: 0,
+        lengthOffsetMm: simulatedStickOut(tool.id),
         ...(tool.type === 'v-bit' && tool.angleDeg
           ? { angleDeg: tool.angleDeg, tipDiameterMm: tool.tipDiameterMm ?? 0 }
           : {}),

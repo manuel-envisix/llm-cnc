@@ -410,6 +410,14 @@ export const ACTIONS = {
     safety: 'guarded',
     schema: z.object({ operation: z.enum(['xyz', 'xy', 'rotation']).default('xyz') }),
   }),
+  measure_tool_length: action({
+    name: 'measure_tool_length',
+    title: 'Measure tool length (tool setter)',
+    description:
+      'Measures the installed tool on the tool setter: a probe in the library placed fixed on the bed (probeId, or the only one). With Z referenced on the workpiece it records the setter height for that tool. After a tool change it measures the new tool and sets work Z so the workpiece surface stays Z0, without re-probing the workpiece. Never changes X/Y. Needs X/Y homed. The tool travels to the setter at its current height: raise it above clamps and the stock first. Moves the machine.',
+    safety: 'guarded',
+    schema: z.object({ probeId: z.string().optional() }),
+  }),
   feed_hold: action({
     name: 'feed_hold',
     title: 'Feed hold',

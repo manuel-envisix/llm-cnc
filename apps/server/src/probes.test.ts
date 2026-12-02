@@ -278,3 +278,108 @@ describe('probe in the 3D workspace (B-04)', () => {
     });
   });
 });
+
+describe('tool length measurement on a fixed tool setter (B-05)', () => {
+  const setter = {
+    id: 'tool-setter',
+    name: 'Tool setter',
+    type: 'z-round',
+    geometry: { diameterMm: 30, heightMm: 20 },
+    offsets: { xMm: 0, yMm: 0, zMm: 20 },
+    probing: { feedRateMmPerMin: 100, maxDistanceMm: 60, retractMm: 2 },
+    axes: ['Z'],
+    contact: 'normally-open',
+    placement: { mode: 'bed-fixed', xMm: -40, yMm: -60 },
+  };
+
+  /** Homed, X/Y zeroed on the stock corner, Z referenced on the stock with the loose plate. */
+  const referenced = async () => {
+    const h = harness();
+    expect((await h.act('save_probe', setter)).status).toBe(200);
+    await h.act('connect_machine', {}, { advanceMs: 2_000 });
+    await h.act('home_machine', {}, { advanceMs: 60_000 });
+    await h.act('sim_goto_stock_corner', {}, { advanceMs: 30_000 });
+    await h.advance(1_000);
+    await h.act('set_work_zero', { axes: ['X', 'Y'] }, { advanceMs: 500 });
+    const z = await h.act('probe_z', {}, { advanceMs: 90_000 });
+    expect(z.status, JSON.stringify(z.json)).toBe(200);
+    await raise(h);
+    return h;
+  };
+  /** The operator lifts the tool above clamps and the stock before going to the setter. */
+  const raise = (h: ReturnType<typeof harness>) =>
+    h.act('jog_machine', { distance: { Z: 30 }, feedRateMmPerMin: 600 }, { advanceMs: 10_000 });
+  /** Work Z of the tip minus its true height above the stock top: 0 when Z is right. */
+  const zError = async (h: ReturnType<typeof harness>) => {
+    const pos = (await h.act('get_machine_position')).json;
+    const stock = h.ctx.runtime.sim!.adapter.stock!.placement;
+    return pos.work.z - (pos.simulatedToolTip.z - (stock.origin.z + stock.size.z));
+  };
+  const measure = (h: ReturnType<typeof harness>) =>
+    h.act('measure_tool_length', {}, { advanceMs: 120_000 });
+
+  it('keeps the workpiece surface at Z0 across a tool change', async () => {
+    const h = await referenced();
+    expect(Math.abs(await zError(h))).toBeLessThan(0.05);
+    const before = (await h.act('get_machine_position')).json;
+
+    const first = await measure(h);
+    expect(first.status, JSON.stringify(first.json)).toBe(200);
+    expect(first.json.mode).toBe('reference');
+
+    // Tool change: the 6 mm end mill sits differently in the collet; Z is no longer referenced.
+    await h.act('install_tool', { toolId: 'em-6' });
+    expect((await h.act('get_machine_position')).json.flags.zReferenced).toBe(false);
+    expect(Math.abs(await zError(h))).toBeGreaterThan(1);
+
+    const second = await measure(h);
+    expect(second.status, JSON.stringify(second.json)).toBe(200);
+    expect(second.json.mode).toBe('compensated');
+    expect(second.json.previousToolId).toBe('em-3');
+    const after = (await h.act('get_machine_position')).json;
+    expect(after.flags.zReferenced).toBe(true);
+    expect(Math.abs(await zError(h))).toBeLessThan(0.05);
+    // X/Y work offsets untouched; the tool is back where it started.
+    expect(after.work.x).toBeCloseTo(before.work.x, 3);
+    expect(after.work.y).toBeCloseTo(before.work.y, 3);
+  });
+
+  it('is refused without a Z reference to carry over', async () => {
+    const h = harness();
+    await h.act('save_probe', setter);
+    await h.act('connect_machine', {}, { advanceMs: 2_000 });
+    await h.act('home_machine', {}, { advanceMs: 60_000 });
+    const r = await measure(h);
+    expect(r.status).not.toBe(200);
+    expect(JSON.stringify(r.json)).toMatch(/Reference Z on the workpiece first/);
+  });
+
+  it('a new Z reference on the stock makes the old setter measurement stale', async () => {
+    const h = await referenced();
+    expect((await measure(h)).status).toBe(200);
+    await h.act('install_tool', { toolId: 'em-6' });
+    // Re-referencing on the stock instead of on the setter starts a new lineage …
+    await h.act('sim_goto_stock_corner', {}, { advanceMs: 30_000 });
+    await h.act(
+      'jog_machine',
+      { distance: { Z: -30 }, feedRateMmPerMin: 600 },
+      { advanceMs: 10_000 },
+    );
+    await h.advance(1_000);
+    const z = await h.act('probe_z', {}, { advanceMs: 90_000 });
+    expect(z.status, JSON.stringify(z.json)).toBe(200);
+    await raise(h);
+    await h.act('install_tool', { toolId: 'em-3' });
+    // … so the setter value measured with em-3 under the old reference is not reused.
+    expect((await measure(h)).status).not.toBe(200);
+  });
+
+  it('needs the operator approval for the agent and a tool setter in the library', async () => {
+    const h = await referenced();
+    expect((await h.act('measure_tool_length', {}, { as: 'agent' })).json.error).toBe(
+      'APPROVAL_REQUIRED',
+    );
+    await h.act('delete_probe', { id: 'tool-setter' });
+    expect((await measure(h)).json.error).toBe('NO_TOOL_SETTER');
+  });
+});

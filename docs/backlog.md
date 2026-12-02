@@ -78,7 +78,7 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Edits update the view and the simulated contact geometry immediately.
 - Acceptance: E2E changes a dimension and sees the 3D label update; simulated contact follows.
 
-### B-05 Tool length measurement on a fixed probe
+### B-05 Tool length measurement on a fixed probe — done
 - Separate operation from workpiece referencing: measures the tool against a fixed bed probe and
   keeps the work Z origin across tool changes; never overwrites the workpiece origin.
 - Acceptance: scenario: reference Z on stock, change tool, measure on the fixed probe, Z of the

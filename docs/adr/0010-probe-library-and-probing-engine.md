@@ -70,6 +70,30 @@ placement. The simulator's contact geometry and the 3D mesh both come from it, s
 what the twin touches. A loose under-tool plate is drawn as a ghost under the tool only while
 positioning or probing, not during a job.
 
+### 4d. Tool length on a fixed tool setter (B-05)
+The tool setter is a library probe with placement "Fixed on the bed" (machine X/Y, so X/Y must be
+homed). `measure_tool_length` (guarded) has two cases:
+
+- **Z referenced on the workpiece:** measure the tool on the setter and record the setter's work Z.
+  No offset is written.
+- **After a tool change (Z not referenced):** measure the new tool and write work Z = the recorded
+  setter work Z at the contact. The workpiece surface stays Z0, X/Y are never written.
+
+The recorded value belongs to the Z reference it was measured under. A new Z reference made by
+other means (probe on the stock, manual Z zero), homing, an alarm, a reset or a console command
+makes it stale; the tool is then measured again after referencing Z on the workpiece.
+
+We re-derive the G54 Z offset instead of using a GRBL tool length offset (`G43.1`): GRBL drops the
+TLO on reset and at program end, and jobs may contain `G49`. The effect on the workpiece origin is
+the same: its physical position does not move.
+
+The tool travels to the setter at its current height and never lowers before it arrives: without
+a Z switch the top of the Z travel is unknown, so the operator raises the tool above clamps and
+the stock first (stated in the UI and the action description).
+
+In the simulator every tool has its own stick-out (−5…+5 mm, fixed per tool id), so a tool
+change really moves the tip.
+
 ### 5. Agent-native
 Library management, selection, placement and probing are contract actions (ADR-0009). Probing
 actions that move the machine are `guarded`; library edits are `write`. A change publishes a

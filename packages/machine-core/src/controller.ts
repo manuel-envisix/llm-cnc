@@ -78,6 +78,28 @@ export interface ExecutionGrant {
   executionContextKey: string;
 }
 
+/** Tool length measurement on a fixed tool setter (B-05). */
+export interface ToolLengthRequest {
+  probeId: string;
+  /** Centre of the tool setter, machine X/Y. */
+  position: { x: number; y: number };
+  feedRateMmPerMin: number;
+  maxDistanceMm: number;
+  retractMm: number;
+}
+
+export interface ToolLengthResult {
+  /** reference: setter height recorded for the referenced tool; compensated: work Z restored. */
+  mode: 'reference' | 'compensated';
+  contactMachineZ: number;
+  /** Work Z of the setter's contact face. */
+  setterWorkZ: number;
+  zReferenceId: number;
+  /** compensated: the new tool's tip is this much lower (+) or higher (−) than the previous one. */
+  lengthDeltaMm?: number;
+  previousToolId?: string | null;
+}
+
 /** XYZ corner probing with a corner touch plate. */
 export interface CornerProbeRequest {
   /** xyz: set X, Y and Z; xy: touch Z only for height, set X and Y; rotation: measure only. */
@@ -167,6 +189,18 @@ export class MachineController {
   private referenceSeq = 0;
   private workOffsetId: number | null = null;
   private zReferenceId: number | null = null;
+  /** The last Z reference established on the workpiece (kept across tool changes). */
+  private lastZReferenceId: number | null = null;
+  /**
+   * Tool setter reference (B-05): work Z of the setter's contact face, measured with a tool whose Z
+   * was referenced on the workpiece. Valid while that reference lineage holds and position is kept.
+   */
+  private toolSetter: {
+    probeId: string;
+    workZ: number;
+    zReferenceId: number;
+    toolId: string | null;
+  } | null = null;
   private installedToolId: string | null = null;
   private program: MachineSnapshot['program'] = null;
 
@@ -433,7 +467,7 @@ export class MachineController {
       }
       if (axes.includes('Z')) {
         this.flags.zReferenced = true;
-        this.zReferenceId = ++this.referenceSeq;
+        this.zReferenceId = this.lastZReferenceId = ++this.referenceSeq;
       }
       this.adapter.requestStatus();
       this.emit();
@@ -511,6 +545,7 @@ export class MachineController {
           this.flags.zReferenced = false;
           this.flags.workOffsetValid = false;
           this.zReferenceId = this.workOffsetId = null;
+          this.toolSetter = null;
           this.xZeroed = this.yZeroed = false;
           if (/^\s*\$H/i.test(trimmed)) this.flags.xyHomed = false;
           this.emit();
@@ -583,7 +618,7 @@ export class MachineController {
           await this.adapter.probe({ axis: 'Z', travelMm: -travel, feedRateMmPerMin: feed });
           await this.adapter.setWorkOffset({ wcs: this.activeWcs, values: { Z: plate } });
           this.flags.zReferenced = true;
-          this.zReferenceId = ++this.referenceSeq;
+          this.zReferenceId = this.lastZReferenceId = ++this.referenceSeq;
           if (retract > 0) {
             this.activity = 'jogging';
             await this.adapter.jog({
@@ -599,6 +634,142 @@ export class MachineController {
         }
       },
       { touchPlateThicknessMm: plate, maxTravelMm: travel },
+    );
+  }
+
+  /**
+   * Tool length measurement on a fixed tool setter (B-05, ADR-0010). With Z referenced on the
+   * workpiece it records the setter's work Z; after a tool change it measures the new tool and sets
+   * work Z so the setter reads the same again: the workpiece surface stays Z0. Never writes X/Y.
+   * The tool travels to the setter at its current height (it never lowers before arriving).
+   */
+  async measureToolLength(
+    ctx: CommandContext,
+    request: ToolLengthRequest,
+  ): Promise<ToolLengthResult> {
+    this.authorize('probe', ctx);
+    const { maxDistanceMm, retractMm, feedRateMmPerMin, position } = request;
+    if (
+      !(maxDistanceMm > 0 && maxDistanceMm <= 100) ||
+      !(retractMm > 0 && retractMm <= 50) ||
+      !(feedRateMmPerMin > 0)
+    ) {
+      this.reject('probe', 'INVALID_REQUEST', 'Invalid tool setter parameters', ctx.actor);
+    }
+    if (!this.flags.xyHomed) {
+      this.reject(
+        'probe',
+        'NOT_READY',
+        'Home X/Y first: the tool setter position is in machine coordinates',
+        ctx.actor,
+      );
+    }
+    const start = this.status?.mpos;
+    const wco = this.status?.wco;
+    if (!start || !wco) this.reject('probe', 'NOT_READY', 'No machine position', ctx.actor);
+    const env = machineEnvelope(this.profile);
+    if (
+      position.x < env.X.min ||
+      position.x > env.X.max ||
+      position.y < env.Y.min ||
+      position.y > env.Y.max
+    ) {
+      this.reject(
+        'probe',
+        'OUT_OF_ENVELOPE',
+        `Tool setter position ${position.x}/${position.y} is outside the machine travel`,
+        ctx.actor,
+      );
+    }
+    const referencing = this.flags.zReferenced;
+    const ref = this.toolSetter;
+    if (
+      !referencing &&
+      (!ref || ref.probeId !== request.probeId || ref.zReferenceId !== this.lastZReferenceId)
+    ) {
+      this.reject(
+        'probe',
+        'NOT_READY',
+        'Reference Z on the workpiece first, then measure that tool on the tool setter. After a tool change, measuring the new tool here restores Z.',
+        ctx.actor,
+      );
+    }
+    return this.serialize(
+      'probe',
+      ctx,
+      async () => {
+        this.activity = 'probing';
+        this.setState('PROBING');
+        const feed = Math.min(feedRateMmPerMin, this.profile.axes.Z.maxRateMmPerMin);
+        const zFeed = this.profile.axes.Z.maxRateMmPerMin;
+        const xyFeed = Math.min(
+          this.profile.axes.X.maxRateMmPerMin,
+          this.profile.axes.Y.maxRateMmPerMin,
+          1500,
+        );
+        const move = async (target: Partial<Record<Axis, number>>, f: number) => {
+          await this.adapter.jog({ machineTarget: target, feedRateMmPerMin: f });
+          await this.waitForIdle();
+        };
+        try {
+          await move({ X: position.x, Y: position.y }, xyFeed);
+          if (!referencing) {
+            // The new tool has no Z reference until it touches the setter.
+            this.flags.zReferenced = false;
+            this.zReferenceId = null;
+          }
+          const contact = (
+            await this.adapter.probe({
+              axis: 'Z',
+              travelMm: -maxDistanceMm,
+              feedRateMmPerMin: feed,
+            })
+          ).position;
+          let result: ToolLengthResult;
+          if (referencing) {
+            const workZ = contact.z - wco!.z;
+            this.toolSetter = {
+              probeId: request.probeId,
+              workZ,
+              zReferenceId: this.zReferenceId!,
+              toolId: this.installedToolId,
+            };
+            result = {
+              mode: 'reference',
+              contactMachineZ: contact.z,
+              setterWorkZ: workZ,
+              zReferenceId: this.zReferenceId!,
+            };
+          } else {
+            await this.adapter.setWorkOffset({ wcs: this.activeWcs, values: { Z: ref!.workZ } });
+            this.flags.zReferenced = true;
+            this.zReferenceId = this.lastZReferenceId = ++this.referenceSeq;
+            const previousToolId = ref!.toolId;
+            this.toolSetter = {
+              ...ref!,
+              zReferenceId: this.zReferenceId,
+              toolId: this.installedToolId,
+            };
+            result = {
+              mode: 'compensated',
+              contactMachineZ: contact.z,
+              setterWorkZ: ref!.workZ,
+              zReferenceId: this.zReferenceId,
+              // Tip-height difference to the tool the setter was last measured with (+ = longer).
+              lengthDeltaMm: contact.z - wco!.z - ref!.workZ,
+              previousToolId,
+            };
+          }
+          await move({ Z: Math.max(start!.z, contact.z + retractMm) }, zFeed);
+          await move({ X: start!.x, Y: start!.y }, xyFeed);
+          return result;
+        } finally {
+          this.activity = 'none';
+          this.adapter.requestStatus();
+          this.emit();
+        }
+      },
+      { probeId: request.probeId, referencing },
     );
   }
 
@@ -683,7 +854,7 @@ export class MachineController {
               values: { Z: workZAtContact(request.offsets.zMm) },
             });
             this.flags.zReferenced = true;
-            this.zReferenceId = ++this.referenceSeq;
+            this.zReferenceId = this.lastZReferenceId = ++this.referenceSeq;
             result.zReferenceId = this.zReferenceId;
           }
           const safeZ = zContact.z + retractMm + clearance;
@@ -1041,6 +1212,7 @@ export class MachineController {
     this.flags = { ...CLEARED_FLAGS, statusFresh: fresh };
     this.xZeroed = this.yZeroed = false;
     this.workOffsetId = this.zReferenceId = null;
+    this.toolSetter = null;
   }
 
   private startPolling(): void {

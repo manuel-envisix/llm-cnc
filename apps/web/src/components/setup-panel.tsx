@@ -246,6 +246,7 @@ function ZReference({ state }: { state: ServerState }) {
             </Button>
           </div>
           <CornerProbe state={state} available={available} />
+          <ToolSetter state={state} available={available} />
         </div>
       ) : (
         <div className="space-y-2 pl-6">
@@ -305,6 +306,49 @@ function CornerProbe({ state, available }: { state: ServerState; available: bool
       <p className="text-right text-[11px] text-muted-foreground">
         Plate on the {corner} stock corner, tool above the middle of the plate. The tool moves
         around the plate: keep clamps clear.
+      </p>
+    </div>
+  );
+}
+
+/** Tool length measurement on a fixed tool setter (B-05), shown when the library has one. */
+function ToolSetter({ state, available }: { state: ServerState; available: boolean }) {
+  const { act } = useStore();
+  const [pending, setPending] = useState(false);
+  const setters = (state.workspace.probes ?? []).filter(
+    (p) => p.placement.mode === 'bed-fixed' && p.axes.includes('Z'),
+  );
+  const setter = setters[0];
+  if (!setter) return null;
+  const referenced = state.machine.flags.zReferenced;
+
+  async function run() {
+    setPending(true);
+    try {
+      await act(() => api.action('measure_tool_length', { probeId: setter!.id }));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-end gap-2">
+        <span className="text-xs text-muted-foreground">{setter.name}</span>
+        <Button
+          size="sm"
+          variant={referenced ? 'ghost' : 'default'}
+          disabled={!available || pending || !state.machine.flags.xyHomed}
+          onClick={() => void run()}
+        >
+          Measure tool
+        </Button>
+      </div>
+      <p className="text-right text-[11px] text-muted-foreground">
+        {referenced
+          ? 'Records the tool setter height for this tool. After a tool change, measuring the new tool restores Z without probing the workpiece.'
+          : 'After a tool change: measures the new tool and restores Z (needs a measurement with the previous tool).'}{' '}
+        The tool travels at its current height: raise it above clamps and the stock first.
       </p>
     </div>
   );

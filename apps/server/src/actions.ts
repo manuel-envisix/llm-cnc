@@ -817,6 +817,33 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
         retractMm: probe.probing.retractMm,
       });
     },
+    measure_tool_length: async ({ probeId }, actor) => {
+      const setters = workspace
+        .listProbes()
+        .filter((p) => p.placement.mode === 'bed-fixed' && p.axes.includes('Z'));
+      const setter = probeId ? setters.find((p) => p.id === probeId) : setters[0];
+      if (!setter || (!probeId && setters.length > 1)) {
+        throw new ActionError(
+          'NO_TOOL_SETTER',
+          probeId
+            ? `'${probeId}' is not a probe fixed on the bed`
+            : setters.length > 1
+              ? `Several tool setters: choose one of ${setters.map((p) => p.id).join(', ')}`
+              : 'Add the tool setter to the probe library with placement "Fixed on the bed"',
+        );
+      }
+      if (!workspace.getInstalledTool()) {
+        throw new ActionError('TOOL_REQUIRED', 'Record the installed tool first');
+      }
+      const r = await controller.measureToolLength(cmd(actor), {
+        probeId: setter.id,
+        position: { x: setter.placement.xMm, y: setter.placement.yMm },
+        feedRateMmPerMin: setter.probing.feedRateMmPerMin,
+        maxDistanceMm: setter.probing.maxDistanceMm,
+        retractMm: setter.probing.retractMm,
+      });
+      return { ...r, probe: setter.id, status: machineStatus() };
+    },
     probe_corner: async ({ operation }, actor) => {
       const probe = workspace.getActiveProbe();
       if (!probe) {
