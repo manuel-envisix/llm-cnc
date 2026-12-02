@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
+import { openApiDocument } from '@envisix/actions';
 import { CommandRejectedError } from '@envisix/machine-core';
 import { APP_NAME, type HealthResponse } from '@envisix/shared';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
@@ -81,6 +82,9 @@ export function buildApp(ctx: AppContext): BuiltApp {
   // ---- the shared action model (UI and agent use the same contract) -----------------------
 
   app.get('/api/actions', async () => actions.catalog());
+  // OpenAPI 3.1 of the action endpoint, generated from the same Zod contract (B-08).
+  const openapi = openApiDocument({ version: pkg.version });
+  app.get('/api/openapi.json', async () => openapi);
   app.post('/api/actions/:name', async (req, reply) => {
     try {
       const caller = callerOf(req, ctx);

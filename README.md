@@ -92,6 +92,8 @@ you can click, you can ask for.
   for another angle fails validation). Chat attachments are stored on local disk (`apps/agent/data/…/uploads`, Docker:
   the agent's `/data/uploads`; `ENVISIX_UPLOAD_DIR`), no S3 or Builder storage needed.
 - **MCP.** The sidecar serves MCP at `http://127.0.0.1:4200/mcp` with the same actions and approvals.
+- **OpenAPI.** `http://127.0.0.1:4100/api/openapi.json` describes every action (input schema, safety
+  class), generated from the same contract.
 - **Login.** None on localhost (`AUTH_DISABLED`); do not expose port 4200.
 
 ## Scripts

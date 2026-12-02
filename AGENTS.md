@@ -55,7 +55,8 @@ apps/server  POST /api/actions/:name  ── handlers call application services 
 
 - **New feature = new contract entry first** in `packages/actions/src/contract.ts`, then its
   handler in `apps/server/src/actions.ts`, then the UI calls `api.action('<name>', …)`. The agent and
-  MCP get it automatically (`apps/agent/server/envisix/actions.ts`). Do not add feature REST routes.
+  MCP get it automatically (`apps/agent/server/envisix/actions.ts`), and so does the OpenAPI document
+  (`GET /api/openapi.json`, `packages/actions/src/openapi.ts`). Do not add feature REST routes.
 - **Safety class is mandatory:** `read`, `write`, `safety` (stopping — always allowed) or `guarded`
   (motion, references, approvals, starting jobs — the agent needs the operator's click on the chat
   approval card; the server refuses unapproved agent calls). When unsure, use `guarded`.

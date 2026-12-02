@@ -98,7 +98,7 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   on first start of an empty database; idempotent.
 - Acceptance: fresh `data/` → `pnpm demo` shows the jobs ready to validate.
 
-### B-08 OpenAPI for the action endpoint
+### B-08 OpenAPI for the action endpoint — done
 - Generate an OpenAPI document from the Zod contract (`GET /api/openapi.json`), one operation
   per action; typed client stays `api.action`.
 - Acceptance: document validates; a test asserts every contract action is present.
