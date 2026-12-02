@@ -1,3 +1,4 @@
+import type { ProbeProfile } from '@envisix/shared';
 // UI-side view types mirroring the server's JSON (kept loose on purpose: the server validates).
 export interface Vec3 {
   x: number;
@@ -61,7 +62,10 @@ export interface WorkspaceState {
   workpiece: Workpiece;
   tools: Tool[];
   installedTool: Tool | null;
+  /** Effective Z offset of the active probe. */
   touchPlateThicknessMm: number | null;
+  probes?: ProbeProfile[];
+  activeProbeId?: string | null;
 }
 
 export interface SimState {

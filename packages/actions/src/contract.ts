@@ -1,4 +1,5 @@
 import { MachiningSpecSchema } from '@envisix/cam';
+import { ProbeProfileSchema } from '@envisix/shared';
 import { z } from 'zod';
 
 /**
@@ -210,9 +211,55 @@ export const ACTIONS = {
   set_touch_plate_thickness: action({
     name: 'set_touch_plate_thickness',
     title: 'Touch plate thickness',
-    description: 'Set the measured touch plate thickness (mm) used for Z probing.',
+    description:
+      'Set the effective Z offset (mm) of the active probe, i.e. the measured thickness of a Z touch plate, used for Z probing.',
     safety: 'write',
     schema: z.object({ thicknessMm: z.number().positive().max(50) }),
+  }),
+  list_probes: action({
+    name: 'list_probes',
+    title: 'Probe library',
+    description:
+      'The probe library (Z touch plates, XYZ corner plates) with physical geometry, calibrated effective offsets, probing feed/distance/retract, supported axes, NO/NC contact and placement, plus the active probe.',
+    safety: 'read',
+    schema: none,
+  }),
+  save_probe: action({
+    name: 'save_probe',
+    title: 'Save probe',
+    description:
+      'Create or update a probe profile. Types: z-round (diameterMm), z-rect and xyz-corner (widthMm × lengthMm). Physical geometry draws and simulates the probe; offsets are the calibrated effective contact offsets: the distance from the contact face to the work origin (Z plate: its thickness; corner plate: lip width for X/Y, body thickness for Z) — the tool radius is added by the probing engine, never stored. Z plates can only probe Z.',
+    safety: 'write',
+    schema: ProbeProfileSchema,
+  }),
+  duplicate_probe: action({
+    name: 'duplicate_probe',
+    title: 'Duplicate probe',
+    description: 'Copy a probe profile (e.g. to calibrate a second plate of the same type).',
+    safety: 'write',
+    schema: z.object({
+      id: z.string(),
+      newId: z
+        .string()
+        .regex(/^[a-z0-9][a-z0-9-]{0,39}$/)
+        .optional(),
+      name: z.string().trim().min(1).max(80).optional(),
+    }),
+  }),
+  delete_probe: action({
+    name: 'delete_probe',
+    title: 'Delete probe',
+    description: 'Remove a probe profile from the library.',
+    safety: 'write',
+    schema: z.object({ id: z.string() }),
+  }),
+  select_probe: action({
+    name: 'select_probe',
+    title: 'Select probe',
+    description:
+      'Choose the probe that is on the machine (null: none). Probing uses its offsets. Does not move the machine or change references.',
+    safety: 'write',
+    schema: z.object({ id: z.string().nullable() }),
   }),
 
   // ---- machine (guarded unless noted) -----------------------------------------------------

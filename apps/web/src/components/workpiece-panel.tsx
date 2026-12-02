@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ProbeLibrary } from '@/components/probe-library';
 import { Button } from '@/components/ui/button';
 import { Badge, Input, Label } from '@/components/ui/input';
 import { api } from '@/lib/api';
@@ -144,6 +145,7 @@ export function WorkpiecePanel() {
           (M6) are not supported; guided tool changes are planned.
         </p>
       </section>
+      <ProbeLibrary />
     </div>
   );
 }

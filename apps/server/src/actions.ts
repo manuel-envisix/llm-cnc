@@ -592,6 +592,17 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
     install_tool: ({ toolId }, actor) => ({
       installed: workspace.installTool(toolId, actor, runtime.lease),
     }),
+    list_probes: () => ({
+      probes: workspace.listProbes(),
+      activeProbeId: workspace.getActiveProbe()?.id ?? null,
+    }),
+    save_probe: (probe) => workspace.saveProbe(probe),
+    duplicate_probe: ({ id, newId, name }) => workspace.duplicateProbe(id, { id: newId, name }),
+    delete_probe: ({ id }) => {
+      workspace.deleteProbe(id);
+      return { ok: true };
+    },
+    select_probe: ({ id }) => ({ active: workspace.selectProbe(id) }),
     set_touch_plate_thickness: ({ thicknessMm }) => {
       workspace.setTouchPlateThickness(thicknessMm);
       return { thicknessMm };

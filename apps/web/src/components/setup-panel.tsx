@@ -195,32 +195,56 @@ function ZReference({ state }: { state: ServerState }) {
         </label>
       </div>
       {method === 'probe' ? (
-        <div className="flex items-center justify-end gap-2">
+        <div className="space-y-1.5">
           <label
-            className="flex items-center gap-1.5 text-xs text-muted-foreground"
-            title="Thickness of the touch plate under the tool, measured with calipers. Probe Z lowers the tool until it touches the plate, then sets work Z0 this far below the contact: on the workpiece surface."
+            className="flex items-center justify-end gap-1.5 text-xs text-muted-foreground"
+            title="The probe on the machine. Edit, add or calibrate probes under Workpiece & tools → Probe library."
           >
-            Plate
-            <span className="relative">
-              <Input
-                aria-label="Touch plate thickness (mm)"
-                className="w-20 pr-8 text-right font-mono"
-                inputMode="decimal"
-                value={plateValue}
-                onChange={(e) => setPlate(e.target.value)}
-              />
-              <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-[11px]">
-                mm
-              </span>
-            </span>
+            Probe
+            <Select
+              aria-label="Active probe"
+              className="max-w-48"
+              value={state.workspace.activeProbeId ?? ''}
+              disabled={pending}
+              onChange={(e) =>
+                void act(() => api.action('select_probe', { id: e.target.value || null }))
+              }
+            >
+              {!state.workspace.activeProbeId && <option value="">— choose —</option>}
+              {(state.workspace.probes ?? []).map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </Select>
           </label>
-          <Button
-            size="sm"
-            disabled={!available || !(thickness > 0 && thickness <= 50)}
-            onClick={() => void referenceZ()}
-          >
-            Probe Z
-          </Button>
+          <div className="flex items-center justify-end gap-2">
+            <label
+              className="flex items-center gap-1.5 text-xs text-muted-foreground"
+              title="Effective Z offset of the active probe: for a Z touch plate its thickness, measured with calipers. Probe Z lowers the tool until it touches the probe, then sets work Z0 this far below the contact: on the workpiece surface."
+            >
+              Z offset
+              <span className="relative">
+                <Input
+                  aria-label="Touch plate thickness (mm)"
+                  className="w-20 pr-8 text-right font-mono"
+                  inputMode="decimal"
+                  value={plateValue}
+                  onChange={(e) => setPlate(e.target.value)}
+                />
+                <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-[11px]">
+                  mm
+                </span>
+              </span>
+            </label>
+            <Button
+              size="sm"
+              disabled={!available || !(thickness > 0 && thickness <= 50)}
+              onClick={() => void referenceZ()}
+            >
+              Probe Z
+            </Button>
+          </div>
         </div>
       ) : (
         <div className="space-y-2 pl-6">

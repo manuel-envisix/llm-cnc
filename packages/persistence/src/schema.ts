@@ -17,6 +17,16 @@ export const tools = sqliteTable('tools', {
   createdAt: text('created_at').notNull(),
 });
 
+/** Probe library (ADR-0010). The profile is stored as validated JSON (schema in @envisix/shared). */
+export const probes = sqliteTable('probes', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  type: text('type').notNull(),
+  profile: text('profile').notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
 /** Small key/value store for workspace state (installed tool, workpiece setup, ...). */
 export const settings = sqliteTable('settings', {
   key: text('key').primaryKey(),

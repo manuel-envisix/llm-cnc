@@ -1,6 +1,11 @@
 import type { Actor } from '@envisix/machine-core';
 import type { Store, ToolRecord } from '@envisix/persistence';
-import type { MachineProfile } from '@envisix/shared';
+import {
+  PROBE_PRESETS,
+  ProbeProfileSchema,
+  type MachineProfile,
+  type ProbeProfile,
+} from '@envisix/shared';
 import { z } from 'zod';
 import { stockPlacementFor, SYSTEM_ACTOR, type MachineRuntime } from '../runtime.ts';
 import type { EventHub } from './events.ts';
@@ -88,17 +93,35 @@ const KEYS = {
   workpiece: 'workspace.workpiece',
 } as const;
 
+const MEASURED_Z_PLATE_ID = 'z-plate-measured';
+
+/** A Z plate whose thickness the operator measured (from the generic preset's geometry). */
+function measuredZPlate(thicknessMm: number) {
+  const generic = PROBE_PRESETS[0]!;
+  return ProbeProfileSchema.parse({
+    ...generic,
+    id: MEASURED_Z_PLATE_ID,
+    name: 'Z touch plate (measured)',
+    geometry: { ...generic.geometry, heightMm: thicknessMm },
+    offsets: { xMm: 0, yMm: 0, zMm: thicknessMm },
+  });
+}
+
 export interface WorkspaceState {
   workpiece: Workpiece;
   tools: ToolRecord[];
   installedTool: ToolRecord | null;
+  /** Effective Z offset of the active probe (what Probe Z uses); null without an active probe. */
   touchPlateThicknessMm: number | null;
+  probes: ProbeProfile[];
+  activeProbeId: string | null;
 }
 
 /** Workpiece setup, tool library, installed tool and touch plate — shared by UI, AI and MCP. */
 export class WorkspaceService {
   private readonly installedToolKey: string;
   private readonly touchPlateKey: string;
+  private readonly activeProbeKey: string;
 
   constructor(
     private readonly store: Store,
@@ -111,6 +134,7 @@ export class WorkspaceService {
     const scope = runtime.mode === 'hardware' ? `workspace.live.${serialPort ?? ''}` : 'workspace';
     this.installedToolKey = `${scope}.installedTool`;
     this.touchPlateKey = `${scope}.touchPlateThicknessMm`;
+    this.activeProbeKey = `${scope}.activeProbe`;
     // Seed default tools that are missing (new defaults also reach existing libraries).
     for (const tool of DEFAULT_TOOLS) {
       if (!this.store.getTool(tool.id)) this.store.upsertTool(normalizeTool(tool));
@@ -133,12 +157,12 @@ export class WorkspaceService {
     ) {
       this.store.setSetting(this.touchPlateKey, profile.probe.touchPlateThicknessMm);
     }
+    this.initProbes(runtime.mode === 'hardware');
     const installed = this.getInstalledTool();
     runtime.controller.setInstalledTool({ actor: SYSTEM_ACTOR }, installed?.id ?? null);
     this.syncSimulatedStock(this.getWorkpiece());
     this.syncSimulatedTool(installed);
-    const thicknessMm = this.store.getSetting<number>(this.touchPlateKey);
-    runtime.sim?.adapter.setTouchPlate(thicknessMm === null ? null : { thicknessMm });
+    this.syncSimulatedProbe();
   }
 
   state(): WorkspaceState {
@@ -146,7 +170,9 @@ export class WorkspaceService {
       workpiece: this.getWorkpiece(),
       tools: this.store.listTools(),
       installedTool: this.getInstalledTool(),
-      touchPlateThicknessMm: this.store.getSetting<number>(this.touchPlateKey),
+      touchPlateThicknessMm: this.getActiveProbe()?.offsets.zMm ?? null,
+      probes: this.listProbes(),
+      activeProbeId: this.getActiveProbe()?.id ?? null,
     };
   }
 
@@ -191,11 +217,126 @@ export class WorkspaceService {
     return tool;
   }
 
+  /** Sets the effective Z offset of the active probe (the "plate thickness" of a Z plate). */
   setTouchPlateThickness(mm: number): void {
     if (!(mm > 0 && mm <= 50)) throw new Error('Touch plate thickness must be 0–50 mm');
-    this.store.setSetting(this.touchPlateKey, mm);
-    this.runtime.sim?.adapter.setTouchPlate({ thicknessMm: mm });
+    const active = this.getActiveProbe();
+    if (active) {
+      this.saveProbe({ ...active, offsets: { ...active.offsets, zMm: mm } });
+      return;
+    }
+    // No probe selected: the operator just measured a Z plate; record it as its own probe.
+    const measured = this.getProbe(MEASURED_Z_PLATE_ID);
+    this.saveProbe(
+      measured ? { ...measured, offsets: { ...measured.offsets, zMm: mm } } : measuredZPlate(mm),
+    );
+    this.selectProbe(MEASURED_Z_PLATE_ID);
+  }
+
+  // ---- probe library (ADR-0010) -------------------------------------------------------------
+
+  listProbes(): ProbeProfile[] {
+    return this.store.listProbes().map((r) => ProbeProfileSchema.parse(JSON.parse(r.profile)));
+  }
+
+  getProbe(id: string): ProbeProfile | null {
+    const record = this.store.getProbe(id);
+    return record ? ProbeProfileSchema.parse(JSON.parse(record.profile)) : null;
+  }
+
+  getActiveProbe(): ProbeProfile | null {
+    const id = this.store.getSetting<string>(this.activeProbeKey);
+    return id ? this.getProbe(id) : null;
+  }
+
+  saveProbe(input: unknown): ProbeProfile {
+    const probe = ProbeProfileSchema.parse(input);
+    this.store.upsertProbe({ id: probe.id, name: probe.name, type: probe.type, profile: probe });
+    if (this.getActiveProbe()?.id === probe.id) this.syncSimulatedProbe();
     this.publish();
+    return probe;
+  }
+
+  duplicateProbe(id: string, copy: { id?: string | undefined; name?: string | undefined }) {
+    const source = this.getProbe(id);
+    if (!source) throw new Error(`Unknown probe '${id}'`);
+    let newId = copy.id ?? `${source.id.slice(0, 33)}-copy`;
+    for (let n = 2; !copy.id && this.store.getProbe(newId); n++) {
+      newId = `${source.id.slice(0, 33)}-copy${n}`;
+    }
+    if (this.store.getProbe(newId)) throw new Error(`Probe '${newId}' already exists`);
+    return this.saveProbe({ ...source, id: newId, name: copy.name ?? `${source.name} (copy)` });
+  }
+
+  deleteProbe(id: string): void {
+    if (!this.store.getProbe(id)) throw new Error(`Unknown probe '${id}'`);
+    const wasActive = this.getActiveProbe()?.id === id;
+    this.store.deleteProbe(id);
+    if (wasActive) {
+      this.store.setSetting(this.activeProbeKey, null);
+      this.syncSimulatedProbe();
+    }
+    this.publish();
+  }
+
+  /** Chooses the probe on the machine. Does not move anything or change references. */
+  selectProbe(id: string | null): ProbeProfile | null {
+    const probe = id ? this.getProbe(id) : null;
+    if (id && !probe) throw new Error(`Unknown probe '${id}'`);
+    this.store.setSetting(this.activeProbeKey, probe?.id ?? null);
+    this.syncSimulatedProbe();
+    this.publish();
+    return probe;
+  }
+
+  /**
+   * Seeds the presets once and migrates the former single "touch plate thickness": in simulation
+   * it becomes the generic plate's offset, live a measured value becomes a probe of its own.
+   * Live never gets an unmeasured default probe.
+   */
+  private initProbes(live: boolean): void {
+    if (!this.store.getSetting<boolean>('probes.seeded')) {
+      for (const preset of PROBE_PRESETS) {
+        if (!this.store.getProbe(preset.id!)) {
+          const probe = ProbeProfileSchema.parse(preset);
+          this.store.upsertProbe({
+            id: probe.id,
+            name: probe.name,
+            type: probe.type,
+            profile: probe,
+          });
+        }
+      }
+      this.store.setSetting('probes.seeded', true);
+    }
+    if (this.store.getSetting(this.activeProbeKey) !== null) return;
+    const legacy = this.store.getSetting<number>(this.touchPlateKey);
+    if (live) {
+      if (legacy === null) return;
+      const probe = measuredZPlate(legacy);
+      if (!this.store.getProbe(probe.id)) {
+        this.store.upsertProbe({
+          id: probe.id,
+          name: probe.name,
+          type: probe.type,
+          profile: probe,
+        });
+      }
+      this.store.setSetting(this.activeProbeKey, probe.id);
+      return;
+    }
+    const generic = this.getProbe('generic-z-plate');
+    if (generic && legacy !== null && generic.offsets.zMm !== legacy) {
+      const probe = { ...generic, offsets: { ...generic.offsets, zMm: legacy } };
+      this.store.upsertProbe({ id: probe.id, name: probe.name, type: probe.type, profile: probe });
+    }
+    if (generic) this.store.setSetting(this.activeProbeKey, generic.id);
+  }
+
+  /** The simulator's plate follows the active probe (geometry follows in B-02). */
+  private syncSimulatedProbe(): void {
+    const z = this.getActiveProbe()?.offsets.zMm ?? null;
+    this.runtime.sim?.adapter.setTouchPlate(z === null ? null : { thicknessMm: z });
   }
 
   private syncSimulatedStock(wp: Workpiece): void {

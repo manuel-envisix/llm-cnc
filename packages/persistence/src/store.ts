@@ -8,6 +8,7 @@ import { MIGRATIONS } from './migrations.ts';
 import * as schema from './schema.ts';
 
 export type ToolRecord = typeof schema.tools.$inferSelect;
+export type ProbeRecord = typeof schema.probes.$inferSelect;
 export type NewTool = Omit<typeof schema.tools.$inferInsert, 'createdAt'>;
 export type JobRecord = typeof schema.jobs.$inferSelect;
 export type RevisionRecord = typeof schema.jobRevisions.$inferSelect;
@@ -71,6 +72,40 @@ export class Store {
       .values({ key, value: v, updatedAt: now() })
       .onConflictDoUpdate({ target: schema.settings.key, set: { value: v, updatedAt: now() } })
       .run();
+  }
+
+  // ---- probes -----------------------------------------------------------------------------
+
+  listProbes(): ProbeRecord[] {
+    return this.db.select().from(schema.probes).orderBy(schema.probes.createdAt).all();
+  }
+
+  getProbe(id: string): ProbeRecord | null {
+    return this.db.select().from(schema.probes).where(eq(schema.probes.id, id)).get() ?? null;
+  }
+
+  /** Stores a probe profile (JSON validated by the caller). */
+  upsertProbe(probe: { id: string; name: string; type: string; profile: unknown }): ProbeRecord {
+    const values = {
+      id: probe.id,
+      name: probe.name,
+      type: probe.type,
+      profile: JSON.stringify(probe.profile),
+      updatedAt: now(),
+    };
+    if (this.getProbe(probe.id)) {
+      this.db.update(schema.probes).set(values).where(eq(schema.probes.id, probe.id)).run();
+    } else {
+      this.db
+        .insert(schema.probes)
+        .values({ ...values, createdAt: now() })
+        .run();
+    }
+    return this.getProbe(probe.id)!;
+  }
+
+  deleteProbe(id: string): boolean {
+    return this.db.delete(schema.probes).where(eq(schema.probes.id, id)).run().changes > 0;
   }
 
   // ---- tools ------------------------------------------------------------------------------

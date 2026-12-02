@@ -25,7 +25,13 @@ Status 2026-12-02. Source: the "Engineering, agent collaboration and quality req
 
 Design: [ADR-0010](adr/0010-probe-library-and-probing-engine.md).
 
-### B-01 Probe library (persistence, contract, GUI)
+### B-01 Probe library (persistence, contract, GUI) — done
+
+Done 2026-12-02: `packages/shared/src/probe.ts`, `probes` table, `list_probes` / `save_probe` /
+`duplicate_probe` / `delete_probe` / `select_probe`, library in *Workpiece & tools*, active probe in
+Setup. Ottertools preset from the manufacturer drawing (Z 5, X/Y 10 mm). Live never gets an
+unmeasured default probe. Simulated contact still uses the probe's Z offset as a slab (B-02).
+
 - Probe profiles persisted like tools: create, edit, duplicate, delete, select the active probe.
 - Types: round Z plate, rectangular Z plate, XYZ corner plate. Physical dimensions and calibrated
   effective offsets are separate fields; supported axes and NO/NC contact per profile.
