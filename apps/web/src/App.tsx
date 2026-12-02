@@ -1,4 +1,5 @@
-import { X } from 'lucide-react';
+import { ExternalLink, Maximize2, Minimize2, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { AgentChatPanel } from '@/components/agent-chat-panel';
 import { ArtworkPanel } from '@/components/artwork-panel';
 import { CameraPanel } from '@/components/camera-panel';
@@ -24,10 +25,29 @@ export function App() {
 }
 
 function Layout() {
-  const { approvals, tab, setTab } = useStore();
+  const { approvals, tab, setTab, state } = useStore();
   const pending = approvals.filter((a) => a.status === 'pending' || a.status === 'approved').length;
+  // Expanded: the right-hand panel (chat, jobs, artwork, …) floats over the workspace. Only CSS
+  // changes, so the embedded chat keeps its page and conversation.
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (!expanded) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExpanded(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [expanded]);
+  const agentUrl = state?.agent.url ?? null;
   return (
     <div className="flex h-full flex-col">
+      {expanded && (
+        <div
+          className="fixed inset-x-0 top-12 bottom-0 z-30 bg-black/50"
+          aria-hidden
+          onClick={() => setExpanded(false)}
+        />
+      )}
       <StatusBar />
       <main className="grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-auto p-2 md:grid-cols-[300px_1fr] xl:grid-cols-[300px_1fr_440px]">
         {/* Fixed shares of the column: extra text scrolls inside a panel instead of resizing it
@@ -51,7 +71,41 @@ function Layout() {
         </div>
         <div className="flex min-h-[520px] flex-col gap-2 md:col-span-2 xl:col-span-1">
           <Tabs
-            className="min-h-[300px] flex-1"
+            className={cn(
+              expanded
+                ? 'fixed inset-x-3 top-14 bottom-3 z-40 shadow-2xl md:inset-x-[8%]'
+                : 'min-h-[300px] flex-1',
+            )}
+            actions={
+              <>
+                {tab === 'assistant' && agentUrl && (
+                  <a
+                    href={agentUrl}
+                    target="_blank"
+                    rel="noopener"
+                    className="flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+                    title="Open the chat in its own browser tab"
+                    aria-label="Open chat in a new tab"
+                  >
+                    <ExternalLink className="size-3.5" />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className="flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+                  title={expanded ? 'Back to the workspace (Esc)' : 'Enlarge this panel'}
+                  aria-label={expanded ? 'Shrink panel' : 'Enlarge panel'}
+                  aria-pressed={expanded}
+                  onClick={() => setExpanded((e) => !e)}
+                >
+                  {expanded ? (
+                    <Minimize2 className="size-3.5" />
+                  ) : (
+                    <Maximize2 className="size-3.5" />
+                  )}
+                </button>
+              </>
+            }
             active={tab}
             onChange={(id) => setTab(id as typeof tab)}
             tabs={[

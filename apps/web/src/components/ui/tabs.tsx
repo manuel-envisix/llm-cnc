@@ -17,8 +17,11 @@ export function Tabs({
   active: controlled,
   onChange,
   className,
+  actions,
 }: {
   tabs: TabDef[];
+  /** Buttons at the right end of the tab bar (e.g. expand). */
+  actions?: ReactNode;
   initial?: string;
   /** Controlled mode: the open tab, e.g. shared with the agent. */
   active?: string;
@@ -54,6 +57,11 @@ export function Tabs({
             {t.label}
           </button>
         ))}
+        {actions && (
+          <div className="sticky right-0 ml-auto flex shrink-0 items-center gap-0.5 border-l bg-panel-header px-1">
+            {actions}
+          </div>
+        )}
       </div>
       {tabs.map((t) => (
         <div
