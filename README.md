@@ -18,7 +18,7 @@ Requirements: Node.js ≥ 26.12.1, pnpm 12.
 ```sh
 pnpm install
 pnpm dev            # server :4100 · web http://127.0.0.1:5173 · agent chat :4200
-pnpm demo           # the same in simulation with its own database (data/demo)
+pnpm demo           # simulation with its own database (data/demo) and two demo jobs
 ```
 
 Or with Docker: `docker compose up --build` → http://127.0.0.1:4100 (server, agent sidecar and its
@@ -99,7 +99,7 @@ you can click, you can ask for.
 | Command | What it does |
 |---|---|
 | `pnpm dev` | Server, web and agent (built, ChatGPT sign-in works). Mode and port are chosen at runtime. `--agent-hot-reload` for work on `apps/agent` |
-| `pnpm demo` | Simulation with its own database in `data/demo`; `pnpm demo --reset` starts it fresh |
+| `pnpm demo` | Simulation with its own database in `data/demo`; an empty one gets the JONAS and a demo logo job. `pnpm demo --reset` starts fresh |
 | `pnpm check` | Format check, lint, typecheck and tests: what CI runs, and what to run before a commit |
 | `pnpm build` | Bundle the server, build the web app and the agent sidecar |
 | `pnpm typecheck` / `pnpm lint` / `pnpm format` | Static checks |

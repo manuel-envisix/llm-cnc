@@ -24,6 +24,8 @@ const ConfigSchema = z.object({
   agentToken: z.string().min(16).optional(),
   /** Browser-reachable URL of the agent chat, embedded in the workspace. */
   agentUrl: z.string().url().optional(),
+  /** `pnpm demo`: seed the demo jobs into an empty database (B-07). */
+  demoSeed: z.boolean().default(false),
 });
 
 export type ServerConfig = z.infer<typeof ConfigSchema>;
@@ -47,6 +49,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     webDist: env.ENVISIX_WEB_DIST,
     agentToken: env.ENVISIX_AGENT_TOKEN || undefined,
     agentUrl: env.ENVISIX_AGENT_URL || undefined,
+    demoSeed: env.ENVISIX_DEMO_SEED === '1',
   });
   if (!result.success) {
     throw new ConfigError(`Invalid configuration: ${z.prettifyError(result.error)}`);

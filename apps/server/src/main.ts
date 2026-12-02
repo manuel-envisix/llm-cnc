@@ -1,6 +1,7 @@
 import { buildApp } from './app.ts';
 import { loadConfig } from './config.ts';
 import { createAppContext } from './context.ts';
+import { seedDemo } from './demo-seed.ts';
 import { createHardwareAdapterFactory, listPorts } from './hardware.ts';
 
 const config = loadConfig();
@@ -13,6 +14,10 @@ const ctx = createAppContext(config, {
     : {}),
 });
 const app = buildApp(ctx);
+if (config.demoSeed) {
+  const seed = await seedDemo(app.actions, ctx.store);
+  app.log.info(seed, seed.seeded ? 'demo jobs seeded' : 'demo seed skipped');
+}
 
 let shuttingDown = false;
 async function shutdown(signal: string): Promise<void> {

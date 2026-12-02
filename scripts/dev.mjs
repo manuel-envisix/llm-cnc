@@ -8,7 +8,8 @@
 //                                "Sign in with ChatGPT" needs (direct 127.0.0.1 loopback).
 //   pnpm dev --agent-hot-reload  agent as a Vite dev server instead (hot reload, own database;
 //                                ChatGPT sign-in does not work there). For work on apps/agent.
-//   pnpm demo                    simulation with its own database in data/demo (--reset: fresh)
+//   pnpm demo                    simulation with its own database in data/demo and the demo jobs
+//                                (seeded once into an empty database; --reset: start fresh)
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
@@ -36,6 +37,7 @@ if (demo) {
   mkdirSync(demoDir, { recursive: true });
   modeEnv.ENVISIX_MACHINE_MODE = 'simulation';
   modeEnv.ENVISIX_DATA_DIR = demoDir;
+  modeEnv.ENVISIX_DEMO_SEED = '1';
 }
 const tokenFile = join(root, 'data', 'agent-token');
 if (!existsSync(tokenFile)) {

@@ -93,7 +93,7 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   separate `dev:*` scripts (decided 2026-12-02).
 - Acceptance: listed in README and AGENTS.md; `pnpm check` is what CI runs.
 
-### B-07 Seeded demo data
+### B-07 Seeded demo data — done
 - Demo workpiece, tools (incl. V-bit), probe presets and two example jobs (JONAS, an artwork job)
   on first start of an empty database; idempotent.
 - Acceptance: fresh `data/` → `pnpm demo` shows the jobs ready to validate.
