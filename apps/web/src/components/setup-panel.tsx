@@ -195,14 +195,25 @@ function ZReference({ state }: { state: ServerState }) {
         </label>
       </div>
       {method === 'probe' ? (
-        <div className="flex justify-end gap-2">
-          <Input
-            aria-label="Touch plate thickness (mm)"
-            className="w-16 text-right font-mono"
-            value={plateValue}
-            onChange={(e) => setPlate(e.target.value)}
-            placeholder="mm"
-          />
+        <div className="flex items-center justify-end gap-2">
+          <label
+            className="flex items-center gap-1.5 text-xs text-muted-foreground"
+            title="Thickness of the touch plate under the tool, measured with calipers. Probe Z lowers the tool until it touches the plate, then sets work Z0 this far below the contact: on the workpiece surface."
+          >
+            Plate
+            <span className="relative">
+              <Input
+                aria-label="Touch plate thickness (mm)"
+                className="w-20 pr-8 text-right font-mono"
+                inputMode="decimal"
+                value={plateValue}
+                onChange={(e) => setPlate(e.target.value)}
+              />
+              <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-[11px]">
+                mm
+              </span>
+            </span>
+          </label>
           <Button
             size="sm"
             disabled={!available || !(thickness > 0 && thickness <= 50)}
