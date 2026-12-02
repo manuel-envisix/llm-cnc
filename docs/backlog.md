@@ -1,0 +1,129 @@
+# Envisix CNC — Implementation backlog
+
+Prioritised work, sized for one agent and one reviewable change each. Every item has acceptance
+criteria; an item is done only when the [definition of done](#definition-of-done) holds. Keep this
+file current: mark items done with the commit, add new items where they belong.
+
+Status 2026-12-02. Source: the "Engineering, agent collaboration and quality requirements" and the
+"Configurable multi-probe support" briefs, compared with the repository.
+
+## Already in place (no work needed)
+
+| Requirement | Where |
+|---|---|
+| AGENTS.md canonical, CLAUDE.md references it | `AGENTS.md`, `CLAUDE.md` |
+| ADRs, package responsibilities | `docs/adr/`, `docs/architecture.md` |
+| Simulation is the default; JONAS vertical slice incl. E2E | `pnpm dev`, `e2e/jonas.spec.ts` |
+| Shared Zod contract for UI, chat and MCP; no duplicated business logic | `packages/actions`, ADR-0009 |
+| Typed WebSocket events | `apps/server/src/services/events.ts` |
+| Mock AI without credentials (deterministic offline planner) | `apps/server/src/offline-llm` |
+| Local approval bound to revision and context; agents cannot bypass it | `docs/safety.md`, ADR-0004 |
+| Audit log (append-only) incl. agent actions | `audit_log`, `action.<name>` entries |
+| CI: lint, typecheck, unit/integration, E2E, Docker build | `.github/workflows/ci.yml` (Docker job red, see B-11) |
+
+## P0 — Probing (requested next)
+
+Design: [ADR-0010](adr/0010-probe-library-and-probing-engine.md).
+
+### B-01 Probe library (persistence, contract, GUI)
+- Probe profiles persisted like tools: create, edit, duplicate, delete, select the active probe.
+- Types: round Z plate, rectangular Z plate, XYZ corner plate. Physical dimensions and calibrated
+  effective offsets are separate fields; supported axes and NO/NC contact per profile.
+- Presets: "Generic Z plate" and "Ottertools XYZ 90 × 90 × 8 mm" (dimensions marked
+  *to be measured* until confirmed, see open questions).
+- Actions `list_probes`, `save_probe`, `delete_probe`, `select_probe` in the contract; the GUI
+  uses them, the agent and MCP get them automatically; changes appear in the GUI at once (event).
+- Acceptance: unit tests for the schema and persistence; scenario test creates, duplicates,
+  selects and deletes a probe through the action API as UI and as agent; the existing single
+  "touch plate thickness" setting migrates to the active probe without changing behaviour.
+
+### B-02 Shared probing engine: Z with any probe
+- One engine computes the work offset from a probe result and the active probe profile;
+  `probe_z` uses it. The simulator computes contact from the probe geometry and its placement
+  (not an infinite plate under the tool).
+- Acceptance: JONAS E2E unchanged; tests for round/rectangular plates incl. "tool not over the
+  plate" (no contact → probe miss, no offset written); hardware-mode test against the emulator.
+
+### B-03 XYZ corner probing
+- Operations offered only when the selected probe supports them: Z, X, Y, XYZ, rotation.
+- XYZ sequence (Z on the top, then X and Y against the walls, with retracts), using effective
+  offsets and the tool radius; one approval for the whole sequence; aborts safely on a miss.
+- Rotation detection: two touches along one edge → angle reported; applying it is out of scope.
+- Acceptance: simulated XYZ probe sets X/Y/Z zero to the true stock corner within 0.05 mm
+  for 3 mm and 6 mm tools; X/Y probing refused for a Z-only probe (UI and agent); emulator test.
+
+### B-04 Probe in the 3D workspace
+- Geometry generated from the profile (circle/rectangle/recessed corner), placed on the stock top,
+  at a corner/edge or fixed on the bed; rotation; dimensions and effective offsets labelled.
+- Edits update the view and the simulated contact geometry immediately.
+- Acceptance: E2E changes a dimension and sees the 3D label update; simulated contact follows.
+
+### B-05 Tool length measurement on a fixed probe
+- Separate operation from workpiece referencing: measures the tool against a fixed bed probe and
+  keeps the work Z origin across tool changes; never overwrites the workpiece origin.
+- Acceptance: scenario: reference Z on stock, change tool, measure on the fixed probe, Z of the
+  surface stays correct with the new tool length.
+
+## P1 — Developer experience and contracts
+
+### B-06 Root commands
+- `pnpm check` (format, lint, typecheck, test), `pnpm demo` (simulation + seeded demo job),
+  `pnpm dev:simulation` (= `pnpm dev`), `pnpm dev:hardware` (live mode, disarmed, port from env).
+- Acceptance: listed in README and AGENTS.md; `pnpm check` is what CI runs.
+
+### B-07 Seeded demo data
+- Demo workpiece, tools (incl. V-bit), probe presets and two example jobs (JONAS, an artwork job)
+  on first start of an empty database; idempotent.
+- Acceptance: fresh `data/` → `pnpm demo` shows the jobs ready to validate.
+
+### B-08 OpenAPI for the action endpoint
+- Generate an OpenAPI document from the Zod contract (`GET /api/openapi.json`), one operation
+  per action; typed client stays `api.action`.
+- Acceptance: document validates; a test asserts every contract action is present.
+
+### B-09 Job reproducibility bundle
+- Store with each revision: original user request, source geometry, CAM parameters, tool and probe
+  configuration, machine profile revision, workpiece, work-coordinate assumptions, G-code,
+  validations and execution history. Export/import as one bundle file.
+- Acceptance: round-trip test (export → import → identical G-code hash and spec).
+
+## P2 — Hardware fidelity and diagnostics
+
+### B-10 GRBL session recorder and replay
+- Record outgoing lines, responses, status reports, alarms, timestamps and connection events in
+  hardware mode (opt-in, local files). Replay transport for tests without hardware.
+- Acceptance: a recorded session from the real machine replays through `GrblMachineAdapter` in a
+  test; documented list of behaviours the simulator cannot reproduce.
+
+### B-11 CI: Docker build green, images to GHCR
+- Find why `docker compose build` fails since the agent sidecar; publish versioned images to
+  GHCR on tags; dependency/security scan (e.g. `pnpm audit` + CodeQL).
+- Acceptance: green CI on main; image pull from GHCR runs in simulation.
+
+### B-12 Diagnostics workspace and bundle
+- One tab: communication log, command history, state transitions, active job, validations,
+  agent/MCP tool calls, versions (app, GRBL). Export a bundle with secrets removed.
+- Acceptance: export contains no token, key or password (test with planted secrets).
+
+## P3 — Security, frontend, extensibility
+
+### B-13 Authentication and roles (remote readiness)
+- Login when bound beyond loopback; roles (viewer, operator, admin); machine ownership and
+  exclusive control session; rate limiting on the action endpoint; authenticated MCP.
+- Acceptance: non-loopback bind refuses to start without auth configured; tests for role checks.
+
+### B-14 Light theme, preferences, shortcuts help
+- Light/dark switch persisted; panel sizes and choices persisted; shortcut overview.
+
+### B-15 Storybook for complex components
+- Stories for jog pad, artwork panel, approval card, probe editor.
+
+### B-16 Extension points review
+- Document how grblHAL/FluidNC, automatic spindle, tool changers, more probes, cameras and rotary
+  axes would plug in (adapter capabilities, profile fields); no implementation.
+
+## Definition of done
+
+The implementation works; relevant tests pass; `pnpm typecheck`, `pnpm lint` and formatting pass;
+documentation is updated; simulation compatibility is verified; errors are handled; safety
+implications are evaluated (and `docs/safety.md` updated when relevant); nothing else breaks.

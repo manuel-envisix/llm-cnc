@@ -25,6 +25,7 @@ answer into the relevant doc or ADR and delete the entry.
 | H7 | Is the spindle relay (Songle SRD-05VDC) wired to GRBL spindle-enable, i.e. do `M3`/`M5` switch it? Current assumption: manual spindle, no effect |
 | H8 | Microstepping, steps/rev, belt pulley teeth (pitch likely 3 mm), Z lead (≈1 mm?) — `$100`–`$102` not yet calibrated against measured travel |
 | H9 | Build info (`$I`), offsets (`$#`) and startup blocks (`$N`) not yet backed up |
+| H10 | Ottertools XYZ plate 90 × 90 × 8 mm: wall thickness, recess depth, lip overhang, contact faces; NO or NC; controller `$6` (probe pin invert) |
 
 ## CNCjs integration (verify against a running CNCjs, no hardware needed)
 

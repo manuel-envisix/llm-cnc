@@ -1,0 +1,74 @@
+# ADR-0010: Probe library and one probing engine for all probe types
+
+Status: proposed, 2026-12-02. Backlog: B-01 … B-05 in [backlog.md](../backlog.md).
+
+## Context
+
+Probing today is one operation: `probe_z` with a single "touch plate thickness". The simulator
+treats the plate as an infinite slab under the tool. The operator will use a conventional Z touch
+plate and an XYZ corner touch plate (Ottertools 90 × 90 × 8 mm), so probes need dimensions,
+calibrated offsets, X/Y probing, a 3D representation and the same behaviour in simulation and on
+the machine.
+
+## Decision
+
+### 1. Probe profiles (data, not code)
+A `ProbeProfile` (Zod schema in `packages/shared`, persisted like tools) holds:
+
+| Group | Fields |
+|---|---|
+| Identity | id, name, type `z-round` / `z-rect` / `xyz-corner` |
+| Physical geometry (drawing, simulation) | diameter or width × length, total height, recess depth, X/Y/Z overhang |
+| Effective offsets (calibrated, used for zeroing) | effective X, Y, Z offset |
+| Probing | feed, max probing distance, retract distance, supported axes, contact NO/NC |
+| Placement (3D and simulation) | on stock top / at a stock corner or edge / fixed on the bed, position, rotation |
+
+No dimension or offset is hard-coded in the engine; presets are ordinary profiles.
+
+### 2. Coordinate convention (offsets applied exactly once)
+- An **effective offset** is the signed distance from the probe's *contact face* to the *work
+  origin* it establishes, measured along the probed axis, for a zero-diameter tool tip. For a Z
+  plate on the stock: effective Z = plate height (the work Z0 is that far below the contact).
+- The engine computes `work origin = contact position − direction × (effective offset + tool
+  radius)` for X/Y and `contact Z − effective Z` for Z. The tool radius is added by the engine
+  and never stored in a profile.
+- Physical geometry is only used to draw the probe and to compute simulated contact. Defaults
+  for effective offsets are derived from it, but once calibrated they win; the two are never
+  added together.
+
+### 3. One engine, capabilities from the profile
+- `packages/machine-core` gets a pure probing module: build probe moves for an operation
+  (Z, X, Y, XYZ, rotation) from profile + tool + approach direction, and compute work offsets
+  from contact results. The controller runs the moves through the existing `adapter.probe()`
+  (G38.2) and writes offsets through the existing `setWorkOffset` path.
+- Operations a profile cannot do are refused by the engine (not only hidden in the UI): a
+  Z-only probe never offers X/Y.
+- **Workpiece referencing** (writes G54) and **tool length measurement** on a fixed bed probe
+  (keeps G54, compensates the new tool's length) are separate operations with separate actions,
+  so a tool change never moves the workpiece origin.
+
+### 4. Simulation
+The simulated probe is a solid in the machine frame built from the profile geometry and
+placement. Contact is the first intersection of the tool cylinder (from the tool geometry) moving
+along the probed axis; no contact within the max distance → probe miss (GRBL alarm 5). The same
+offset calculation runs in simulation and on the machine; only the contact point comes from the
+twin or from the GRBL `PRB` report.
+
+### 5. Agent-native
+Library management, selection, placement and probing are contract actions (ADR-0009). Probing
+actions that move the machine are `guarded`; library edits are `write`. A change publishes a
+workspace event so the GUI and the 3D view update at once.
+
+## Consequences
+- The single "touch plate thickness" setting becomes the Z offset of the active probe (migration).
+- The simulator's probe model changes from "slab under the tool" to real geometry: tests that
+  probe off the plate now get a probe miss, which matches the machine.
+- NO/NC is GRBL `$6` (invert probe pin). Envisix compares it with the controller setting and
+  warns; it never writes `$6` itself.
+- Rotation detection reports an angle; applying it (G68-style rotation) is not supported by GRBL
+  and is out of scope.
+
+## Open questions
+Exact Ottertools geometry (wall thickness, recess, lip overhang, which faces are contact faces),
+its NO/NC behaviour and the controller's `$6` value — to be measured; see
+[open-questions.md](../open-questions.md).

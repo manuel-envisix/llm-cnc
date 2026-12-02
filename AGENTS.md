@@ -76,4 +76,5 @@ apps/server  POST /api/actions/:name  ── handlers call application services 
 - Units: millimetres and seconds internally; feed rates in mm/min.
 - Small, coherent commits with Conventional Commit prefixes (`feat:`, `fix:`, `docs:`, `build:`, `ci:`, `test:`, `chore:`).
 - Record significant decisions as ADRs in `docs/adr/` and keep `docs/roadmap.md` current.
+- Pick work from `docs/backlog.md` (prioritised, with acceptance criteria); mark items done there.
 - Record unverified assumptions in `docs/open-questions.md` instead of guessing.
