@@ -87,8 +87,10 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 ## P1 — Developer experience and contracts
 
 ### B-06 Root commands — done
-- `pnpm check` (format, lint, typecheck, test), `pnpm demo` (simulation + seeded demo job),
-  `pnpm dev:simulation` (= `pnpm dev`), `pnpm dev:hardware` (live mode, disarmed, port from env).
+- `pnpm check` (format, lint, typecheck, test), `pnpm demo` (simulation + seeded demo job).
+- One `pnpm dev`: simulation / live and the serial port are chosen at runtime (Switch mode); the
+  agent runs as a build so ChatGPT sign-in works (`--agent-hot-reload` for agent work). No
+  separate `dev:*` scripts (decided 2026-12-02).
 - Acceptance: listed in README and AGENTS.md; `pnpm check` is what CI runs.
 
 ### B-07 Seeded demo data

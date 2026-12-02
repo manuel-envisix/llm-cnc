@@ -2,12 +2,13 @@
 // Starts the Envisix server, web workspace and Agent-Native agent together for local development.
 // Generates a per-machine agent token (data/agent-token, git-ignored) shared by server and agent.
 //
-//   pnpm dev            agent in dev mode (hot reload)
-//   pnpm dev:chatgpt    agent as a local production build, which is what "Sign in with ChatGPT"
-//                       needs (direct 127.0.0.1 loopback, personal scope). Rebuilt when stale.
-//   pnpm dev:simulation simulation mode, whatever ENVISIX_MACHINE_MODE says (= pnpm dev by default)
-//   pnpm dev:hardware   live mode on ENVISIX_SERIAL_PORT; starts disarmed and does not connect
-//   pnpm demo           simulation with its own database in data/demo (--reset starts it fresh)
+//   pnpm dev                     everything. Simulation / live and the serial port are chosen at
+//                                runtime in the workspace (Switch mode). The agent runs as a
+//                                local build (rebuilt when its sources changed), which is what
+//                                "Sign in with ChatGPT" needs (direct 127.0.0.1 loopback).
+//   pnpm dev --agent-hot-reload  agent as a Vite dev server instead (hot reload, own database;
+//                                ChatGPT sign-in does not work there). For work on apps/agent.
+//   pnpm demo                    simulation with its own database in data/demo (--reset: fresh)
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
@@ -23,30 +24,17 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const chatgpt = process.argv.includes('--chatgpt');
+/** Built agent (ChatGPT sign-in works) unless the agent itself is being developed. */
+const chatgpt = !process.argv.includes('--agent-hot-reload');
 const demo = process.argv.includes('--demo');
-const hardware = process.argv.includes('--hardware');
-const simulation = process.argv.includes('--simulation') || demo;
 
-/** Server environment for the chosen mode. Hardware never starts armed or connected. */
+/** Server environment. The machine mode is switched at runtime; only the demo pins it. */
 const modeEnv = {};
-if (hardware) {
-  if (!process.env.ENVISIX_SERIAL_PORT) {
-    console.error(
-      'pnpm dev:hardware needs the serial port of the controller, e.g.\n' +
-        '  PowerShell: $env:ENVISIX_SERIAL_PORT = "COM3"; pnpm dev:hardware\n' +
-        '  bash:       ENVISIX_SERIAL_PORT=/dev/ttyUSB0 pnpm dev:hardware',
-    );
-    process.exit(1);
-  }
-  modeEnv.ENVISIX_MACHINE_MODE = 'hardware';
-} else if (simulation) {
-  modeEnv.ENVISIX_MACHINE_MODE = 'simulation';
-}
 if (demo) {
   const demoDir = join(root, 'data', 'demo');
   if (process.argv.includes('--reset')) rmSync(demoDir, { recursive: true, force: true });
   mkdirSync(demoDir, { recursive: true });
+  modeEnv.ENVISIX_MACHINE_MODE = 'simulation';
   modeEnv.ENVISIX_DATA_DIR = demoDir;
 }
 const tokenFile = join(root, 'data', 'agent-token');
@@ -113,7 +101,7 @@ if (chatgpt && process.env.ENVISIX_EXTERNAL_AGENT !== '1') {
       shell: process.platform === 'win32',
     });
     if (build.status !== 0) {
-      console.error('[agent] build failed; fix the errors above and run pnpm dev:chatgpt again.');
+      console.error('[agent] build failed; fix the errors above and run pnpm dev again.');
       process.exit(build.status ?? 1);
     }
   }
@@ -178,17 +166,11 @@ const children = services
   });
 
 console.log(`Envisix: web http://127.0.0.1:5173 · server :${SERVER_PORT} · agent ${agentUrl}`);
-if (hardware) {
-  console.log(
-    `Hardware mode on ${process.env.ENVISIX_SERIAL_PORT}: starts disarmed and does not open the port\n` +
-      '         until you arm and connect in the workspace. The physical E-stop stays your stop.',
-  );
-}
 if (demo) console.log('Demo: simulation with its own database in data/demo (pnpm demo --reset).');
 if (chatgpt) {
   console.log(
-    'ChatGPT: open http://127.0.0.1:5173 → Assistant → Settings → Labs → "ChatGPT plan access",\n' +
-      '         then Settings → Model → "Continue with ChatGPT" and choose a ChatGPT model.',
+    'ChatGPT: Assistant → Settings → Labs → "ChatGPT plan access", then Settings → Model →\n' +
+      '         "Continue with ChatGPT". Simulation / live: Switch mode in the workspace.',
   );
 }
 const stop = () => {

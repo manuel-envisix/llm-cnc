@@ -1,6 +1,6 @@
 // Runs the built Agent-Native sidecar as a local desktop app so "Sign in with ChatGPT" works:
 // it must listen directly on 127.0.0.1 in a personal scope (no auto-created organization).
-// Usually started by `pnpm dev:chatgpt`, which builds the agent when its sources changed.
+// Usually started by `pnpm dev`, which builds the agent when its sources changed.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -9,9 +9,7 @@ import { fileURLToPath } from 'node:url';
 const agentDirectory = new URL('../apps/agent/', import.meta.url);
 const bundle = new URL('.output/server/index.mjs', agentDirectory);
 if (!existsSync(bundle)) {
-  throw new Error(
-    'Build the agent first (pnpm --filter @envisix/agent build), or run pnpm dev:chatgpt.',
-  );
+  throw new Error('Build the agent first (pnpm --filter @envisix/agent build), or run pnpm dev.');
 }
 
 const runtimeDirectory = new URL('data/chatgpt-desktop/', agentDirectory);

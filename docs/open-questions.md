@@ -9,7 +9,7 @@ answer into the relevant doc or ADR and delete the entry.
 |---|---|---|
 | P1 | Repository is named `llm-cnc`, product "Envisix CNC". Rename repo? | Keep repo name; package scope `@envisix/*` |
 | P2 | First AI providers? | Anthropic, OpenAI, OpenAI-compatible local (Ollama) |
-| P3 | Is subscription-based auth usable? | Agent-Native's "ChatGPT plan access" works only on the built agent on 127.0.0.1 (`pnpm dev:chatgpt`); the redirect to OpenAI is verified; a full login with a real account has not been tested here |
+| P3 | Is subscription-based auth usable? | Agent-Native's "ChatGPT plan access" works only on the built agent on 127.0.0.1 (`pnpm dev` runs it that way); the redirect to OpenAI is verified; a full login with a real account has not been tested here |
 | P4 | Single user or multi-user locally? | Single local operator; agent sidecar without login on 127.0.0.1 |
 
 ## Target machine (verify at the machine, with the user present)

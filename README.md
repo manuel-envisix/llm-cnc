@@ -46,13 +46,18 @@ The same flow is covered by tests: `apps/server/src/scenarios.test.ts`, `e2e/jon
 
 ## Modes
 
-| Mode | Start | Notes |
-|---|---|---|
-| Simulation (default) | `pnpm dev` or `pnpm dev:simulation` | Digital twin of the target router; never opens a serial port |
-| Hardware dress rehearsal | `ENVISIX_SERIAL_PORT=emulator pnpm dev:hardware` | Real GRBL protocol code against the emulator |
-| Hardware | `ENVISIX_SERIAL_PORT=COM3 pnpm dev:hardware` | Starts disarmed and does not open the port until you **arm** and connect in the UI; follow [bring-up](docs/hardware/bring-up.md) |
+`pnpm dev` starts in simulation. Switch between simulation and the live machine at runtime with
+**Switch mode** in the status bar (or ask in the chat): it lists the serial ports and does not
+connect or arm anything.
 
-In PowerShell set the port first: `$env:ENVISIX_SERIAL_PORT = "COM3"; pnpm dev:hardware`.
+| Mode | Notes |
+|---|---|
+| Simulation (default) | Digital twin of the target router; never opens a serial port |
+| Hardware dress rehearsal | Port `emulator`: real GRBL protocol code against the emulator |
+| Hardware | Your controller's port (e.g. COM3). Disarmed until you **arm** and connect in the UI; follow [bring-up](docs/hardware/bring-up.md) |
+
+To start directly in live mode, set `ENVISIX_MACHINE_MODE=hardware` and `ENVISIX_SERIAL_PORT` before
+`pnpm dev` (PowerShell: `$env:ENVISIX_MACHINE_MODE='hardware'; $env:ENVISIX_SERIAL_PORT='COM3'`).
 
 ## Agent (chat, AI providers, MCP)
 
@@ -69,14 +74,15 @@ you can click, you can ask for.
   for status, the setup sequence, engraving jobs, run/stop). For free-form requests set
   `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `OPENROUTER_API_KEY` before `pnpm dev`, or add a
   provider or Ollama in the chat under *Settings → Model*.
-- **ChatGPT account (no API key).** Start with **`pnpm dev:chatgpt`** instead of `pnpm dev`.
-  "Sign in with ChatGPT" only works against the built agent listening directly on 127.0.0.1 (the
-  hot-reload dev agent sits behind a proxy and reports *requires local loopback*); the script builds
-  the agent when its sources changed. Then, in the chat: *Settings → Labs →* enable **ChatGPT plan
-  access**, *Settings → Model →* **Continue with ChatGPT**, and choose a ChatGPT model as the
-  default (or in the model picker). Until then the offline model answers. The ChatGPT login is
-  stored in `apps/agent/data/chatgpt-desktop/` — separate from the `pnpm dev` agent's data, so a
-  login made there is not visible under plain `pnpm dev`.
+- **ChatGPT account (no API key).** `pnpm dev` runs the agent as a local build listening directly
+  on 127.0.0.1, which "Sign in with ChatGPT" needs; it is rebuilt when its sources changed (the
+  first start takes a minute). In the chat: *Settings → Labs →* enable **ChatGPT plan access**,
+  *Settings → Model →* **Continue with ChatGPT**, and choose a ChatGPT model as the default (or in
+  the model picker). Until then the offline model answers. The login is stored in
+  `apps/agent/data/chatgpt-desktop/`.
+- **Working on the agent itself.** `pnpm dev --agent-hot-reload` runs it as a Vite dev server with
+  hot reload and its own database; ChatGPT sign-in does not work there (it sits behind a proxy and
+  reports *requires local loopback*).
 - **Images.** Paste or attach a logo (PNG/JPEG) in the chat and ask to engrave it ("engrave this
   logo 0.5 mm deep"); the Envisix server traces its shapes and builds the job. In the
   **Artwork** tab (or by chat) each shape is cut as **outline**, **pocket** (exact edge, where the
@@ -92,8 +98,7 @@ you can click, you can ask for.
 
 | Command | What it does |
 |---|---|
-| `pnpm dev` / `pnpm dev:chatgpt` | Server, web and agent; the latter with ChatGPT sign-in (built agent) |
-| `pnpm dev:simulation` / `pnpm dev:hardware` | The same, forced to simulation / live mode (port from `ENVISIX_SERIAL_PORT`) |
+| `pnpm dev` | Server, web and agent (built, ChatGPT sign-in works). Mode and port are chosen at runtime. `--agent-hot-reload` for work on `apps/agent` |
 | `pnpm demo` | Simulation with its own database in `data/demo`; `pnpm demo --reset` starts it fresh |
 | `pnpm check` | Format check, lint, typecheck and tests: what CI runs, and what to run before a commit |
 | `pnpm build` | Bundle the server, build the web app and the agent sidecar |

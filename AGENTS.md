@@ -14,9 +14,8 @@ under `packages/`. It controls GRBL CNC machines
 
 ```sh
 pnpm install
-pnpm dev            # server :4100 + web :5173 + agent :4200 (offline model without a key)
-pnpm dev:simulation # the same, forced to simulation mode
-pnpm dev:hardware   # live mode on ENVISIX_SERIAL_PORT (only when the human asks; see rule 1)
+pnpm dev            # server :4100 + web :5173 + agent :4200; simulation, mode switchable at runtime
+                    # (--agent-hot-reload: agent as Vite dev server, for work on apps/agent)
 pnpm demo           # simulation with its own database in data/demo (--reset: fresh)
 pnpm check          # format check + lint + typecheck + test (what CI runs)
 pnpm test           # Vitest, no hardware required
