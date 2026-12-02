@@ -21,7 +21,7 @@ A `ProbeProfile` (Zod schema in `packages/shared`, persisted like tools) holds:
 | Physical geometry (drawing, simulation) | diameter or width × length, total height, recess depth, X/Y/Z overhang |
 | Effective offsets (calibrated, used for zeroing) | effective X, Y, Z offset |
 | Probing | feed, max probing distance, retract distance, supported axes, contact NO/NC |
-| Placement (3D and simulation) | on stock top / at a stock corner or edge / fixed on the bed, position, rotation |
+| Placement (3D and simulation) | under the tool (loose plate) / on stock top / at a stock corner or edge / fixed on the bed, position, rotation |
 
 No dimension or offset is hard-coded in the engine; presets are ordinary profiles.
 
@@ -50,7 +50,9 @@ No dimension or offset is hard-coded in the engine; presets are ordinary profile
 ### 4. Simulation
 The simulated probe is a solid in the machine frame built from the profile geometry and
 placement. Contact is the first intersection of the tool cylinder (from the tool geometry) moving
-along the probed axis; no contact within the max distance → probe miss (GRBL alarm 5). The same
+along the probed axis; no contact within the max distance → probe miss (GRBL alarm 5).
+A loose Z plate is placed "under the tool" (the operator slides it under the tool before probing),
+so it is always found; fixed placements use the real footprint. The same
 offset calculation runs in simulation and on the machine; only the contact point comes from the
 twin or from the GRBL `PRB` report.
 

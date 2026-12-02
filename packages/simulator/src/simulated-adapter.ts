@@ -32,6 +32,29 @@ import {
 } from '@envisix/shared';
 import { StockHeightmap, type StockPlacement } from './heightmap.ts';
 
+/**
+ * Simulated probe (touch plate). Only `thicknessMm` set: the plate is always under the tool, which
+ * is what an operator does with a loose Z plate. With a footprint and a fixed placement the contact
+ * follows the real geometry: no contact when the tool is not over the plate (probe miss).
+ */
+export interface SimProbe {
+  /** Height of the contact face above the surface the probe rests on. */
+  thicknessMm: number;
+  footprint?:
+    { kind: 'circle'; radiusMm: number } | { kind: 'rect'; widthMm: number; lengthMm: number };
+  placement?:
+    | { mode: 'under-tool' }
+    | {
+        mode: 'fixed';
+        /** Centre in the physical frame. */
+        x: number;
+        y: number;
+        rotationDeg: number;
+        /** What the probe rests on: the stock surface under its centre, or the machine table. */
+        base: 'stock' | 'table';
+      };
+}
+
 /** Simulated tool geometry. `lengthOffsetMm` shifts the tip relative to the reference tool. */
 export interface SimTool {
   diameterMm: number;
@@ -50,7 +73,7 @@ export interface SimulatedMachineOptions {
   /** Height of the machine table (spoilboard) in the physical frame. */
   tableZ?: number;
   /** Virtual touch plate, placed on the surface under the tool when probing. null = none. */
-  touchPlate?: { thicknessMm: number } | null;
+  touchPlate?: SimProbe | null;
   tool?: SimTool;
   connectDelayMs?: number;
   statusLatencyMs?: number;
@@ -179,7 +202,7 @@ export class SimulatedMachineAdapter implements MachineAdapter {
   private homedThisSession = false;
 
   private tool: SimTool;
-  private touchPlate: { thicknessMm: number } | null;
+  private touchPlate: SimProbe | null;
   private heightmap: StockHeightmap | null;
   private readonly heightmapResolution: number;
   private lastTip: Vec3;
@@ -599,11 +622,11 @@ export class SimulatedMachineAdapter implements MachineAdapter {
     return { ...this.tool };
   }
 
-  setTouchPlate(plate: { thicknessMm: number } | null): void {
+  setTouchPlate(plate: SimProbe | null): void {
     this.touchPlate = plate;
   }
 
-  get virtualTouchPlate(): { thicknessMm: number } | null {
+  get virtualTouchPlate(): SimProbe | null {
     return this.touchPlate;
   }
 
@@ -957,11 +980,30 @@ export class SimulatedMachineAdapter implements MachineAdapter {
   }
 
   private computeProbeContactZ(): number | null {
-    if (!this.touchPlate || this.probeMiss) return null;
+    const plate = this.touchPlate;
+    if (!plate || this.probeMiss) return null;
     const tip = this.tipPosition();
-    const radius = this.tool.diameterMm / 2;
-    const surface = this.heightmap?.surfaceUnderTool(tip.x, tip.y, radius) ?? null;
-    return (surface ?? this.tableZ) + this.touchPlate.thicknessMm;
+    const placement = plate.placement;
+    if (!placement || placement.mode === 'under-tool' || !plate.footprint) {
+      const surface =
+        this.heightmap?.surfaceUnderTool(tip.x, tip.y, this.tool.diameterMm / 2) ?? null;
+      return (surface ?? this.tableZ) + plate.thicknessMm;
+    }
+    if (!probeFootprintTouches(plate.footprint, placement, tip, this.contactRadius())) {
+      return null; // not over the plate: the probe travels its full distance (alarm 5)
+    }
+    const base =
+      placement.base === 'table'
+        ? this.tableZ
+        : (this.heightmap?.surfaceUnderTool(placement.x, placement.y, 0.5) ?? this.tableZ);
+    return base + plate.thicknessMm;
+  }
+
+  /** Radius of the tool's lowest face: the flat end, or the flat tip of a V-bit. */
+  private contactRadius(): number {
+    return this.tool.angleDeg
+      ? Math.max(0.05, (this.tool.tipDiameterMm ?? 0) / 2)
+      : this.tool.diameterMm / 2;
   }
 
   private triggerHardLimit(axis: 'X' | 'Y'): void {
@@ -1192,4 +1234,22 @@ function crossing(
     return null;
   }
   return (sw - from) / (to - from);
+}
+
+/** Whether a tool face of radius `r` at (x, y) overlaps the probe's footprint seen from above. */
+export function probeFootprintTouches(
+  footprint: NonNullable<SimProbe['footprint']>,
+  placement: Extract<NonNullable<SimProbe['placement']>, { mode: 'fixed' }>,
+  point: { x: number; y: number },
+  r: number,
+): boolean {
+  const a = (-placement.rotationDeg * Math.PI) / 180;
+  const dx = point.x - placement.x;
+  const dy = point.y - placement.y;
+  const lx = dx * Math.cos(a) - dy * Math.sin(a);
+  const ly = dx * Math.sin(a) + dy * Math.cos(a);
+  if (footprint.kind === 'circle') return Math.hypot(lx, ly) <= footprint.radiusMm + r;
+  const ox = Math.max(Math.abs(lx) - footprint.widthMm / 2, 0);
+  const oy = Math.max(Math.abs(ly) - footprint.lengthMm / 2, 0);
+  return ox * ox + oy * oy <= r * r;
 }

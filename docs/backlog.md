@@ -43,12 +43,26 @@ unmeasured default probe. Simulated contact still uses the probe's Z offset as a
   selects and deletes a probe through the action API as UI and as agent; the existing single
   "touch plate thickness" setting migrates to the active probe without changing behaviour.
 
-### B-02 Shared probing engine: Z with any probe
+### B-02 Shared probing engine: Z with any probe — done
+
+Done 2026-12-02: Probe Z uses the active probe (effective Z offset, feed, max distance, retract);
+the simulator computes contact from the probe's physical footprint (circle/rectangle, rotation,
+corner plate on the stock edges) and the tool's contact radius (V-bit: its tip). New placement
+`under-tool` (default for loose Z plates) keeps the familiar "plate under the tool" flow; fixed
+placements miss when the tool is beside the plate (alarm 5, no offset written). Tests:
+`apps/server/src/probes.test.ts`, `packages/simulator/src/probe-geometry.test.ts`.
+
 - One engine computes the work offset from a probe result and the active probe profile;
   `probe_z` uses it. The simulator computes contact from the probe geometry and its placement
   (not an infinite plate under the tool).
 - Acceptance: JONAS E2E unchanged; tests for round/rectangular plates incl. "tool not over the
   plate" (no contact → probe miss, no offset written); hardware-mode test against the emulator.
+
+### B-17 Local JONAS E2E on Windows
+- Locally (Windows) the embedded chat frame reloads to `/chat/<thread>` and never becomes
+  editable, so `e2e/jonas.spec.ts` fails at the chat step; the same commit is green in CI (Linux).
+  Reproduced on `a9920be`, before the probe work.
+- Acceptance: `pnpm test:e2e` passes locally on Windows, or the cause is documented.
 
 ### B-03 XYZ corner probing
 - Operations offered only when the selected probe supports them: Z, X, Y, XYZ, rotation.

@@ -28,7 +28,7 @@ const BLANK: Record<ProbeType, Omit<ProbeProfile, 'id' | 'name'>> = {
     probing: { feedRateMmPerMin: 50, maxDistanceMm: 20, retractMm: 2 },
     axes: ['Z'],
     contact: 'normally-open',
-    placement: { mode: 'stock-top', corner: 'front-left', xMm: 30, yMm: 30, rotationDeg: 0 },
+    placement: { mode: 'under-tool', corner: 'front-left', xMm: 0, yMm: 0, rotationDeg: 0 },
   },
   'z-rect': {
     type: 'z-rect',
@@ -43,7 +43,7 @@ const BLANK: Record<ProbeType, Omit<ProbeProfile, 'id' | 'name'>> = {
     probing: { feedRateMmPerMin: 50, maxDistanceMm: 20, retractMm: 2 },
     axes: ['Z'],
     contact: 'normally-open',
-    placement: { mode: 'stock-top', corner: 'front-left', xMm: 30, yMm: 30, rotationDeg: 0 },
+    placement: { mode: 'under-tool', corner: 'front-left', xMm: 0, yMm: 0, rotationDeg: 0 },
   },
   'xyz-corner': {
     type: 'xyz-corner',
@@ -374,12 +374,13 @@ function ProbeEditor({
             value={p.placement.mode}
             onChange={(e) => plc({ mode: e.target.value as ProbeProfile['placement']['mode'] })}
           >
+            <option value="under-tool">Under the tool (loose plate)</option>
             <option value="stock-top">On the stock</option>
             <option value="stock-corner">At a stock corner</option>
             <option value="bed-fixed">Fixed on the bed</option>
           </select>
         </label>
-        {p.placement.mode === 'stock-corner' ? (
+        {p.placement.mode === 'under-tool' ? null : p.placement.mode === 'stock-corner' ? (
           <label className="flex flex-col gap-0.5">
             <span className="text-xs text-muted-foreground">Corner</span>
             <select

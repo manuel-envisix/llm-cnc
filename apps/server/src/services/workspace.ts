@@ -7,6 +7,7 @@ import {
   type ProbeProfile,
 } from '@envisix/shared';
 import { z } from 'zod';
+import type { SimProbe, StockPlacement } from '@envisix/simulator';
 import { stockPlacementFor, SYSTEM_ACTOR, type MachineRuntime } from '../runtime.ts';
 import type { EventHub } from './events.ts';
 
@@ -107,6 +108,65 @@ function measuredZPlate(thicknessMm: number) {
   });
 }
 
+/**
+ * Converts a probe profile into the simulator's probe: physical geometry (not the calibrated
+ * offsets) at its placement in the physical frame. A corner plate rests with its lips on two stock
+ * edges, so its footprint reaches the lip width beyond them.
+ */
+export function simulatedProbe(probe: ProbeProfile, stock: StockPlacement): SimProbe {
+  const g = probe.geometry;
+  const thicknessMm = probe.type === 'xyz-corner' ? g.heightMm - g.recessDepthMm : g.heightMm;
+  const footprint: NonNullable<SimProbe['footprint']> =
+    probe.type === 'z-round'
+      ? { kind: 'circle', radiusMm: (g.diameterMm ?? 0) / 2 }
+      : { kind: 'rect', widthMm: g.widthMm ?? 0, lengthMm: g.lengthMm ?? 0 };
+  const place = probe.placement;
+  const o = stock.origin;
+  if (place.mode === 'under-tool')
+    return { thicknessMm, footprint, placement: { mode: 'under-tool' } };
+  if (place.mode === 'bed-fixed') {
+    return {
+      thicknessMm,
+      footprint,
+      placement: {
+        mode: 'fixed',
+        x: place.xMm,
+        y: place.yMm,
+        rotationDeg: place.rotationDeg,
+        base: 'table',
+      },
+    };
+  }
+  if (place.mode === 'stock-top') {
+    return {
+      thicknessMm,
+      footprint,
+      placement: {
+        mode: 'fixed',
+        x: o.x + place.xMm,
+        y: o.y + place.yMm,
+        rotationDeg: place.rotationDeg,
+        base: 'stock',
+      },
+    };
+  }
+  const w = g.widthMm ?? 0;
+  const l = g.lengthMm ?? 0;
+  const right = place.corner.endsWith('right');
+  const back = place.corner.startsWith('back');
+  return {
+    thicknessMm,
+    footprint,
+    placement: {
+      mode: 'fixed',
+      x: right ? o.x + stock.size.x + g.overhangMm.x - w / 2 : o.x - g.overhangMm.x + w / 2,
+      y: back ? o.y + stock.size.y + g.overhangMm.y - l / 2 : o.y - g.overhangMm.y + l / 2,
+      rotationDeg: 0,
+      base: 'stock',
+    },
+  };
+}
+
 export interface WorkspaceState {
   workpiece: Workpiece;
   tools: ToolRecord[];
@@ -185,6 +245,7 @@ export class WorkspaceService {
     this.assertNotRunning();
     this.store.setSetting(KEYS.workpiece, wp);
     this.syncSimulatedStock(wp);
+    this.syncSimulatedProbe();
     this.publish();
     return wp;
   }
@@ -309,6 +370,24 @@ export class WorkspaceService {
       }
       this.store.setSetting('probes.seeded', true);
     }
+    // B-02: the generic plate is a loose plate put under the tool (B-01 seeded a fixed spot).
+    if (!this.store.getSetting<boolean>('probes.underToolDefault')) {
+      const generic = this.getProbe('generic-z-plate');
+      const p = generic?.placement;
+      if (generic && p?.mode === 'stock-top' && p.xMm === 30 && p.yMm === 30) {
+        const probe = {
+          ...generic,
+          placement: { ...p, mode: 'under-tool' as const, xMm: 0, yMm: 0 },
+        };
+        this.store.upsertProbe({
+          id: probe.id,
+          name: probe.name,
+          type: probe.type,
+          profile: probe,
+        });
+      }
+      this.store.setSetting('probes.underToolDefault', true);
+    }
     if (this.store.getSetting(this.activeProbeKey) !== null) return;
     const legacy = this.store.getSetting<number>(this.touchPlateKey);
     if (live) {
@@ -333,10 +412,19 @@ export class WorkspaceService {
     if (generic) this.store.setSetting(this.activeProbeKey, generic.id);
   }
 
-  /** The simulator's plate follows the active probe (geometry follows in B-02). */
+  /** The simulated probe: the active probe's physical geometry at its placement. */
   private syncSimulatedProbe(): void {
-    const z = this.getActiveProbe()?.offsets.zMm ?? null;
-    this.runtime.sim?.adapter.setTouchPlate(z === null ? null : { thicknessMm: z });
+    const sim = this.runtime.sim;
+    if (!sim) return;
+    const probe = this.getActiveProbe();
+    if (!probe) return sim.adapter.setTouchPlate(null);
+    const wp = this.getWorkpiece();
+    const stock = stockPlacementFor(
+      { x: wp.widthMm, y: wp.depthMm, z: wp.thicknessMm },
+      this.profile,
+      sim.adapter.tableHeight,
+    );
+    sim.adapter.setTouchPlate(simulatedProbe(probe, stock));
   }
 
   private syncSimulatedStock(wp: Workpiece): void {

@@ -796,13 +796,24 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       return machineStatus();
     },
     probe_z: async (args, actor) => {
-      const thickness = args.touchPlateThicknessMm ?? workspace.state().touchPlateThicknessMm;
-      if (!thickness)
-        throw new ActionError('NO_TOUCH_PLATE', 'Set the touch plate thickness first');
+      // A thickness given here is the measured Z offset of the active probe (or a new measured plate).
       if (args.touchPlateThicknessMm) workspace.setTouchPlateThickness(args.touchPlateThicknessMm);
+      const probe = workspace.getActiveProbe();
+      if (!probe) {
+        throw new ActionError(
+          'NO_PROBE',
+          'Select the probe on the machine (Setup or Probe library)',
+        );
+      }
+      if (!probe.axes.includes('Z')) {
+        throw new ActionError('PROBE_AXIS_UNSUPPORTED', `${probe.name} cannot probe Z`);
+      }
+      // One engine for every probe type: the profile's effective Z offset and probing parameters.
       return controller.probeZ(cmd(actor), {
-        touchPlateThicknessMm: thickness,
-        ...(args.maxTravelMm ? { maxTravelMm: args.maxTravelMm } : {}),
+        touchPlateThicknessMm: probe.offsets.zMm,
+        maxTravelMm: args.maxTravelMm ?? probe.probing.maxDistanceMm,
+        feedRateMmPerMin: probe.probing.feedRateMmPerMin,
+        retractMm: probe.probing.retractMm,
       });
     },
     feed_hold: (_a, actor) => {

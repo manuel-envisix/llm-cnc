@@ -83,3 +83,91 @@ describe('probe library', () => {
     expect(ws.probes.length).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe('probing with the probe geometry (B-02)', () => {
+  /** Connected, homed, tool over the stock's front-left corner with X/Y zeroed there. */
+  const atStockCorner = async (probeId?: string) => {
+    const h = harness();
+    if (probeId) await h.act('select_probe', { id: probeId });
+    await h.act('connect_machine', {}, { advanceMs: 2_000 });
+    await h.act('home_machine', {}, { advanceMs: 60_000 });
+    await h.act('sim_goto_stock_corner', {}, { advanceMs: 30_000 });
+    await h.advance(1_000);
+    await h.act('set_work_zero', { axes: ['X', 'Y'] }, { advanceMs: 500 });
+    return h;
+  };
+  const position = async (h: ReturnType<typeof harness>) =>
+    (await h.act('get_machine_position')).json;
+  const moveTo = async (h: ReturnType<typeof harness>, x: number, y: number) => {
+    const p = await position(h);
+    await h.act(
+      'jog_machine',
+      { distance: { X: x - p.work.x, Y: y - p.work.y }, feedRateMmPerMin: 1000 },
+      { advanceMs: 15_000 },
+    );
+    await h.advance(500);
+  };
+
+  it('a loose Z plate is under the tool: probing at the stock corner works as before', async () => {
+    const h = await atStockCorner();
+    const r = await h.act('probe_z', {}, { advanceMs: 60_000 });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    const p = await position(h);
+    expect(p.flags.zReferenced).toBe(true);
+    // Contact at the plate top = work Z of the Z offset (10), then the probe's 2 mm retract.
+    expect(p.work.z).toBeCloseTo(12, 1);
+  });
+
+  it('a plate at a fixed spot is only found when the tool is over it', async () => {
+    const h = harness();
+    await h.act('save_probe', {
+      ...zPlate,
+      placement: { mode: 'stock-top', xMm: 60, yMm: 40 },
+    });
+    await h.act('select_probe', { id: zPlate.id });
+    const ready = await atStockCornerOn(h);
+    // Tool at the stock corner, plate centred at (60, 40) with radius 15: no contact.
+    const miss = await ready.act('probe_z', {}, { advanceMs: 90_000 });
+    expect(miss.status).not.toBe(200);
+    expect((await position(ready)).flags.zReferenced).toBe(false);
+  });
+
+  it('touches a fixed round plate when the tool is over it', async () => {
+    const h = harness();
+    await h.act('save_probe', { ...zPlate, placement: { mode: 'stock-top', xMm: 60, yMm: 40 } });
+    await h.act('select_probe', { id: zPlate.id });
+    const ready = await atStockCornerOn(h);
+    await moveTo(ready, 66, 44); // inside the 15 mm radius
+    const hit = await ready.act('probe_z', {}, { advanceMs: 90_000 });
+    expect(hit.status, JSON.stringify(hit.json)).toBe(200);
+    // Physical plate 12.1 mm, calibrated offset 12.05 mm, retract 2 mm.
+    expect((await position(ready)).work.z).toBeCloseTo(14.05, 1);
+  });
+
+  it('probes Z on the Ottertools corner plate resting on the stock corner', async () => {
+    const h = await atStockCorner('ottertools-xyz-90');
+    await moveTo(h, 40, 40); // over the plate body (it covers -10…80 mm from the corner)
+    const r = await h.act('probe_z', {}, { advanceMs: 90_000 });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    // Body 8 − 3 = 5 mm on the stock = effective Z offset 5, then 2 mm retract.
+    expect((await position(h)).work.z).toBeCloseTo(7, 1);
+  });
+
+  it('misses the corner plate outside its footprint', async () => {
+    const h = await atStockCorner('ottertools-xyz-90');
+    await moveTo(h, 120, 100);
+    const r = await h.act('probe_z', {}, { advanceMs: 90_000 });
+    expect(r.status).not.toBe(200);
+    expect((await position(h)).flags.zReferenced).toBe(false);
+  });
+
+  /** Like atStockCorner, on an existing harness. */
+  async function atStockCornerOn(h: ReturnType<typeof harness>) {
+    await h.act('connect_machine', {}, { advanceMs: 2_000 });
+    await h.act('home_machine', {}, { advanceMs: 60_000 });
+    await h.act('sim_goto_stock_corner', {}, { advanceMs: 30_000 });
+    await h.advance(1_000);
+    await h.act('set_work_zero', { axes: ['X', 'Y'] }, { advanceMs: 500 });
+    return h;
+  }
+});

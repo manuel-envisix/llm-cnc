@@ -58,17 +58,20 @@ export const ProbeProfileSchema = z
     axes: z.array(ProbeAxisSchema).min(1).max(3),
     /** GRBL `$6`: inverted probe input for normally-closed probes. */
     contact: z.enum(['normally-open', 'normally-closed']),
-    /** Where the probe sits (3D view and simulated contact). */
+    /**
+     * Where the probe sits (3D view and simulated contact). `under-tool`: a loose plate the
+     * operator puts under the tool before probing Z.
+     */
     placement: z
       .object({
-        mode: z.enum(['stock-top', 'stock-corner', 'bed-fixed']),
+        mode: z.enum(['under-tool', 'stock-top', 'stock-corner', 'bed-fixed']),
         corner: z.enum(PROBE_CORNERS).default('front-left'),
         /** stock-top / bed-fixed: centre position (work X/Y on the stock, machine X/Y on the bed). */
         xMm: z.number().default(0),
         yMm: z.number().default(0),
         rotationDeg: z.number().min(-180).max(180).default(0),
       })
-      .default({ mode: 'stock-top', corner: 'front-left', xMm: 0, yMm: 0, rotationDeg: 0 }),
+      .default({ mode: 'under-tool', corner: 'front-left', xMm: 0, yMm: 0, rotationDeg: 0 }),
     notes: z.string().max(500).nullable().optional(),
   })
   .superRefine((p, ctx) => {
@@ -102,7 +105,7 @@ export const PROBE_PRESETS: readonly ProbeProfileInput[] = [
     probing: { feedRateMmPerMin: 50, maxDistanceMm: 20, retractMm: 2 },
     axes: ['Z'],
     contact: 'normally-open',
-    placement: { mode: 'stock-top', xMm: 30, yMm: 30 },
+    placement: { mode: 'under-tool' },
     notes: 'Measure the plate with calipers and set the Z offset to its thickness.',
   },
   {
