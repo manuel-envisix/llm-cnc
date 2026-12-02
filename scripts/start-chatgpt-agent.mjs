@@ -9,7 +9,9 @@ import { fileURLToPath } from 'node:url';
 const agentDirectory = new URL('../apps/agent/', import.meta.url);
 const bundle = new URL('.output/server/index.mjs', agentDirectory);
 if (!existsSync(bundle)) {
-  throw new Error('Build the agent first (pnpm --filter @envisix/agent build), or run pnpm dev:chatgpt.');
+  throw new Error(
+    'Build the agent first (pnpm --filter @envisix/agent build), or run pnpm dev:chatgpt.',
+  );
 }
 
 const runtimeDirectory = new URL('data/chatgpt-desktop/', agentDirectory);
