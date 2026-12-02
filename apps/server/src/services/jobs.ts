@@ -1,4 +1,9 @@
-import { generateJob, type CamDiagnostic, type MachiningSpecInput } from '@envisix/cam';
+import {
+  generateJob,
+  MachiningSpecSchema,
+  type CamDiagnostic,
+  type MachiningSpecInput,
+} from '@envisix/cam';
 import { programHash, type Actor, type MachineSnapshot } from '@envisix/machine-core';
 import {
   sha256,
@@ -8,7 +13,12 @@ import {
   type RevisionRecord,
   type Store,
 } from '@envisix/persistence';
-import type { MachineProfile } from '@envisix/shared';
+import {
+  JOB_BUNDLE_FORMAT,
+  JobBundleSchema,
+  type JobBundle,
+  type MachineProfile,
+} from '@envisix/shared';
 import { validateProgram, type ValidationReport } from '@envisix/validation';
 import type { MachineRuntime } from '../runtime.ts';
 import type { EventHub } from './events.ts';
@@ -23,6 +33,14 @@ export class JobError extends Error {
   ) {
     super(message);
   }
+}
+
+/** What a revision is made from, beyond the spec (B-09). */
+export interface RevisionContextInput {
+  /** The operator's words that led to the job (chat or form), when known. */
+  request?: string | undefined;
+  /** Source geometry, e.g. the traced artwork of an engraving job. */
+  sourceGeometry?: unknown;
 }
 
 export interface RevisionSummary {
@@ -130,7 +148,7 @@ export class JobService {
     };
   }
 
-  importGcode(input: { name: string; gcode: string }, actor: Actor) {
+  importGcode(input: { name: string; gcode: string; request?: string | undefined }, actor: Actor) {
     const name = input.name.trim().slice(0, 100) || 'Imported job';
     const gcode = normalizeGcode(input.gcode);
     if (gcode.length === 0) throw new JobError('EMPTY_PROGRAM', 'The G-code file is empty');
@@ -140,6 +158,7 @@ export class JobService {
       name,
       source: 'import',
       gcode,
+      context: this.revisionContext({ request: input.request }),
       createdBy: actor,
     });
     const validation = this.validate(revision.id);
@@ -151,7 +170,7 @@ export class JobService {
   createFromSpec(
     spec: MachiningSpecInput,
     actor: Actor,
-    options: { source?: 'cam' | 'assistant'; jobId?: string } = {},
+    options: { source?: 'cam' | 'assistant'; jobId?: string } & RevisionContextInput = {},
   ):
     | { ok: false; diagnostics: CamDiagnostic[] }
     | {
@@ -165,6 +184,7 @@ export class JobService {
     const cam = generateJob(spec);
     if (!cam.ok || !cam.spec) return { ok: false, diagnostics: cam.diagnostics };
     const gcode = cam.gcode.join('\n');
+    const context = this.revisionContext(options);
     let job: JobRecord;
     let revision: RevisionRecord;
     if (options.jobId) {
@@ -173,6 +193,7 @@ export class JobService {
         gcode,
         spec: cam.spec,
         camSummary: cam.summary,
+        context,
         createdBy: actor,
       });
     } else {
@@ -182,6 +203,7 @@ export class JobService {
         gcode,
         spec: cam.spec,
         camSummary: cam.summary,
+        context,
         createdBy: actor,
       }));
     }
@@ -193,6 +215,132 @@ export class JobService {
       revisionId: revision.id,
       diagnostics: cam.diagnostics,
       camSummary: cam.summary,
+      validation,
+    };
+  }
+
+  // ---- reproducibility bundle (B-09) ------------------------------------------------------
+
+  /** Everything a new revision depends on besides its spec and G-code. */
+  private revisionContext(input: RevisionContextInput = {}) {
+    const snap = this.runtime.controller.getSnapshot();
+    const workOffsetValid = snap.flags.workOffsetValid;
+    return {
+      request: input.request ?? null,
+      sourceGeometry: input.sourceGeometry ?? null,
+      tool: this.workspace.getInstalledTool(),
+      probe: this.workspace.getActiveProbe(),
+      workpiece: this.workspace.getWorkpiece(),
+      machineProfile: {
+        id: this.profile.id,
+        name: this.profile.name,
+        hash: sha256(JSON.stringify(this.profile)),
+      },
+      workCoordinates: {
+        wcs: 'G54',
+        origin: 'stock front-left top corner',
+        units: 'mm',
+        workOffsetValid,
+        zReferenced: snap.flags.zReferenced,
+        workOffset: workOffsetValid && snap.status ? snap.status.wco : null,
+      },
+      mode: this.runtime.mode,
+    };
+  }
+
+  /** One file with every revision of a job, its context, validations and executions. */
+  exportBundle(jobId: string, software?: { name: string; version: string }): JobBundle {
+    const job = this.requireJob(jobId);
+    const revisions = this.store.listRevisions(jobId);
+    const executions = this.store.listExecutions(jobId);
+    const parse = (v: string | null) => (v ? (JSON.parse(v) as unknown) : null);
+    const current = revisions.find((r) => r.id === job.currentRevisionId) ?? revisions.at(-1)!;
+    return {
+      format: JOB_BUNDLE_FORMAT,
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      ...(software ? { software } : {}),
+      job: { id: job.id, name: job.name, source: job.source },
+      currentRevision: current.revision,
+      revisions: revisions.map((r) => ({
+        revision: r.revision,
+        gcode: r.gcode,
+        gcodeHash: r.gcodeHash,
+        spec: parse(r.spec),
+        camSummary: parse(r.camSummary),
+        context: parse(r.context),
+        createdBy: parse(r.createdBy),
+        createdAt: r.createdAt,
+        validations: this.store.listValidations(r.id).map((v) => ({
+          ok: v.ok,
+          executionContextKey: v.executionContextKey,
+          createdAt: v.createdAt,
+          report: JSON.parse(v.report) as unknown,
+        })),
+        executions: executions
+          .filter((e) => e.revisionId === r.id)
+          .map((e) => ({ ...e }) as Record<string, unknown>),
+      })),
+    };
+  }
+
+  /**
+   * Imports a bundle as a new job with the same G-code (hash-checked) and spec per revision. The
+   * original history (validations, executions, authors) is kept in each revision's context as
+   * read-only data; the current revision is validated again against this machine.
+   */
+  importBundle(input: unknown, actor: Actor) {
+    const bundle = JobBundleSchema.parse(input);
+    const revisions = [...bundle.revisions].sort((a, b) => a.revision - b.revision);
+    for (const r of revisions) {
+      if (sha256(r.gcode) !== r.gcodeHash) {
+        throw new JobError(
+          'BUNDLE_HASH_MISMATCH',
+          `Revision ${r.revision}: the G-code does not match its hash (file changed or damaged)`,
+        );
+      }
+      if (r.spec !== null && !MachiningSpecSchema.safeParse(r.spec).success) {
+        throw new JobError(
+          'BUNDLE_INVALID',
+          `Revision ${r.revision}: the machining spec is invalid`,
+        );
+      }
+    }
+    const source = (['cam', 'assistant', 'import'] as const).find((s) => s === bundle.job.source);
+    const contextOf = (r: (typeof revisions)[number]) => ({
+      ...(r.context && typeof r.context === 'object' ? r.context : {}),
+      imported: {
+        fromJobId: bundle.job.id,
+        revision: r.revision,
+        createdBy: r.createdBy,
+        createdAt: r.createdAt,
+        exportedAt: bundle.exportedAt,
+        software: bundle.software ?? null,
+        validations: r.validations,
+        executions: r.executions,
+      },
+    });
+    const revisionInput = (r: (typeof revisions)[number]) => ({
+      gcode: r.gcode,
+      spec: r.spec ?? undefined,
+      camSummary: r.camSummary ?? undefined,
+      context: contextOf(r),
+      createdBy: actor,
+    });
+    const [first, ...rest] = revisions;
+    const { job } = this.store.createJob({
+      name: bundle.job.name,
+      source: source ?? 'import',
+      ...revisionInput(first!),
+    });
+    let current = this.store.listRevisions(job.id)[0]!;
+    for (const r of rest) current = this.store.addRevision(job.id, revisionInput(r));
+    const validation = this.validate(current.id);
+    this.hub.publish({ type: 'jobs', reason: 'created', jobId: job.id });
+    return {
+      job: this.summarize(this.requireJob(job.id)),
+      revisionId: current.id,
+      revisions: revisions.length,
       validation,
     };
   }

@@ -1,5 +1,5 @@
 import { MachiningSpecSchema } from '@envisix/cam';
-import { ProbeProfileSchema } from '@envisix/shared';
+import { ProbeProfileSchema, JobBundleSchema } from '@envisix/shared';
 import { z } from 'zod';
 
 /**
@@ -33,6 +33,13 @@ export interface ActionContract<S extends z.ZodType = z.ZodType> {
 }
 
 const none = z.object({});
+/** Kept with the revision for reproducibility (B-09). */
+const request = z
+  .string()
+  .trim()
+  .max(2000)
+  .optional()
+  .describe("The operator's request that led to this job, in their words (kept with the job)");
 const regionMode = z.enum(['outline', 'pocket', 'vcarve', 'skip']);
 const axis = z.enum(['X', 'Y', 'Z']);
 const axisValues = z
@@ -523,6 +530,7 @@ export const ACTIONS = {
       name: z.string().trim().min(1).max(100).optional(),
       depthMm: z.number().positive().max(20).optional(),
       widthMm: z.number().positive().optional(),
+      request,
     }),
   }),
   list_jobs: action({
@@ -559,16 +567,38 @@ export const ACTIONS = {
     name: 'create_job',
     title: 'Create job',
     description:
-      'Create a job from a structured machining specification. Deterministic CAM generates the G-code, then it is validated. Never invent dimensions: ask when stock, depth or tool are unknown. Work origin: front-left top corner.',
+      'Create a job from a structured machining specification. Deterministic CAM generates the G-code, then it is validated. Never invent dimensions: ask when stock, depth or tool are unknown. Work origin: front-left top corner. Pass what the operator asked for in request.',
     safety: 'write',
-    schema: MachiningSpecSchema,
+    schema: MachiningSpecSchema.extend({ request }),
   }),
   import_gcode: action({
     name: 'import_gcode',
     title: 'Import G-code',
     description: 'Import G-code text as a new job and validate it.',
     safety: 'write',
-    schema: z.object({ name: z.string().max(100), gcode: z.string().min(1).max(5_000_000) }),
+    schema: z.object({
+      name: z.string().max(100),
+      gcode: z.string().min(1).max(5_000_000),
+      request,
+    }),
+  }),
+  export_job_bundle: action({
+    name: 'export_job_bundle',
+    title: 'Export job bundle',
+    description:
+      'One JSON file with every revision of a job: G-code and its hash, spec, CAM summary, the context it was made in (request, source geometry, tool, probe, workpiece, machine profile, work coordinates), validations and executions.',
+    safety: 'read',
+    uiOnly: true,
+    schema: z.object({ jobId: z.string().min(1) }),
+  }),
+  import_job_bundle: action({
+    name: 'import_job_bundle',
+    title: 'Import job bundle',
+    description:
+      'Import a job bundle as a new job: same G-code (hash-checked) and spec per revision, original history kept as read-only context, validated again against this machine. Does not run it.',
+    safety: 'write',
+    uiOnly: true,
+    schema: z.object({ bundle: JobBundleSchema }),
   }),
   validate_job: action({
     name: 'validate_job',

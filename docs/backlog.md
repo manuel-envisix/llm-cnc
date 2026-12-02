@@ -103,7 +103,7 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   per action; typed client stays `api.action`.
 - Acceptance: document validates; a test asserts every contract action is present.
 
-### B-09 Job reproducibility bundle
+### B-09 Job reproducibility bundle — done
 - Store with each revision: original user request, source geometry, CAM parameters, tool and probe
   configuration, machine profile revision, workpiece, work-coordinate assumptions, G-code,
   validations and execution history. Export/import as one bundle file.

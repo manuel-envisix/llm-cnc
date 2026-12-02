@@ -1,6 +1,7 @@
 import {
   Archive,
   CheckCircle2,
+  Download,
   FileUp,
   Play,
   ShieldCheck,
@@ -24,11 +25,37 @@ export function JobsPanel() {
   const open = approvals.filter((a) => a.status === 'pending' || a.status === 'approved');
 
   const importFile = async (f: File) => {
-    const gcode = await f.text();
+    const text = await f.text();
+    if (f.name.toLowerCase().endsWith('.json')) {
+      // Job bundle (B-09): every revision with its context; the server checks the G-code hashes.
+      await act(async () => {
+        let bundle: unknown;
+        try {
+          bundle = JSON.parse(text);
+        } catch {
+          throw new Error(`${f.name} is not a job bundle (invalid JSON)`);
+        }
+        return api.action('import_job_bundle', { bundle });
+      }, `Imported ${f.name}`);
+      return;
+    }
     await act(
-      () => api.action('import_gcode', { name: f.name.replace(/\.[^.]+$/, ''), gcode }),
+      () => api.action('import_gcode', { name: f.name.replace(/\.[^.]+$/, ''), gcode: text }),
       `Imported ${f.name}`,
     );
+  };
+
+  const exportBundle = async (jobId: string, name: string) => {
+    const bundle = await act(() => api.action('export_job_bundle', { jobId }));
+    if (!bundle) return;
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }),
+    );
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${name.replace(/[^\w.-]+/g, '_') || 'job'}.envisix-job.json`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -56,16 +83,27 @@ export function JobsPanel() {
           <input
             ref={file}
             type="file"
-            accept=".nc,.gcode,.ngc,.tap,.txt"
+            accept=".nc,.gcode,.ngc,.tap,.txt,.json"
             hidden
-            onChange={(e) => e.target.files?.[0] && void importFile(e.target.files[0])}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (f) void importFile(f);
+            }}
           />
-          <Button size="sm" variant="outline" onClick={() => file.current?.click()}>
-            <FileUp /> Import G-code
+          <Button
+            size="sm"
+            variant="outline"
+            title="G-code (.nc, .gcode, …) or an Envisix job bundle (.json)"
+            onClick={() => file.current?.click()}
+          >
+            <FileUp /> Import
           </Button>
         </div>
         {jobs.length === 0 && (
-          <p className="text-muted-foreground">No jobs yet. Ask the assistant or import G-code.</p>
+          <p className="text-muted-foreground">
+            No jobs yet. Ask the assistant, or import G-code or a job bundle.
+          </p>
         )}
         <ul className="max-h-48 space-y-1 overflow-auto">
           {jobs.map((j) => (
@@ -112,6 +150,15 @@ export function JobsPanel() {
             <h3 className="flex-1 truncate font-semibold" title={selected.name}>
               {selected.name}
             </h3>
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="Export job bundle"
+              title="Export job bundle: every revision with G-code, spec, tool, probe, workpiece, validations and runs (.json)"
+              onClick={() => void exportBundle(selected.id, selected.name)}
+            >
+              <Download />
+            </Button>
             <Button
               size="icon"
               variant="ghost"

@@ -124,5 +124,11 @@ invalidates approvals at the transition. Live mode requires an explicit **arming
   machine-relevant actions (who/what/when/approval id).
 - **Lifecycle:** graceful shutdown on SIGINT/SIGTERM — stop accepting commands, feed-hold a running
   job (hardware), close adapters, flush logs.
+- **Reproducibility:** every job revision is immutable (G-code + SHA-256) and stores its context:
+  the request, source geometry (e.g. traced artwork), tool, probe, workpiece, machine profile id
+  and hash, and the work-coordinate assumptions. `export_job_bundle` writes all revisions with
+  validations and runs as one JSON file (`envisix-job-bundle` v1, `packages/shared/src/job-bundle.ts`);
+  `import_job_bundle` checks every hash and creates a new job. Imported history stays read-only
+  context, and the job is validated again before it can run here.
 - **Network binding:** server binds to `127.0.0.1` by default. Remote access is opt-in and requires
   auth (Phase 5).

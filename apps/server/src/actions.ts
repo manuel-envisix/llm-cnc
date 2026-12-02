@@ -15,10 +15,18 @@ import {
   type MachineController,
   type MachineState,
 } from '@envisix/machine-core';
-import { compareProfileWithGrblSettings, machineEnvelope, type Axis } from '@envisix/shared';
+import {
+  APP_NAME,
+  compareProfileWithGrblSettings,
+  machineEnvelope,
+  type Axis,
+} from '@envisix/shared';
+import pkg from '../package.json' with { type: 'json' };
 import type { SimFailure, SimulationSpeed } from '@envisix/simulator';
 import type { AppContext } from './context.ts';
 import { LOCAL_OPERATOR } from './runtime.ts';
+
+const SERVER_VERSION = pkg.version;
 import { ArtworkError, ArtworkService, artworkTool } from './services/artwork.ts';
 import { decodeImage } from './services/image-decode.ts';
 import { JobError } from './services/jobs.ts';
@@ -417,9 +425,10 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
     };
   })();
 
-  const createJob: Handlers['create_job'] = (spec, actor) => {
+  const createJob: Handlers['create_job'] = ({ request, ...spec }, actor) => {
     const r = jobs.createFromSpec(spec, actor, {
       source: actor.kind === 'ai' ? 'assistant' : 'cam',
+      request,
     });
     if (!r.ok) throw new JobError('CAM_FAILED', 'CAM could not generate the job', r.diagnostics);
     hub.publish({ type: 'ui', command: { jobId: r.job.id } });
@@ -974,7 +983,7 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
         hub.publish({ type: 'artwork', artworkId: item.id });
         return artwork.describe(item, stock, artworkTool(tool), false);
       }),
-    create_engraving_job: ({ artworkId, widthMm, depthMm, name }, actor) =>
+    create_engraving_job: ({ artworkId, widthMm, depthMm, name, request }, actor) =>
       artworkCall(() => {
         const { tool, stock } = artworkSetup();
         if (!tool.feedRateMmPerMin || !tool.plungeRateMmPerMin || !tool.depthPerPassMm) {
@@ -995,6 +1004,16 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
         const r = jobs.createFromSpec(spec, actor, {
           source: actor.kind === 'ai' ? 'assistant' : 'cam',
           ...(existing ? { jobId: item.jobId! } : {}),
+          request,
+          sourceGeometry: {
+            kind: 'artwork',
+            name: item.name,
+            svg: item.svg,
+            aspect: item.aspect,
+            modes: item.modes,
+            depthMm: item.depthMm,
+            widthMm: item.widthMm,
+          },
         });
         if (!r.ok)
           throw new JobError('CAM_FAILED', 'CAM could not generate the job', r.diagnostics);
@@ -1031,6 +1050,13 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       return r;
     },
     validate_job: ({ revisionId }) => jobs.validate(revisionId),
+    export_job_bundle: ({ jobId }) =>
+      jobs.exportBundle(jobId, { name: APP_NAME, version: SERVER_VERSION }),
+    import_job_bundle: ({ bundle }, actor) => {
+      const r = jobs.importBundle(bundle, actor);
+      hub.publish({ type: 'ui', command: { jobId: r.job.id } });
+      return r;
+    },
     archive_job: ({ jobId }, actor) => {
       const result = jobs.archive(jobId);
       store.appendAudit({ actor, action: 'job.archive', outcome: 'completed', details: result });

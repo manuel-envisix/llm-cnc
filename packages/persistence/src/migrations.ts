@@ -110,4 +110,8 @@ export const MIGRATIONS: readonly string[] = [
     updated_at TEXT NOT NULL
   );
   `,
+  // Reproducibility context of each revision (B-09): request, tool, probe, workpiece, profile.
+  `
+  ALTER TABLE job_revisions ADD COLUMN context TEXT;
+  `,
 ];

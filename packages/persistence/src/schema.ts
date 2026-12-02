@@ -54,6 +54,8 @@ export const jobRevisions = sqliteTable('job_revisions', {
   lineCount: integer('line_count').notNull(),
   spec: text('spec'),
   camSummary: text('cam_summary'),
+  /** JSON: what the revision was made from and for (B-09 reproducibility bundle). */
+  context: text('context'),
   createdBy: text('created_by').notNull(),
   createdAt: text('created_at').notNull(),
 });

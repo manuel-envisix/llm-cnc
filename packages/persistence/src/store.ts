@@ -141,6 +141,7 @@ export class Store {
     gcode: string;
     spec?: unknown;
     camSummary?: unknown;
+    context?: unknown;
     createdBy: unknown;
   }): { job: JobRecord; revision: RevisionRecord } {
     const id = randomUUID();
@@ -164,7 +165,13 @@ export class Store {
 
   addRevision(
     jobId: string,
-    input: { gcode: string; spec?: unknown; camSummary?: unknown; createdBy: unknown },
+    input: {
+      gcode: string;
+      spec?: unknown;
+      camSummary?: unknown;
+      context?: unknown;
+      createdBy: unknown;
+    },
   ): RevisionRecord {
     return this.sqlite.transaction(() => {
       const last = this.db
@@ -187,7 +194,13 @@ export class Store {
   private insertRevision(
     jobId: string,
     revision: number,
-    input: { gcode: string; spec?: unknown; camSummary?: unknown; createdBy: unknown },
+    input: {
+      gcode: string;
+      spec?: unknown;
+      camSummary?: unknown;
+      context?: unknown;
+      createdBy: unknown;
+    },
   ): RevisionRecord {
     const row = {
       id: randomUUID(),
@@ -198,6 +211,7 @@ export class Store {
       lineCount: input.gcode.split('\n').length,
       spec: json(input.spec),
       camSummary: json(input.camSummary),
+      context: json(input.context),
       createdBy: JSON.stringify(input.createdBy),
       createdAt: now(),
     };
@@ -262,6 +276,15 @@ export class Store {
     return (
       this.db.select().from(schema.validations).where(eq(schema.validations.id, id)).get() ?? null
     );
+  }
+
+  listValidations(revisionId: string): ValidationRecord[] {
+    return this.db
+      .select()
+      .from(schema.validations)
+      .where(eq(schema.validations.revisionId, revisionId))
+      .orderBy(schema.validations.createdAt)
+      .all();
   }
 
   latestValidation(revisionId: string): ValidationRecord | null {
