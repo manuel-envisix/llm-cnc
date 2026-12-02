@@ -8,6 +8,7 @@ import {
 } from '@envisix/actions';
 import { generateJob, traceRasterOutline } from '@envisix/cam';
 import {
+  cornerDirections,
   workPosition,
   type Actor,
   type JogRequest,
@@ -815,6 +816,67 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
         feedRateMmPerMin: probe.probing.feedRateMmPerMin,
         retractMm: probe.probing.retractMm,
       });
+    },
+    probe_corner: async ({ operation }, actor) => {
+      const probe = workspace.getActiveProbe();
+      if (!probe) {
+        throw new ActionError(
+          'NO_PROBE',
+          'Select the probe on the machine (Setup or Probe library)',
+        );
+      }
+      // The engine refuses what the probe cannot do, not only the UI.
+      if (!probe.axes.includes('X') || !probe.axes.includes('Y')) {
+        throw new ActionError(
+          'PROBE_AXIS_UNSUPPORTED',
+          `${probe.name} can only probe ${probe.axes.join(', ')}`,
+        );
+      }
+      if (operation === 'xyz' && !probe.axes.includes('Z')) {
+        throw new ActionError('PROBE_AXIS_UNSUPPORTED', `${probe.name} cannot probe Z`);
+      }
+      if (
+        probe.placement.mode !== 'stock-corner' ||
+        !probe.geometry.widthMm ||
+        !probe.geometry.lengthMm
+      ) {
+        throw new ActionError(
+          'PROBE_PLACEMENT',
+          'Corner probing needs the plate on a stock corner (probe placement: at a stock corner)',
+        );
+      }
+      const tool = workspace.getInstalledTool();
+      if (!tool) throw new ActionError('TOOL_REQUIRED', 'Record the installed tool first');
+      if (tool.type === 'v-bit') {
+        throw new ActionError(
+          'TOOL_UNSUITABLE',
+          'X/Y probing needs a cylindrical tool (end mill); a V-bit cannot touch a side face reliably',
+        );
+      }
+      const wp = workspace.getWorkpiece();
+      const r = await controller.probeCorner(cmd(actor), {
+        operation,
+        direction: cornerDirections(probe.placement.corner),
+        toolRadiusMm: tool.diameterMm / 2,
+        offsets: probe.offsets,
+        stock: { widthMm: wp.widthMm, depthMm: wp.depthMm },
+        plate: {
+          widthMm: probe.geometry.widthMm,
+          lengthMm: probe.geometry.lengthMm,
+          heightMm: probe.geometry.heightMm,
+        },
+        feedRateMmPerMin: probe.probing.feedRateMmPerMin,
+        maxDistanceMm: probe.probing.maxDistanceMm,
+        retractMm: probe.probing.retractMm,
+      });
+      return {
+        operation,
+        probe: probe.id,
+        corner: probe.placement.corner,
+        angleDeg: r.angleDeg ?? null,
+        contacts: r.contacts,
+        status: machineStatus(),
+      };
     },
     feed_hold: (_a, actor) => {
       interruptSequences();

@@ -217,9 +217,15 @@ export class GrblMachineAdapter implements MachineAdapter {
 
   async probe(request: ProbeRequest): Promise<ProbeCycleResult> {
     this.lastProbe = null;
-    await this.command(
-      `G38.2 Z${request.travelMm.toFixed(3)} F${Math.round(request.feedRateMmPerMin)}`,
-    );
+    // G91: the travel is relative to the current position. In the default G90 a "Z-30" would be an
+    // absolute work Z, i.e. an unbounded plunge if the probe misses. Restore G90 afterwards.
+    try {
+      await this.command(
+        `G91 G38.2 ${request.axis}${request.travelMm.toFixed(3)} F${Math.round(request.feedRateMmPerMin)}`,
+      );
+    } finally {
+      if (this.connected) await this.command('G90').catch(() => undefined);
+    }
     const probe = this.lastProbe as { position: Vec3; success: boolean } | null;
     if (!probe || !probe.success) {
       throw new AdapterCommandError('Probe did not trigger', 'alarm', 5);

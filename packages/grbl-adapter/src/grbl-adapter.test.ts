@@ -86,6 +86,43 @@ describe('GrblMachineAdapter streaming (emulated controller)', () => {
     return { ...t, rec, run };
   }
 
+  it('probes incrementally on X (G91 G38.2) against a corner plate and restores G90', async () => {
+    const t = await prepared();
+    const stock = t.sim.stock!.placement;
+    // Corner plate (90 × 90, body 5 mm on the stock, 8 mm total) on the front-left corner.
+    t.sim.setTouchPlate({
+      thicknessMm: 5,
+      heightMm: 8,
+      footprint: { kind: 'rect', widthMm: 90, lengthMm: 90 },
+      placement: {
+        mode: 'fixed',
+        x: stock.origin.x - 10 + 45,
+        y: stock.origin.y - 10 + 45,
+        rotationDeg: 0,
+        base: 'stock',
+      },
+    });
+    const sent: string[] = [];
+    const write = t.transport.writeLine.bind(t.transport);
+    t.transport.writeLine = (line: string) => {
+      sent.push(line);
+      return write(line);
+    };
+    // Tool (3 mm) left of the plate, tip 1 mm above the stock surface (tip is at +15 now).
+    await t.run(t.adapter.jog({ distance: { X: -16.5, Y: 20 }, feedRateMmPerMin: 1000 }), 10_000);
+    await t.run(t.adapter.jog({ distance: { Z: -14 }, feedRateMmPerMin: 250 }), 10_000);
+    const r = await t.run(
+      t.adapter.probe({ axis: 'X', travelMm: 15, feedRateMmPerMin: 100 }),
+      30_000,
+    );
+    // Plate face at stock X − 10 (physical), tool centre one radius before it; PRB is in the
+    // machine frame.
+    const shift = t.sim.physicalToMachineOffset().x;
+    expect(r.position.x + shift).toBeCloseTo(stock.origin.x - 10 - 1.5, 2);
+    expect(sent).toContain('G91 G38.2 X15.000 F100');
+    expect(sent[sent.indexOf('G91 G38.2 X15.000 F100') + 1]).toBe('G90');
+  }, 60_000);
+
   it('streams the JONAS job with character counting and engraves it in the twin', async () => {
     const t = await prepared();
     const program = generateJob(JONAS_DEMO_SPEC).gcode;

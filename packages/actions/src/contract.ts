@@ -402,6 +402,14 @@ export const ACTIONS = {
       maxTravelMm: z.number().positive().max(100).optional(),
     }),
   }),
+  probe_corner: action({
+    name: 'probe_corner',
+    title: 'Probe corner (XYZ)',
+    description:
+      'XYZ corner probing with the active corner plate (e.g. the Ottertools plate) resting on the stock corner of its placement. operation xyz sets X, Y and Z zero; xy sets X and Y (touches Z only for height); rotation measures the angle of the stock edge and sets nothing. The tool (an end mill, not a V-bit) must be roughly above the middle of the plate (±5 mm) and within the max probing distance of the probe above it. Refused for Z-only probes. Moves the machine.',
+    safety: 'guarded',
+    schema: z.object({ operation: z.enum(['xyz', 'xy', 'rotation']).default('xyz') }),
+  }),
   feed_hold: action({
     name: 'feed_hold',
     title: 'Feed hold',

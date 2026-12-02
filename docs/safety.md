@@ -115,6 +115,9 @@ The UI must never label a software control as "Emergency stop".
 - Status watchdog timeout → `BLOCKED` until a fresh status is received.
 - Alarm → job aborted, approvals invalidated, requires operator acknowledgement and unlock/home.
 - Server shutdown while running → feed hold, then stop; audit log entry.
+- Probe cycles are sent incremental (`G91 G38.2 <axis><travel>`, then `G90`), so a missed
+  contact stops after at most the configured probe distance. An absolute `G38.2 Z-30` in G90
+  would target work Z −30, an unbounded plunge when the work offset is stale.
 
 ## 9. Audit log
 

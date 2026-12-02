@@ -133,10 +133,13 @@ export class GrblEmulatorTransport implements MachineTransport {
         await this.sim.jog(parseJog(line.slice(3)));
       } else if (/^G10\s*L20/i.test(line)) {
         await this.sim.setWorkOffset(parseG10(line));
-      } else if (/^G38\.2/i.test(line)) {
-        const z = Number(/Z\s*([-+]?[\d.]+)/i.exec(line)?.[1]);
+      } else if (/^(G91\s*)?G38\.2/i.test(line)) {
+        // Envisix sends incremental probes ("G91 G38.2 X-15 F50").
+        const m = /G38\.2\s*([XYZ])\s*([-+]?[\d.]+)/i.exec(line);
+        const axis = (m?.[1]?.toUpperCase() ?? 'Z') as 'X' | 'Y' | 'Z';
+        const travel = Number(m?.[2]);
         const feed = Number(/F\s*([\d.]+)/i.exec(line)?.[1]);
-        const r = await this.sim.probe({ axis: 'Z', travelMm: z, feedRateMmPerMin: feed });
+        const r = await this.sim.probe({ axis, travelMm: travel, feedRateMmPerMin: feed });
         this.send(`[PRB:${vec(r.position)}:1]`);
       } else if (upper.startsWith('$')) {
         for (const l of await this.sim.sendLine(line)) this.send(l);

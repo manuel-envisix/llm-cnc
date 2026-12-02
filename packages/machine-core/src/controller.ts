@@ -7,11 +7,18 @@ import {
   type Axis,
   type GrblSettings,
   type MachineProfile,
+  type Vec3,
 } from '@envisix/shared';
 import { AdapterCommandError, type MachineAdapter } from './adapter.ts';
 import type { Actor, AuditSink } from './audit.ts';
 import type { SimulationClock, TimerHandle } from './clock.ts';
 import { CommandRejectedError, type RejectionCode } from './errors.ts';
+import {
+  edgeAngleDeg,
+  workCoordinateAtSideContact,
+  workZAtContact,
+  type ProbeDirection,
+} from './probing.ts';
 import {
   CLEARED_FLAGS,
   isCommandAllowed,
@@ -69,6 +76,33 @@ export interface ExecutionGrant {
   approvalId: string;
   programHash: string;
   executionContextKey: string;
+}
+
+/** XYZ corner probing with a corner touch plate. */
+export interface CornerProbeRequest {
+  /** xyz: set X, Y and Z; xy: touch Z only for height, set X and Y; rotation: measure only. */
+  operation: 'xyz' | 'xy' | 'rotation';
+  /** Probing direction per axis (towards the plate's lip), see `cornerDirections`. */
+  direction: { X: ProbeDirection; Y: ProbeDirection };
+  toolRadiusMm: number;
+  /** Effective (calibrated) offsets of the probe. */
+  offsets: { xMm: number; yMm: number; zMm: number };
+  /** Stock size, to keep the work origin at the front-left corner when probing other corners. */
+  stock: { widthMm: number; depthMm: number };
+  /** Physical plate size, only used to plan the moves around it. */
+  plate: { widthMm: number; lengthMm: number; heightMm: number };
+  feedRateMmPerMin: number;
+  maxDistanceMm: number;
+  retractMm: number;
+}
+
+export interface CornerProbeResult {
+  /** Machine positions at each contact. */
+  contacts: Partial<Record<Axis, Vec3>>;
+  zReferenceId?: number | undefined;
+  workOffsetId?: number | undefined;
+  /** rotation: angle of the stock's Y edge from the machine X axis, degrees. */
+  angleDeg?: number;
 }
 
 export interface ProbeZRequest {
@@ -566,6 +600,179 @@ export class MachineController {
       },
       { touchPlateThicknessMm: plate, maxTravelMm: travel },
     );
+  }
+
+  /**
+   * XYZ corner probing (ADR-0010): Z on the plate top, then X and Y against the plate's lips, with
+   * retracts in between, as one sequence. The tool starts roughly above the middle of the plate
+   * (±5 mm). Work offsets are set at each contact with the shared probing engine; `rotation`
+   * only measures the angle of the Y edge and sets nothing.
+   */
+  async probeCorner(ctx: CommandContext, request: CornerProbeRequest): Promise<CornerProbeResult> {
+    this.authorize('probe', ctx);
+    const { maxDistanceMm, retractMm, feedRateMmPerMin, plate } = request;
+    if (
+      !(maxDistanceMm > 0 && maxDistanceMm <= 100) ||
+      !(retractMm > 0 && retractMm <= 50) ||
+      !(feedRateMmPerMin > 0) ||
+      !(plate.widthMm > 0 && plate.lengthMm > 0 && plate.heightMm > 0) ||
+      !(request.toolRadiusMm >= 0)
+    ) {
+      this.reject('probe', 'INVALID_REQUEST', 'Invalid corner probe parameters', ctx.actor);
+    }
+    const start = this.status?.mpos;
+    if (!start) this.reject('probe', 'NOT_READY', 'No machine position', ctx.actor);
+    // The tool goes beside the plate to touch its lips: refuse up front if that is beyond travel.
+    if (this.flags.xyHomed && request.operation !== 'rotation') {
+      const env = machineEnvelope(this.profile);
+      const reach = (axis: 'X' | 'Y') => {
+        const half = (axis === 'X' ? plate.widthMm : plate.lengthMm) / 2;
+        const extra = half + request.toolRadiusMm + 5; // the planned position beside the plate
+        return start![axis === 'X' ? 'x' : 'y'] - request.direction[axis] * extra;
+      };
+      for (const axis of ['X', 'Y'] as const) {
+        const target = reach(axis);
+        if (target < env[axis].min || target > env[axis].max) {
+          this.reject(
+            'probe',
+            'OUT_OF_ENVELOPE',
+            `Not enough room beside the plate in ${axis} (needs ${target.toFixed(1)} mm, travel ${env[axis].min}…${env[axis].max}): move the stock away from the machine end`,
+            ctx.actor,
+          );
+        }
+      }
+    }
+    return this.serialize(
+      'probe',
+      ctx,
+      async () => {
+        this.activity = 'probing';
+        this.setState('PROBING');
+        const feed = Math.min(feedRateMmPerMin, this.profile.axes.Z.maxRateMmPerMin);
+        const zFeed = this.profile.axes.Z.maxRateMmPerMin;
+        const xyFeed = Math.min(
+          this.profile.axes.X.maxRateMmPerMin,
+          this.profile.axes.Y.maxRateMmPerMin,
+          1500,
+        );
+        const clearance = 5;
+        const move = async (target: Partial<Record<Axis, number>>, f: number) => {
+          await this.adapter.jog({ machineTarget: target, feedRateMmPerMin: f });
+          await this.waitForIdle();
+        };
+        const probe = async (axis: Axis, direction: ProbeDirection) =>
+          (
+            await this.adapter.probe({
+              axis,
+              travelMm: direction * maxDistanceMm,
+              feedRateMmPerMin: feed,
+            })
+          ).position;
+        const result: CornerProbeResult = { contacts: {} };
+        try {
+          // Z: the plate top. Its height also tells where the side faces are.
+          if (request.operation === 'xyz') {
+            this.flags.zReferenced = false;
+            this.zReferenceId = null;
+          }
+          const zContact = await probe('Z', -1);
+          result.contacts.Z = zContact;
+          if (request.operation === 'xyz') {
+            await this.adapter.setWorkOffset({
+              wcs: this.activeWcs,
+              values: { Z: workZAtContact(request.offsets.zMm) },
+            });
+            this.flags.zReferenced = true;
+            this.zReferenceId = ++this.referenceSeq;
+            result.zReferenceId = this.zReferenceId;
+          }
+          const safeZ = zContact.z + retractMm + clearance;
+          const sideZ = zContact.z - plate.heightMm / 2;
+          await move({ Z: safeZ }, zFeed);
+
+          /** Go beside the plate, touch its side face, back off and up again. */
+          const side = async (
+            axis: 'X' | 'Y',
+            direction: ProbeDirection,
+            other: Partial<Record<Axis, number>>,
+            onContact?: (position: Vec3) => Promise<void>,
+          ) => {
+            const key = axis === 'X' ? 'x' : 'y';
+            const half = (axis === 'X' ? plate.widthMm : plate.lengthMm) / 2;
+            const outside = start![key] - direction * (half + request.toolRadiusMm + clearance);
+            await move({ [axis]: outside, ...other }, xyFeed);
+            await move({ Z: sideZ }, zFeed);
+            const contact = await probe(axis, direction);
+            if (onContact) await onContact(contact);
+            await move({ [axis]: contact[key] - direction * retractMm }, xyFeed);
+            await move({ Z: safeZ }, zFeed);
+            return contact;
+          };
+
+          if (request.operation === 'xyz' || request.operation === 'xy') {
+            for (const axis of ['X', 'Y'] as const) {
+              const key = axis === 'X' ? 'x' : 'y';
+              const direction = request.direction[axis];
+              const at = axis === 'Y' ? { X: start!.x } : {};
+              result.contacts[axis] = await side(axis, direction, at, async () => {
+                await this.adapter.setWorkOffset({
+                  wcs: this.activeWcs,
+                  values: {
+                    [axis]: workCoordinateAtSideContact(
+                      direction,
+                      request.toolRadiusMm,
+                      axis === 'X' ? request.offsets.xMm : request.offsets.yMm,
+                      axis === 'X' ? request.stock.widthMm : request.stock.depthMm,
+                    ),
+                  },
+                });
+                if (key === 'x')
+                  this.xZeroed = this.flags.xyHomed || !this.profile.safety.requireHoming;
+                else this.yZeroed = this.flags.xyHomed || !this.profile.safety.requireHoming;
+              });
+            }
+            this.flags.workOffsetValid = this.xZeroed && this.yZeroed;
+            this.workOffsetId = this.flags.workOffsetValid ? ++this.referenceSeq : null;
+            result.workOffsetId = this.workOffsetId ?? undefined;
+          }
+
+          if (request.operation === 'rotation') {
+            const d = request.direction.Y;
+            const quarter = plate.widthMm / 4;
+            const a = await side('Y', d, { X: start!.x - quarter });
+            const b = await side('Y', d, { X: start!.x + quarter });
+            result.angleDeg = edgeAngleDeg(
+              { along: a.x, across: a.y },
+              { along: b.x, across: b.y },
+            );
+          }
+          await move({ X: start!.x, Y: start!.y }, xyFeed);
+          return result;
+        } finally {
+          this.activity = 'none';
+          this.adapter.requestStatus();
+          this.emit();
+        }
+      },
+      { operation: request.operation },
+    );
+  }
+
+  /** Waits until the controller reports Idle after a queued motion (or rejects on alarm). */
+  private async waitForIdle(timeoutMs = 180_000): Promise<void> {
+    const started = this.clock.now();
+    let moving = false;
+    for (;;) {
+      this.adapter.requestStatus();
+      await new Promise<void>((resolve) => this.clock.setTimeout(resolve, 50));
+      const state = this.status?.activeState;
+      if (state === 'Alarm') throw new AdapterCommandError('Alarm during probing', 'alarm');
+      if (state && state !== 'Idle') moving = true;
+      if (state === 'Idle' && (moving || this.clock.now() - started > 300)) return;
+      if (this.clock.now() - started > timeoutMs) {
+        throw new AdapterCommandError('Motion did not finish', 'timeout');
+      }
+    }
   }
 
   /**

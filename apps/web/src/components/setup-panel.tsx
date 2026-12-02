@@ -245,6 +245,7 @@ function ZReference({ state }: { state: ServerState }) {
               Probe Z
             </Button>
           </div>
+          <CornerProbe state={state} available={available} />
         </div>
       ) : (
         <div className="space-y-2 pl-6">
@@ -263,5 +264,48 @@ function ZReference({ state }: { state: ServerState }) {
         </div>
       )}
     </li>
+  );
+}
+
+/** XYZ corner probing (B-03), shown when the active probe can touch X and Y. */
+function CornerProbe({ state, available }: { state: ServerState; available: boolean }) {
+  const { act } = useStore();
+  const [operation, setOperation] = useState<'xyz' | 'xy' | 'rotation'>('xyz');
+  const [pending, setPending] = useState(false);
+  const probe = state.workspace.probes?.find((p) => p.id === state.workspace.activeProbeId);
+  if (!probe || !probe.axes.includes('X') || !probe.axes.includes('Y')) return null;
+  const corner = probe.placement.corner;
+
+  async function run() {
+    setPending(true);
+    try {
+      await act(() => api.action('probe_corner', { operation }));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-end gap-2">
+        <Select
+          aria-label="Corner probe operation"
+          value={operation}
+          disabled={pending}
+          onChange={(e) => setOperation(e.target.value as 'xyz' | 'xy' | 'rotation')}
+        >
+          <option value="xyz">X, Y and Z</option>
+          <option value="xy">X and Y only</option>
+          <option value="rotation">Measure rotation</option>
+        </Select>
+        <Button size="sm" disabled={!available || pending} onClick={() => void run()}>
+          Probe corner
+        </Button>
+      </div>
+      <p className="text-right text-[11px] text-muted-foreground">
+        Plate on the {corner} stock corner, tool above the middle of the plate. The tool moves
+        around the plate: keep clamps clear.
+      </p>
+    </div>
   );
 }

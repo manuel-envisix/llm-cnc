@@ -64,7 +64,7 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   Reproduced on `a9920be`, before the probe work.
 - Acceptance: `pnpm test:e2e` passes locally on Windows, or the cause is documented.
 
-### B-03 XYZ corner probing
+### B-03 XYZ corner probing — done
 - Operations offered only when the selected probe supports them: Z, X, Y, XYZ, rotation.
 - XYZ sequence (Z on the top, then X and Y against the walls, with retracts), using effective
   offsets and the tool radius; one approval for the whole sequence; aborts safely on a miss.

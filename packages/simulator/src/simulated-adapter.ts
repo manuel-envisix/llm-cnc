@@ -40,6 +40,11 @@ import { StockHeightmap, type StockPlacement } from './heightmap.ts';
 export interface SimProbe {
   /** Height of the contact face above the surface the probe rests on. */
   thicknessMm: number;
+  /**
+   * Total height of the probe body (side faces reach this far down from the top). Corner plates
+   * reach below the stock top with their lips. Defaults to `thicknessMm`.
+   */
+  heightMm?: number;
   footprint?:
     { kind: 'circle'; radiusMm: number } | { kind: 'rect'; widthMm: number; lengthMm: number };
   placement?:
@@ -197,7 +202,8 @@ export class SimulatedMachineAdapter implements MachineAdapter {
     resolve: (r: ProbeCycleResult) => void;
     reject: (e: Error) => void;
   } | null = null;
-  private probeContactZ: number | null = null;
+  /** Where the running probe cycle touches: tip coordinate on the probed axis (physical frame). */
+  private probeContact: { key: 'x' | 'y' | 'z'; value: number } | null = null;
   private lastProbe: Vec3 | null = null;
   private homedThisSession = false;
 
@@ -517,8 +523,13 @@ export class SimulatedMachineAdapter implements MachineAdapter {
     if (!(request.feedRateMmPerMin > 0))
       throw new AdapterCommandError('Undefined feed rate', 'error', 22);
     const from = { ...this.grbl };
-    const to = { ...from, z: from.z + request.travelMm };
-    this.probeContactZ = this.computeProbeContactZ();
+    const key = request.axis === 'X' ? 'x' : request.axis === 'Y' ? 'y' : 'z';
+    const to = { ...from, [key]: from[key] + request.travelMm };
+    const value =
+      key === 'z'
+        ? this.computeProbeContactZ()
+        : this.computeProbeContactSide(key, request.travelMm > 0 ? 1 : -1);
+    this.probeContact = value === null ? null : { key, value };
     this.activeState = 'Run';
     return new Promise((resolve, reject) => {
       this.pendingProbe = { resolve, reject };
@@ -952,11 +963,15 @@ export class SimulatedMachineAdapter implements MachineAdapter {
           candidates.push({ t, handle: () => this.triggerHardLimit(axis) });
       }
     }
-    if (a.block.source === 'probe' && this.probeContactZ !== null) {
-      const tipFrom = from.z - this.tool.lengthOffsetMm;
-      const tipTo = to.z - this.tool.lengthOffsetMm;
-      if (tipFrom > this.probeContactZ && tipTo <= this.probeContactZ) {
-        const t = (tipFrom - this.probeContactZ) / (tipFrom - tipTo);
+    if (a.block.source === 'probe' && this.probeContact !== null) {
+      const { key, value } = this.probeContact;
+      const lift = key === 'z' ? this.tool.lengthOffsetMm : 0;
+      const tipFrom = from[key] - lift;
+      const tipTo = to[key] - lift;
+      const reaches =
+        tipTo < tipFrom ? tipTo <= value && tipFrom > value : tipTo >= value && tipFrom < value;
+      if (reaches) {
+        const t = (value - tipFrom) / (tipTo - tipFrom);
         if (t >= startT) candidates.push({ t, handle: () => this.probeTouched() });
       }
     }
@@ -997,6 +1012,37 @@ export class SimulatedMachineAdapter implements MachineAdapter {
         ? this.tableZ
         : (this.heightmap?.surfaceUnderTool(placement.x, placement.y, 0.5) ?? this.tableZ);
     return base + plate.thicknessMm;
+  }
+
+  /**
+   * X/Y contact with a fixed rectangular probe (corner plates): the tool side meets the plate's
+   * side face if the tool tip is between the plate's top and the bottom of its body (lips) and
+   * the tool approaches from outside. Returns the tool-centre coordinate at contact.
+   */
+  private computeProbeContactSide(key: 'x' | 'y', direction: 1 | -1): number | null {
+    const plate = this.touchPlate;
+    const placement = plate?.placement;
+    const footprint = plate?.footprint;
+    if (!plate || this.probeMiss || placement?.mode !== 'fixed' || footprint?.kind !== 'rect') {
+      return null;
+    }
+    if (Math.abs(placement.rotationDeg) > 1e-9) return null;
+    const base =
+      placement.base === 'table'
+        ? this.tableZ
+        : (this.heightmap?.surfaceUnderTool(placement.x, placement.y, 0.5) ?? this.tableZ);
+    const top = base + plate.thicknessMm;
+    const bottom = top - (plate.heightMm ?? plate.thicknessMm);
+    const tip = this.tipPosition();
+    if (!(tip.z < top && tip.z > bottom)) return null;
+    const r = this.tool.diameterMm / 2;
+    const half = { x: footprint.widthMm / 2, y: footprint.lengthMm / 2 };
+    const centre = { x: placement.x, y: placement.y };
+    const other = key === 'x' ? 'y' : 'x';
+    if (Math.abs(tip[other] - centre[other]) > half[other] + r) return null;
+    const contact = direction > 0 ? centre[key] - half[key] - r : centre[key] + half[key] + r;
+    if (direction > 0 ? tip[key] > contact : tip[key] < contact) return null;
+    return contact;
   }
 
   /** Radius of the tool's lowest face: the flat end, or the flat tip of a V-bit. */
@@ -1131,8 +1177,8 @@ export class SimulatedMachineAdapter implements MachineAdapter {
     const tip = this.tipPosition();
     const probeTouching =
       this.touchPlate !== null &&
-      this.probeContactZ !== null &&
-      Math.abs(tip.z - this.probeContactZ) < 0.01;
+      this.probeContact !== null &&
+      Math.abs(tip[this.probeContact.key] - this.probeContact.value) < 0.01;
     return {
       activeState: this.activeState,
       ...(this.activeState === 'Hold' ? { subState: 0 } : {}),

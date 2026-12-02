@@ -123,10 +123,11 @@ export function simulatedProbe(probe: ProbeProfile, stock: StockPlacement): SimP
   const place = probe.placement;
   const o = stock.origin;
   if (place.mode === 'under-tool')
-    return { thicknessMm, footprint, placement: { mode: 'under-tool' } };
+    return { thicknessMm, heightMm: g.heightMm, footprint, placement: { mode: 'under-tool' } };
   if (place.mode === 'bed-fixed') {
     return {
       thicknessMm,
+      heightMm: g.heightMm,
       footprint,
       placement: {
         mode: 'fixed',
@@ -140,6 +141,7 @@ export function simulatedProbe(probe: ProbeProfile, stock: StockPlacement): SimP
   if (place.mode === 'stock-top') {
     return {
       thicknessMm,
+      heightMm: g.heightMm,
       footprint,
       placement: {
         mode: 'fixed',
@@ -156,6 +158,7 @@ export function simulatedProbe(probe: ProbeProfile, stock: StockPlacement): SimP
   const back = place.corner.startsWith('back');
   return {
     thicknessMm,
+    heightMm: g.heightMm,
     footprint,
     placement: {
       mode: 'fixed',

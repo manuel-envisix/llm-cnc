@@ -56,6 +56,14 @@ so it is always found; fixed placements use the real footprint. The same
 offset calculation runs in simulation and on the machine; only the contact point comes from the
 twin or from the GRBL `PRB` report.
 
+### 4b. Corner probing sequence (B-03)
+`probe_corner` (guarded, one approval for the whole sequence) with operations `xyz`, `xy` and
+`rotation`. The tool starts above the middle of the plate: Z on the top, lift to contact + retract
+plus 5 mm, move beside the plate, lower to half the plate height, touch X, back off, lift; the same
+for Y; return to the start XY. Work offsets are set at each contact
+(`packages/machine-core/src/probing.ts`). `rotation` touches the Y edge twice and only reports the angle. The work origin stays at the
+stock's front-left corner whichever corner is probed. All probe cycles are incremental (G91).
+
 ### 5. Agent-native
 Library management, selection, placement and probing are contract actions (ADR-0009). Probing
 actions that move the machine are `guarded`; library edits are `write`. A change publishes a

@@ -51,10 +51,10 @@ export interface JogRequest {
   feedRateMmPerMin: number;
 }
 
-/** Single-axis probe cycle (`G38.2`), mm. */
+/** Single-axis probe cycle (`G38.2`, incremental), mm. */
 export interface ProbeRequest {
-  axis: 'Z';
-  /** Signed travel limit, e.g. -30 to probe downwards up to 30 mm. */
+  axis: 'X' | 'Y' | 'Z';
+  /** Signed travel limit relative to the current position, e.g. -30: down at most 30 mm. */
   travelMm: number;
   feedRateMmPerMin: number;
 }
