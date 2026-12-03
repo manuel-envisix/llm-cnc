@@ -117,7 +117,18 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Acceptance: a recorded session from the real machine replays through `GrblMachineAdapter` in a
   test; documented list of behaviours the simulator cannot reproduce.
 
-### B-11 CI: Docker build green, images to GHCR
+### B-11 CI: Docker build green, images to GHCR — in progress
+- Done: build toolchain for node-pty in the Docker build stage (the cause since the agent
+  sidecar); `release.yml` publishes versioned images to GHCR on tags and smoke-tests the pulled
+  images in simulation; CodeQL; `pnpm audit` reported (non-blocking) in CI.
+- Open: confirm green CI on main; first tagged release; B-11a.
+
+### B-11a Remediate dependency advisories in the agent sidecar
+- `pnpm audit`: 4 critical / 29 high, almost all in the Agent-Native dependency tree (better-auth,
+  tinypool, react-router, @modelcontextprotocol/server, tar via node-pty/node-gyp, cross-spawn) and
+  happy-dom (tests only). Update Agent-Native or pin patched versions; then make the audit blocking.
+- Acceptance: `pnpm audit --audit-level high` clean or every remaining advisory documented as
+  not reachable; audit job blocking in CI.
 - Find why `docker compose build` fails since the agent sidecar; publish versioned images to
   GHCR on tags; dependency/security scan (e.g. `pnpm audit` + CodeQL).
 - Acceptance: green CI on main; image pull from GHCR runs in simulation.

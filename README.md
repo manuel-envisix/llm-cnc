@@ -21,7 +21,7 @@ pnpm dev            # server :4100 · web http://127.0.0.1:5173 · agent chat :4
 pnpm demo           # simulation with its own database (data/demo) and two demo jobs
 ```
 
-Or with Docker: `docker compose up --build` → http://127.0.0.1:4100 (server, agent sidecar and its
+Or with Docker: `docker compose up --build` ([deployment and released images](docs/deployment.md)) → http://127.0.0.1:4100 (server, agent sidecar and its
 Postgres).
 
 ### JONAS demo (about two minutes)

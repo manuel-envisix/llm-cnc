@@ -2,6 +2,9 @@
 #                                                  + Agent-Native chat sidecar on :4200
 # docker compose --profile hardware up --build  -> additionally a Linux hardware instance on :4101
 #
+# Released images instead of a local build (GHCR, see docs/deployment.md):
+#   ENVISIX_SERVER_IMAGE=ghcr.io/<owner>/envisix-cnc:<version> \n#   ENVISIX_AGENT_IMAGE=ghcr.io/<owner>/envisix-agent:<version> docker compose up --no-build
+#
 # Selecting the hardware profile only makes the serial device available. Physical motion still
 # requires arming in the UI, homing, referencing and a local approval for every job.
 # Docker Desktop on Windows/macOS cannot pass COM/USB serial ports through; run natively there
@@ -17,7 +20,7 @@ services:
     build:
       context: .
       target: server
-    image: envisix-cnc:local
+    image: ${ENVISIX_SERVER_IMAGE:-envisix-cnc:local}
     ports:
       - '127.0.0.1:4100:4100'
     environment:
@@ -52,7 +55,7 @@ services:
     build:
       context: .
       target: agent
-    image: envisix-agent:local
+    image: ${ENVISIX_AGENT_IMAGE:-envisix-agent:local}
     depends_on:
       envisix:
         condition: service_started
@@ -79,7 +82,7 @@ services:
     build:
       context: .
       target: server
-    image: envisix-cnc:local
+    image: ${ENVISIX_SERVER_IMAGE:-envisix-cnc:local}
     ports:
       - '127.0.0.1:4101:4100'
     environment:

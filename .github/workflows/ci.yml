@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@v5
       - run: docker compose config --quiet
       - run: docker compose --profile hardware config --quiet
-      - run: docker compose build
+      - run: docker compose --progress plain build
       - name: Start server + agent sidecar and check both
         run: |
           docker compose up -d
@@ -50,6 +50,28 @@ jobs:
           done
           docker compose logs
           [ "$ok" = 1 ]
+
+  audit:
+    name: Dependency audit (report)
+    runs-on: ubuntu-latest
+    # Reported, not blocking: most advisories are in the Agent-Native sidecar's dependency tree
+    # (see docs/backlog.md). The job summary lists them on every run.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: pnpm audit (high and critical)
+        run: |
+          set +e
+          pnpm audit --audit-level high > audit.txt 2>&1
+          code=$?
+          { echo '## pnpm audit'; echo '```'; tail -n 5 audit.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $code
 
   e2e:
     name: Playwright (simulation)
