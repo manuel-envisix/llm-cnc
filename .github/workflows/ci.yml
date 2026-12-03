@@ -56,8 +56,17 @@ jobs:
             if curl -fsS http://127.0.0.1:4100/api/health && curl -fsS -o /dev/null http://127.0.0.1:4200/chat; then ok=1; break; fi
             sleep 3
           done
-          docker compose logs
-          [ "$ok" = 1 ]
+          docker compose logs > compose.log 2>&1
+          cat compose.log
+          if [ "$ok" != 1 ]; then
+            # Which service did not come up, and its last log lines (annotations need no sign-in).
+            server=$(curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:4100/api/health || true)
+            agent=$(curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:4200/chat || true)
+            { echo "server /api/health: ${server:-none}, agent /chat: ${agent:-none}"; docker compose ps -a;
+              for s in envisix agent agent-db; do echo "--- $s"; docker compose logs --tail 25 "$s"; done; } > why.txt 2>&1
+            echo "::error title=server or agent did not start::$(sed -e 's/%/%25/g' why.txt | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          fi
 
   audit:
     name: Dependency audit (report)

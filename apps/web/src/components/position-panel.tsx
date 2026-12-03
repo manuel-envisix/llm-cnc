@@ -155,6 +155,15 @@ function useHoldJog(onErrorProp: (err: unknown) => void) {
   return useMemo(() => ({ start, stop }), [start, stop]);
 }
 
+/** A jog button or key being held. */
+interface JogPress {
+  axis: 'X' | 'Y' | 'Z';
+  sign: 1 | -1;
+  /** Pending until the press turns into a continuous jog (null = holding). */
+  timer: number | null;
+  frame: number | null;
+}
+
 /** Keyboard jogging (opt-in): arrows move X/Y, Page Up/Down move Z. */
 const JOG_KEYS: Record<string, ['X' | 'Y' | 'Z', 1 | -1]> = {
   ArrowLeft: ['X', -1],
@@ -202,17 +211,22 @@ function JogPad({
   });
 
   /** The press in progress; `timer` is pending until it turns into a continuous jog. */
-  const press = useRef<{ axis: 'X' | 'Y' | 'Z'; sign: 1 | -1; timer: number | null } | null>(null);
+  const press = useRef<JogPress | null>(null);
   const pressStart = useCallback(
     (axis: 'X' | 'Y' | 'Z', sign: 1 | -1) => {
       if (press.current) return; // one press at a time
-      const timer = window.setTimeout(() => {
-        if (!press.current) return;
-        press.current.timer = null;
-        const l = live.current;
-        if (!l.holdDisabled) hold.start(axis, sign, l.feedFor(axis));
+      const p: JogPress = { axis, sign, timer: null, frame: null };
+      p.timer = window.setTimeout(() => {
+        // On a busy page the release may already be queued: input is handled before the next
+        // frame, so only a press that is still held then becomes a continuous jog.
+        p.frame = window.requestAnimationFrame(() => {
+          if (press.current !== p) return;
+          p.timer = null;
+          const l = live.current;
+          if (!l.holdDisabled) hold.start(axis, sign, l.feedFor(axis));
+        });
       }, HOLD_AFTER_MS);
-      press.current = { axis, sign, timer };
+      press.current = p;
     },
     [hold],
   );
@@ -224,6 +238,7 @@ function JogPad({
       press.current = null;
       if (p.timer !== null) {
         window.clearTimeout(p.timer);
+        if (p.frame !== null) window.cancelAnimationFrame(p.frame);
         const l = live.current;
         if (!cancel && !l.disabled) l.onJog({ [p.axis]: p.sign * l.step }, l.feedFor(p.axis));
       } else {
