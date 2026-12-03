@@ -59,7 +59,9 @@ An approval is a record bound to:
 - operating mode (simulation/hardware)
 
 Any change to one of these invalidates the approval. Approvals also expire after a configurable time
-and are single-use per execution.
+and are single-use per execution. The workpiece (stock size, spoilboard) is not part of the key;
+`start_job` validates the revision again in the current setup and invalidates the approval if it
+no longer passes (e.g. the spoilboard was removed after approving a cut-through).
 
 ## 4. Execution preconditions (all must hold)
 
@@ -83,6 +85,14 @@ and are single-use per execution.
 - Require rapid moves (`G0`) to be at or above safe Z when moving in X/Y.
 - Require feed rate for every cutting move; check feed/plunge against profile maximums.
 - Check tool diameter and depth against the job specification and the tool library.
+- Cuts below the stock bottom are refused (`CUT_THROUGH_STOCK`) unless the workpiece has a
+  **spoilboard** (Opferplatte). With one, cuts may reach −(stock thickness + cut-through allowance)
+  and are reported as a warning (`CUT_INTO_SPOILBOARD`); anything deeper is an error
+  (`CUT_BEYOND_SPOILBOARD_ALLOWANCE`). The allowance is an explicit operator setting (> 0,
+  ≤ 3 mm, at least 1 mm of spoilboard must remain); it is never inferred from the program, and the
+  agent must not fake a cut-through with a wrong stock thickness. This check only compares
+  numbers: it is **no substitute** for checking the real clearance under the cut — the measured
+  spoilboard thickness, screws, clamps and the table beneath.
 
 ## 6. Stop semantics (must be clearly distinguished in UI and docs)
 

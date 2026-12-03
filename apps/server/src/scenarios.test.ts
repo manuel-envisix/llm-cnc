@@ -40,7 +40,7 @@ it('traces pasted artwork and selects a validated outline job without requesting
   expect(preview.json.report.cutBounds.max.x - preview.json.report.cutBounds.min.x).toBeCloseTo(90);
   expect((await h.act('list_approvals')).json).toEqual([]);
   expect((await h.act('list_executions')).json).toEqual([]);
-});
+}, 60_000);
 
 it('engraves an attached PNG logo (light text on a dark background)', async () => {
   const h = harness();

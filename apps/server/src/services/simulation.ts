@@ -26,6 +26,9 @@ export function simulationState(runtime: MachineRuntime) {
     physicalTip: tip,
     physicalToMachineOffset: offset,
     tableZ: sim.adapter.tableHeight,
+    /** Spoilboard on the table (its top is `bedZ`, where the stock rests); null = none. */
+    spoilboard: sim.adapter.currentSpoilboard,
+    bedZ: sim.adapter.bedZ,
     tool: sim.adapter.currentTool,
     touchPlate: sim.adapter.virtualTouchPlate,
     stock: hm

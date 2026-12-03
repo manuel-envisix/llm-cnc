@@ -60,6 +60,12 @@ export interface SimProbe {
       };
 }
 
+/** Spoilboard (Opferplatte) on the table, with the operator's cut-through allowance. */
+export interface SimSpoilboard {
+  thicknessMm: number;
+  cutThroughAllowanceMm: number;
+}
+
 /** Simulated tool geometry. `lengthOffsetMm` shifts the tip relative to the reference tool. */
 export interface SimTool {
   diameterMm: number;
@@ -75,8 +81,10 @@ export interface SimulatedMachineOptions {
   /** Physical position at power-up (homed frame). GRBL reports 0,0,0 here. */
   powerOnPosition?: Vec3;
   stock?: StockPlacement | null;
-  /** Height of the machine table (spoilboard) in the physical frame. */
+  /** Height of the bare machine table in the physical frame. */
   tableZ?: number;
+  /** Spoilboard lying on the whole table; the stock rests on it. null = none. */
+  spoilboard?: SimSpoilboard | null;
   /** Virtual touch plate, placed on the surface under the tool when probing. null = none. */
   touchPlate?: SimProbe | null;
   tool?: SimTool;
@@ -88,6 +96,8 @@ export interface SimulatedMachineOptions {
 export type SimWarningKind =
   | 'rapid-through-material'
   | 'cut-below-stock'
+  | 'cut-into-spoilboard'
+  | 'spoilboard-too-deep'
   | 'table-collision'
   | 'mechanical-limit'
   | 'cut-outside-stock';
@@ -208,6 +218,7 @@ export class SimulatedMachineAdapter implements MachineAdapter {
   private homedThisSession = false;
 
   private tool: SimTool;
+  private spoilboard: SimSpoilboard | null;
   private touchPlate: SimProbe | null;
   private heightmap: StockHeightmap | null;
   private readonly heightmapResolution: number;
@@ -230,6 +241,7 @@ export class SimulatedMachineAdapter implements MachineAdapter {
     );
     this.offset = { ...(options.powerOnPosition ?? { x: -120, y: -150, z: -20 }) };
     this.tool = options.tool ?? { diameterMm: 3, lengthOffsetMm: 0 };
+    this.spoilboard = options.spoilboard ? { ...options.spoilboard } : null;
     this.touchPlate =
       options.touchPlate === undefined
         ? this.profile.probe.available
@@ -614,6 +626,20 @@ export class SimulatedMachineAdapter implements MachineAdapter {
 
   get tableHeight(): number {
     return this.tableZ;
+  }
+
+  /** Top of what lies on the table: the spoilboard surface, or the bare table. */
+  get bedZ(): number {
+    return this.tableZ + (this.spoilboard?.thicknessMm ?? 0);
+  }
+
+  get currentSpoilboard(): SimSpoilboard | null {
+    return this.spoilboard ? { ...this.spoilboard } : null;
+  }
+
+  /** Lays a spoilboard on the table (or removes it). Place the stock on `bedZ` afterwards. */
+  setSpoilboard(spoilboard: SimSpoilboard | null): void {
+    this.spoilboard = spoilboard ? { ...spoilboard } : null;
   }
 
   setStock(placement: StockPlacement | null): void {
@@ -1002,15 +1028,15 @@ export class SimulatedMachineAdapter implements MachineAdapter {
     if (!placement || placement.mode === 'under-tool' || !plate.footprint) {
       const surface =
         this.heightmap?.surfaceUnderTool(tip.x, tip.y, this.tool.diameterMm / 2) ?? null;
-      return (surface ?? this.tableZ) + plate.thicknessMm;
+      return (surface ?? this.bedZ) + plate.thicknessMm;
     }
     if (!probeFootprintTouches(plate.footprint, placement, tip, this.contactRadius())) {
       return null; // not over the plate: the probe travels its full distance (alarm 5)
     }
     const base =
       placement.base === 'table'
-        ? this.tableZ
-        : (this.heightmap?.surfaceUnderTool(placement.x, placement.y, 0.5) ?? this.tableZ);
+        ? this.bedZ
+        : (this.heightmap?.surfaceUnderTool(placement.x, placement.y, 0.5) ?? this.bedZ);
     return base + plate.thicknessMm;
   }
 
@@ -1029,8 +1055,8 @@ export class SimulatedMachineAdapter implements MachineAdapter {
     if (Math.abs(placement.rotationDeg) > 1e-9) return null;
     const base =
       placement.base === 'table'
-        ? this.tableZ
-        : (this.heightmap?.surfaceUnderTool(placement.x, placement.y, 0.5) ?? this.tableZ);
+        ? this.bedZ
+        : (this.heightmap?.surfaceUnderTool(placement.x, placement.y, 0.5) ?? this.bedZ);
     const top = base + plate.thicknessMm;
     const bottom = top - (plate.heightMm ?? plate.thicknessMm);
     const tip = this.tipPosition();
@@ -1092,6 +1118,14 @@ export class SimulatedMachineAdapter implements MachineAdapter {
         line,
       );
     }
+    const sb = this.spoilboard;
+    if (sb && tip.z < this.bedZ - sb.cutThroughAllowanceMm - 1e-6 && tip.z >= this.tableZ - 1e-6) {
+      this.warn(
+        'spoilboard-too-deep',
+        `Tool tip ${(this.bedZ - tip.z).toFixed(2)} mm into the spoilboard, deeper than the allowance (${sb.cutThroughAllowanceMm} mm)`,
+        line,
+      );
+    }
     const hm = this.heightmap;
     if (!hm) return;
     if (Math.min(from.z, tip.z) >= hm.topZ) return;
@@ -1107,7 +1141,9 @@ export class SimulatedMachineAdapter implements MachineAdapter {
       this.warn('rapid-through-material', 'Rapid move through material', line);
     }
     if (result.belowStockBottom) {
-      this.warn('cut-below-stock', 'Cut goes through the stock bottom', line);
+      if (sb)
+        this.warn('cut-into-spoilboard', 'Cut goes through the stock into the spoilboard', line);
+      else this.warn('cut-below-stock', 'Cut goes through the stock bottom', line);
     }
   }
 

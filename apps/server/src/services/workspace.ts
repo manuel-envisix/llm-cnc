@@ -6,19 +6,15 @@ import {
   type MachineProfile,
   type ProbeProfile,
   probeLayout,
+  WorkpieceSchema,
+  type Workpiece,
 } from '@envisix/shared';
 import { z } from 'zod';
 import type { SimProbe, StockPlacement } from '@envisix/simulator';
 import { stockPlacementFor, SYSTEM_ACTOR, type MachineRuntime } from '../runtime.ts';
 import type { EventHub } from './events.ts';
 
-export const WorkpieceSchema = z.object({
-  widthMm: z.number().positive().max(1000),
-  depthMm: z.number().positive().max(1000),
-  thicknessMm: z.number().positive().max(200),
-  material: z.string().trim().min(1).max(50),
-});
-export type Workpiece = z.infer<typeof WorkpieceSchema>;
+export { WorkpieceSchema, type Workpiece } from '@envisix/shared';
 
 export const ToolInputSchema = z
   .object({
@@ -198,7 +194,9 @@ export class WorkspaceService {
   }
 
   setWorkpiece(input: unknown): Workpiece {
-    const wp = WorkpieceSchema.parse(input);
+    const { spoilboard, ...stock } = WorkpieceSchema.parse(input);
+    // No spoilboard is stored as its absence (today's behaviour: cuts stay inside the stock).
+    const wp: Workpiece = spoilboard ? { ...stock, spoilboard } : stock;
     this.assertNotRunning();
     this.store.setSetting(KEYS.workpiece, wp);
     this.syncSimulatedStock(wp);
@@ -380,6 +378,7 @@ export class WorkspaceService {
       { x: wp.widthMm, y: wp.depthMm, z: wp.thicknessMm },
       this.profile,
       sim.adapter.tableHeight,
+      wp.spoilboard?.thicknessMm ?? 0,
     );
     sim.adapter.setTouchPlate(simulatedProbe(probe, stock));
   }
@@ -388,7 +387,14 @@ export class WorkspaceService {
     const sim = this.runtime.sim;
     if (!sim) return;
     const size = { x: wp.widthMm, y: wp.depthMm, z: wp.thicknessMm };
-    const placement = stockPlacementFor(size, this.profile, sim.adapter.tableHeight);
+    // The spoilboard lies on the table and the stock on the spoilboard.
+    sim.adapter.setSpoilboard(wp.spoilboard ?? null);
+    const placement = stockPlacementFor(
+      size,
+      this.profile,
+      sim.adapter.tableHeight,
+      wp.spoilboard?.thicknessMm ?? 0,
+    );
     sim.adapter.setStock({ ...placement, material: wp.material });
   }
 

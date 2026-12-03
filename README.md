@@ -40,6 +40,9 @@ Handy before and around a cut (Position panel and Job details; the chat can do t
 see that it fits the workpiece and misses the clamps; **Go to X0 Y0** returns to the work zero
 without lowering Z; **Keys** turns on keyboard jogging (arrows = X/Y, Page Up/Down = Z, Esc =
 cancel; off by default); the archive button removes old jobs from the list (history is kept).
+To cut parts out (through the stock), enable **Spoilboard** in *Workpiece & tools* with its
+thickness and a small cut-through allowance: jobs may then go that far below the stock bottom and
+no deeper. Check the real clearance under the cut yourself.
 
 The same flow is covered by tests: `apps/server/src/scenarios.test.ts`, `e2e/jonas.spec.ts`
 (browser), `apps/server/src/hardware-mode.test.ts` (GRBL protocol adapter + emulator).
