@@ -7,6 +7,8 @@ import {
   type ArtworkTool,
   type MachiningSpecInput,
   type RegionMode,
+  type TabSettings,
+  THROUGH_MODES,
 } from '@envisix/cam';
 import type { ToolRecord } from '@envisix/persistence';
 import type { Workpiece } from './workspace.ts';
@@ -24,7 +26,18 @@ export interface StagedArtwork {
   depthMm: number | null;
   widthMm: number | null;
   jobId: string | null;
+  /** `dxf`: a vector drawing at its real size (default mode: cut the shapes out as parts). */
+  source?: 'image' | 'dxf';
+  /** DXF: the drawing's real width in mm (used unless a width is chosen). */
+  nativeWidthMm?: number | null;
+  /** Tabs on part and cut-out contours; null = defaults. */
+  tabs?: TabSettings | null;
+  /** How far parts are cut into the spoilboard (capped by its allowance); null = default. */
+  overcutMm?: number | null;
 }
+
+export const DEFAULT_TABS: TabSettings = { count: 3, widthMm: 6, heightMm: 3 };
+export const DEFAULT_OVERCUT_MM = 0.5;
 
 export class ArtworkError extends Error {
   constructor(
@@ -80,7 +93,11 @@ export class ArtworkService {
   private cache: { key: string; geometry: ArtworkGeometry; analysis: ArtworkAnalysis } | null =
     null;
 
-  stage(name: string, outline: { svg: string; width: number; height: number }): StagedArtwork {
+  stage(
+    name: string,
+    outline: { svg: string; width: number; height: number },
+    options: { source?: 'image' | 'dxf'; nativeWidthMm?: number } = {},
+  ): StagedArtwork {
     const now = Date.now();
     for (const [id, entry] of this.items) if (entry.expiresAt <= now) this.items.delete(id);
     if (this.items.size >= MAX_ITEMS) this.items.delete(this.items.keys().next().value!);
@@ -94,6 +111,10 @@ export class ArtworkService {
       depthMm: null,
       widthMm: null,
       jobId: null,
+      source: options.source ?? 'image',
+      nativeWidthMm: options.nativeWidthMm ?? null,
+      tabs: null,
+      overcutMm: null,
     };
     this.items.set(item.id, item);
     this.currentId = item.id;
@@ -129,11 +150,27 @@ export class ArtworkService {
   }
 
   width(item: StagedArtwork, stock: Workpiece, tool: ArtworkTool): number {
-    return item.widthMm ?? Math.floor(this.maxWidth(item, stock, tool));
+    return item.widthMm ?? item.nativeWidthMm ?? Math.floor(this.maxWidth(item, stock, tool));
   }
 
-  defaultMode(tool: ArtworkTool): RegionMode {
+  defaultMode(tool: ArtworkTool, item?: StagedArtwork): RegionMode {
+    if (item?.source === 'dxf' && !isVbit(tool)) return 'part';
     return isVbit(tool) ? 'vcarve' : 'outline';
+  }
+
+  tabs(item: StagedArtwork): TabSettings {
+    return { ...DEFAULT_TABS, ...(item.tabs ?? {}) };
+  }
+
+  /** Only engraving modes need an engraving depth; parts go through the stock. */
+  needsDepth(modes: readonly RegionMode[]): boolean {
+    return modes.some((m) => m !== 'skip' && !THROUGH_MODES.includes(m));
+  }
+
+  /** Suggested mode per shape: DXF shapes are parts; images follow the shape analysis. */
+  suggested(item: StagedArtwork, analysis: ArtworkAnalysis, tool: ArtworkTool): RegionMode[] {
+    if (item.source === 'dxf' && !isVbit(tool)) return analysis.regions.map(() => 'part');
+    return analysis.regions.map((r) => r.suggestedMode);
   }
 
   /** Geometry and analysis for the current settings (cached for repeated reads). */
@@ -155,7 +192,7 @@ export class ArtworkService {
   }
 
   modes(item: StagedArtwork, geometry: ArtworkGeometry, tool: ArtworkTool): RegionMode[] {
-    const fallback = this.defaultMode(tool);
+    const fallback = this.defaultMode(tool, item);
     return geometry.regions.map((r) => item.modes?.[r.index] ?? fallback);
   }
 
@@ -175,9 +212,24 @@ export class ArtworkService {
       depthMm?: number | undefined;
       widthMm?: number | undefined;
       name?: string | undefined;
+      tabs?:
+        | {
+            count?: number | undefined;
+            widthMm?: number | undefined;
+            heightMm?: number | undefined;
+          }
+        | undefined;
+      overcutMm?: number | undefined;
     },
   ): void {
     if (change.name) item.name = change.name;
+    if (change.tabs) {
+      const set = Object.fromEntries(
+        Object.entries(change.tabs).filter(([, v]) => v !== undefined),
+      ) as Partial<TabSettings>;
+      item.tabs = { ...this.tabs(item), ...set };
+    }
+    if (change.overcutMm !== undefined) item.overcutMm = change.overcutMm;
     if (change.depthMm !== undefined) item.depthMm = change.depthMm;
     if (change.widthMm !== undefined) {
       const max = this.maxWidth(item, stock, tool);
@@ -192,7 +244,7 @@ export class ArtworkService {
     const { geometry, analysis, modes } = this.analyze(item, stock, tool);
     let next = [...modes];
     if (change.allModes) next = next.map(() => change.allModes!);
-    if (change.useSuggestions) next = analysis.regions.map((r) => r.suggestedMode);
+    if (change.useSuggestions) next = this.suggested(item, analysis, tool);
     for (const [index, mode] of Object.entries(change.modes ?? {})) {
       const i = Number(index);
       if (!(i >= 0 && i < geometry.regions.length)) {
@@ -211,10 +263,16 @@ export class ArtworkService {
   describe(item: StagedArtwork, stock: Workpiece, tool: ArtworkTool, includeGeometry: boolean) {
     const { width, geometry, analysis, modes } = this.analyze(item, stock, tool);
     const depth = this.depth(item, analysis, tool);
+    const suggested = this.suggested(item, analysis, tool);
     return {
       artworkId: item.id,
       name: item.name,
       jobId: item.jobId,
+      source: item.source ?? 'image',
+      /** Cutting through: tabs and how far into the spoilboard. */
+      tabs: this.tabs(item),
+      overcutMm: item.overcutMm ?? DEFAULT_OVERCUT_MM,
+      depthRequired: this.needsDepth(modes),
       widthMm: r2(width),
       heightMm: r2(analysis.heightMm),
       maxWidthMm: Math.floor(this.maxWidth(item, stock, tool)),
@@ -222,13 +280,13 @@ export class ArtworkService {
       depthChosen: item.depthMm !== null,
       suggestedDepthMm: analysis.suggestedDepthMm,
       tool,
-      defaultMode: this.defaultMode(tool),
+      defaultMode: this.defaultMode(tool, item),
       recommendations: analysis.recommendations,
       shapes: analysis.regions.map((r) => ({
         index: r.index,
         label: r.label,
         mode: modes[r.index]!,
-        suggestedMode: r.suggestedMode,
+        suggestedMode: suggested[r.index]!,
         strokeWidthMm: r2(r.strokeWidthMm),
         maxWidthMm: r2(r.maxWidthMm),
         minGapMm: r.minGapMm === null ? null : r2(r.minGapMm),
@@ -257,7 +315,8 @@ export class ArtworkService {
   ): MachiningSpecInput {
     const at = artworkTool(tool);
     const { width, analysis, modes } = this.analyze(item, stock, at);
-    const depth = this.depth(item, analysis, at);
+    // Parts only: the engraving depth is not used (any positive value).
+    const depth = this.needsDepth(modes) ? this.depth(item, analysis, at) : 1;
     if (depth === null) {
       throw new ArtworkError(
         'DEPTH_REQUIRED',
@@ -277,7 +336,9 @@ export class ArtworkService {
           widthMm: width,
           depthMm: depth,
           regionModes: modes,
-          defaultMode: this.defaultMode(at),
+          defaultMode: this.defaultMode(at, item),
+          tabs: this.tabs(item),
+          overcutMm: item.overcutMm ?? DEFAULT_OVERCUT_MM,
         },
       ],
     };

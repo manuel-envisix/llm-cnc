@@ -14,7 +14,17 @@ import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useStore } from '@/state/store';
 
-type Mode = 'outline' | 'pocket' | 'vcarve' | 'skip';
+type Mode = 'outline' | 'pocket' | 'vcarve' | 'skip' | 'part' | 'part-open' | 'cutout';
+/** Modes that cut through the stock (need a spoilboard). */
+const THROUGH: readonly Mode[] = ['part', 'part-open', 'cutout'];
+const ENGRAVE_MODES: readonly Mode[] = ['outline', 'pocket', 'vcarve', 'skip'];
+const ALL_MODES: readonly Mode[] = ['part', 'part-open', 'cutout', ...ENGRAVE_MODES];
+
+interface Tabs {
+  count: number;
+  widthMm: number;
+  heightMm: number;
+}
 
 interface Shape {
   index: number;
@@ -46,6 +56,10 @@ interface Artwork {
   defaultMode: Mode;
   recommendations: string[];
   shapes: Shape[];
+  source: 'image' | 'dxf';
+  tabs: Tabs;
+  overcutMm: number;
+  depthRequired: boolean;
 }
 
 const MODE_LABEL: Record<Mode, string> = {
@@ -53,15 +67,22 @@ const MODE_LABEL: Record<Mode, string> = {
   pocket: 'Pocket',
   vcarve: 'V-carve',
   skip: 'Skip',
+  part: 'Part',
+  'part-open': 'Part, holes as contour',
+  cutout: 'Cut-out',
 };
 const MODE_HINT: Record<Mode, string> = {
   outline: 'Tool centre follows the line',
   pocket: 'Inside cleared, exact edge',
   vcarve: 'V-bit, depth follows the width, sharp corners',
   skip: 'Not cut',
+  part: 'Cut out through the stock: outside with tabs, holes milled out first (nothing comes loose)',
+  'part-open': 'Cut out with tabs; holes only along their edge (faster, the waste falls out)',
+  cutout: 'Removed from the stock: cut inside the edge, with tabs',
 };
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg'];
+const isDxf = (file: File) => /\.dxf$/i.test(file.name);
 
 /** Reads a PNG/JPEG file as base64 (without the data: prefix). */
 function readBase64(file: File): Promise<string> {
@@ -81,8 +102,27 @@ function useImageOpen() {
   const open = useCallback(
     async (file: File | undefined) => {
       if (!file) return;
+      if (isDxf(file)) {
+        if (file.size > 10_000_000) {
+          notify('error', 'The DXF file is larger than 10 MB.');
+          return;
+        }
+        setLoading(true);
+        try {
+          const dxf = await file.text();
+          const name =
+            file.name
+              .replace(/\.[^.]+$/, '')
+              .trim()
+              .slice(0, 100) || 'Drawing';
+          await act(() => api.action('stage_engraving_artwork', { name, dxf }), `Opened ${name}`);
+        } finally {
+          setLoading(false);
+        }
+        return;
+      }
       if (!IMAGE_TYPES.includes(file.type)) {
-        notify('error', 'Choose a PNG or JPEG image (logo, lettering or line drawing).');
+        notify('error', 'Choose a PNG or JPEG image, or a DXF drawing.');
         return;
       }
       if (file.size > 8_000_000) {
@@ -108,7 +148,7 @@ function useImageOpen() {
     <input
       ref={input}
       type="file"
-      accept={IMAGE_TYPES.join(',')}
+      accept={[...IMAGE_TYPES, '.dxf'].join(',')}
       hidden
       onChange={(e) => {
         void open(e.target.files?.[0]);
@@ -199,12 +239,13 @@ export function ArtworkPanel() {
         {image.element}
         <ImageIcon className="size-8" />
         <p>
-          Open or drop a logo (PNG/JPEG), or paste it in the chat and ask to engrave it. Its shapes
-          appear here: choose outline, pocket or V-carve per shape.
+          Open or drop a logo (PNG/JPEG) or a DXF drawing, or paste an image in the chat and ask to
+          engrave it. Its shapes appear here: engrave them (outline, pocket, V-carve), or cut them
+          out of the stock as parts with tabs.
         </p>
         <div className="flex gap-2">
           <Button size="sm" disabled={image.loading} onClick={image.choose}>
-            <ImagePlus /> Open image…
+            <ImagePlus /> Open image or DXF…
           </Button>
           <Button size="sm" variant="outline" onClick={() => setTab('assistant')}>
             Open chat
@@ -227,9 +268,19 @@ export function ArtworkPanel() {
     setBusy(false);
   };
 
+  const dxf = data.source === 'dxf';
   const order: Mode[] = vbit
     ? ['vcarve', 'outline', 'pocket', 'skip']
-    : ['outline', 'pocket', 'skip'];
+    : dxf
+      ? ['part', 'part-open', 'cutout', 'outline', 'pocket', 'skip']
+      : ['outline', 'pocket', 'skip'];
+  const through = data.shapes.some((x) => THROUGH.includes(x.mode));
+  const spoilboard = workpiece?.spoilboard ?? null;
+  const legendModes = ALL_MODES.filter(
+    (m) =>
+      (dxf || !THROUGH.includes(m) || data.shapes.some((x) => x.mode === m)) &&
+      (m !== 'vcarve' || vbit || !dxf),
+  );
   const nextMode = (mode: Mode) => order[(order.indexOf(mode) + 1) % order.length]!;
   const undoable = history.filter((h) => h.artworkId === data.artworkId);
 
@@ -248,10 +299,7 @@ export function ArtworkPanel() {
   };
   const reset = () => changeModes({ allModes: data.defaultMode });
   const counts = Object.fromEntries(
-    (['outline', 'pocket', 'vcarve', 'skip'] as const).map((m) => [
-      m,
-      data.shapes.filter((x) => x.mode === m).length,
-    ]),
+    ALL_MODES.map((m) => [m, data.shapes.filter((x) => x.mode === m).length]),
   ) as Record<Mode, number>;
   const hovered = hover === null ? null : (data.shapes[hover] ?? null);
 
@@ -337,7 +385,7 @@ export function ArtworkPanel() {
         </svg>
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" aria-label="Legend">
-        {(['outline', 'pocket', 'vcarve', 'skip'] as const).map((m) => (
+        {legendModes.map((m) => (
           <span
             key={m}
             className={cn('flex items-center gap-1', m === 'vcarve' && !vbit && 'opacity-40')}
@@ -385,6 +433,17 @@ export function ArtworkPanel() {
       </p>
 
       <div className="flex flex-wrap gap-1.5">
+        {dxf && !vbit && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => changeModes({ allModes: 'part' })}
+            title={MODE_HINT.part}
+          >
+            All parts
+          </Button>
+        )}
         <Button
           size="sm"
           variant="outline"
@@ -420,9 +479,23 @@ export function ArtworkPanel() {
         </Button>
       </div>
 
+      {through && (
+        <CutThrough
+          tabs={data.tabs}
+          overcutMm={data.overcutMm}
+          spoilboard={spoilboard}
+          thicknessMm={workpiece?.thicknessMm ?? null}
+          busy={busy}
+          onChange={(change) => void update(change)}
+          onOpenWorkpiece={() => setTab('setup')}
+        />
+      )}
+
       <div className="grid grid-cols-2 gap-2">
-        <div className="space-y-0.5">
-          <Label htmlFor="artwork-depth">{vbit ? 'Max depth (mm)' : 'Depth (mm)'}</Label>
+        <div className={cn('space-y-0.5', !data.depthRequired && 'opacity-50')}>
+          <Label htmlFor="artwork-depth">
+            {vbit ? 'Max depth (mm)' : data.depthRequired ? 'Depth (mm)' : 'Engraving depth (mm)'}
+          </Label>
           <Input
             id="artwork-depth"
             className="font-mono"
@@ -523,11 +596,11 @@ export function ArtworkPanel() {
                   disabled={busy}
                   onChange={(e) => changeModes({ modes: { [s.index]: e.target.value } })}
                 >
-                  {(['outline', 'pocket', 'vcarve', 'skip'] as const).map((m) => (
+                  {ALL_MODES.filter((m) => dxf || !THROUGH.includes(m) || m === s.mode).map((m) => (
                     <option
                       key={m}
                       value={m}
-                      disabled={m === 'vcarve' && !vbit}
+                      disabled={(m === 'vcarve' && !vbit) || (THROUGH.includes(m) && vbit)}
                       title={MODE_HINT[m]}
                     >
                       {MODE_LABEL[m]}
@@ -548,7 +621,16 @@ export function ArtworkPanel() {
         </span>
         <Button
           size="sm"
-          disabled={busy || !(depthDraft ? Number(depthDraft) > 0 : depth)}
+          disabled={
+            busy ||
+            (data.depthRequired && !(depthDraft ? Number(depthDraft) > 0 : depth)) ||
+            (through && !spoilboard)
+          }
+          title={
+            through && !spoilboard
+              ? 'Cutting through needs a spoilboard (Workpiece & tools)'
+              : undefined
+          }
           onClick={() => void createJob()}
         >
           {data.jobId ? 'Update job' : 'Create job'}
@@ -563,6 +645,9 @@ const WOOD_CUT = 'oklch(0.48 0.08 60)';
 const WOOD_DEEP = 'oklch(0.3 0.05 55)';
 const SKIP = 'oklch(0.55 0.02 60)';
 const HIGHLIGHT = 'oklch(0.62 0.17 250)';
+/** Cut-out parts: the piece itself and the slot through the stock around it. */
+const PART = 'oklch(0.93 0.05 85)';
+const THROUGH_CUT = 'oklch(0.25 0.02 60)';
 
 /** Fill patterns: pocket = hatched (cleared area), V-carve = dark with a V-groove pattern. */
 function ModePatterns({ size }: { size: number }) {
@@ -610,6 +695,38 @@ function Swatch({ mode }: { mode: Mode }) {
       {mode === 'skip' && (
         <rect x="3" y="2" width="16" height="8" fill="none" stroke={SKIP} strokeDasharray="2 1.5" />
       )}
+      {(mode === 'part' || mode === 'part-open') && (
+        <>
+          <rect
+            x="3"
+            y="2"
+            width="16"
+            height="8"
+            fill={PART}
+            stroke={THROUGH_CUT}
+            strokeWidth="1.5"
+          />
+          <circle
+            cx="11"
+            cy="6"
+            r="2"
+            fill={mode === 'part' ? 'url(#art-pocket)' : 'none'}
+            stroke={THROUGH_CUT}
+            strokeWidth="1"
+          />
+        </>
+      )}
+      {mode === 'cutout' && (
+        <rect
+          x="3"
+          y="2"
+          width="16"
+          height="8"
+          fill={THROUGH_CUT}
+          stroke={THROUGH_CUT}
+          strokeWidth="1.5"
+        />
+      )}
     </svg>
   );
 }
@@ -634,7 +751,13 @@ function ShapePath({
       ? 'url(#art-pocket)'
       : shape.mode === 'vcarve'
         ? 'url(#art-vcarve)'
-        : 'transparent';
+        : shape.mode === 'part' || shape.mode === 'part-open'
+          ? PART
+          : shape.mode === 'cutout'
+            ? THROUGH_CUT
+            : 'transparent';
+  const part = shape.mode === 'part' || shape.mode === 'part-open';
+  const holes = shape.loops.slice(1);
   return (
     <g
       className="cursor-pointer"
@@ -646,6 +769,26 @@ function ShapePath({
       {shape.mode === 'outline' && (
         <path d={d} fill="none" stroke={WOOD_CUT} strokeWidth={groove} strokeLinejoin="round" />
       )}
+      {(part || shape.mode === 'cutout') && (
+        // The slot the tool cuts through the stock, along the edge.
+        <path
+          d={`M${shape.loops[0]!.map(([x, y]) => `${x},${y}`).join('L')}Z`}
+          fill="none"
+          stroke={THROUGH_CUT}
+          strokeWidth={groove}
+          strokeLinejoin="round"
+        />
+      )}
+      {part &&
+        holes.map((loop, i) => (
+          <path
+            key={i}
+            d={`M${loop.map(([x, y]) => `${x},${y}`).join('L')}Z`}
+            fill={shape.mode === 'part' ? 'url(#art-pocket)' : 'none'}
+            stroke={THROUGH_CUT}
+            strokeWidth={shape.mode === 'part' ? 0.35 : groove}
+          />
+        ))}
       <path
         d={d}
         fillRule="evenodd"
@@ -665,3 +808,108 @@ function mergeGeometry(next: Shape[], previous: Shape[]): Shape[] {
 }
 
 const fmt = (v: number) => String(Math.round(v * 100) / 100);
+
+/** Cutting through the stock: tabs and how far into the spoilboard. */
+function CutThrough({
+  tabs,
+  overcutMm,
+  spoilboard,
+  thicknessMm,
+  busy,
+  onChange,
+  onOpenWorkpiece,
+}: {
+  tabs: Tabs;
+  overcutMm: number;
+  spoilboard: { thicknessMm: number; cutThroughAllowanceMm: number } | null;
+  thicknessMm: number | null;
+  busy: boolean;
+  onChange(change: Record<string, unknown>): void;
+  onOpenWorkpiece(): void;
+}) {
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const field = (
+    key: string,
+    label: string,
+    value: number,
+    apply: (v: number) => Record<string, unknown>,
+    title: string,
+    integer = false,
+  ) => (
+    <label className="space-y-0.5" title={title}>
+      <span className="text-[11px] text-muted-foreground">{label}</span>
+      <Input
+        className="font-mono"
+        inputMode={integer ? 'numeric' : 'decimal'}
+        disabled={busy}
+        value={draft[key] ?? String(value)}
+        onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))}
+        onBlur={() => {
+          const raw = draft[key];
+          if (raw === undefined) return;
+          const v = Number(raw);
+          setDraft(({ [key]: _gone, ...rest }) => rest);
+          if (Number.isFinite(v) && v >= 0 && v !== value)
+            onChange(apply(integer ? Math.round(v) : v));
+        }}
+      />
+    </label>
+  );
+  const depth =
+    thicknessMm !== null && spoilboard
+      ? thicknessMm + Math.min(overcutMm, spoilboard.cutThroughAllowanceMm)
+      : null;
+  return (
+    <fieldset className="space-y-1.5 rounded border p-2" aria-label="Cutting through">
+      <legend className="px-1 text-[11px] font-semibold text-muted-foreground">
+        Cutting through{depth !== null ? ` · depth ${fmt(depth)} mm` : ''}
+      </legend>
+      {!spoilboard ? (
+        <p className="flex gap-1.5 text-xs text-warn">
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+          <span>
+            Cutting parts out needs a spoilboard under the workpiece.{' '}
+            <button
+              type="button"
+              className="text-primary hover:underline"
+              onClick={onOpenWorkpiece}
+            >
+              Set it in Workpiece & tools
+            </button>
+          </span>
+        </p>
+      ) : null}
+      <div className="grid grid-cols-4 gap-2">
+        {field(
+          'count',
+          'Tabs',
+          tabs.count,
+          (v) => ({ tabs: { count: v } }),
+          'Tabs per part contour (0 = none: the part comes loose)',
+          true,
+        )}
+        {field(
+          'width',
+          'Tab width',
+          tabs.widthMm,
+          (v) => ({ tabs: { widthMm: v } }),
+          'Length of each material bridge along the contour (mm)',
+        )}
+        {field(
+          'height',
+          'Tab height',
+          tabs.heightMm,
+          (v) => ({ tabs: { heightMm: v } }),
+          'Height of the bridges above the stock bottom (mm)',
+        )}
+        {field(
+          'overcut',
+          'Into board',
+          overcutMm,
+          (v) => ({ overcutMm: v }),
+          `How far the cut goes into the spoilboard (mm; at most its allowance${spoilboard ? ` of ${fmt(spoilboard.cutThroughAllowanceMm)} mm` : ''})`,
+        )}
+      </div>
+    </fieldset>
+  );
+}

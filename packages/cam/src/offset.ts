@@ -1,0 +1,51 @@
+import { ClipperLib } from './clipper.ts';
+import type { Pt } from './contour.ts';
+
+/** Clipper works in integers: 1 unit = 1 µm. */
+const SCALE = 1000;
+/** Largest deviation of rounded corners from the true arc. */
+const ARC_TOLERANCE_MM = 0.01;
+
+const toPath = (loop: Pt[]) =>
+  loop.slice(0, -1).map(([x, y]) => ({ X: Math.round(x * SCALE), Y: Math.round(y * SCALE) }));
+
+/**
+ * Exact offset of one closed loop, as a tool path: `delta` > 0 grows the shape (tool outside its
+ * edge), `delta` < 0 shrinks it (tool inside). Corners are rounded at the tool radius. The input
+ * may have either orientation; output loops are counter-clockwise (Y up) and closed. An inward
+ * offset can split a shape into several loops, or vanish when the tool does not fit.
+ */
+export function offsetLoop(loop: Pt[], delta: number): Pt[][] {
+  let path = toPath(loop);
+  if (ClipperLib.Clipper.Area(path) < 0) path = path.reverse();
+  const co = new ClipperLib.ClipperOffset(2, ARC_TOLERANCE_MM * SCALE);
+  co.AddPath(path, ClipperLib.JoinType.jtRound, ClipperLib.EndType.etClosedPolygon);
+  const out: { X: number; Y: number }[][] = [];
+  co.Execute(out, delta * SCALE);
+  return out
+    .filter((p) => p.length >= 3 && ClipperLib.Clipper.Area(p) > 0)
+    .map((p) => {
+      const pts = p.map((q): Pt => [q.X / SCALE, q.Y / SCALE]);
+      return [...pts, pts[0]!];
+    });
+}
+
+/** Length of a closed or open polyline. */
+export function pathLength(points: Pt[]): number {
+  let s = 0;
+  for (let i = 1; i < points.length; i++) {
+    s += Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![1] - points[i - 1]![1]);
+  }
+  return s;
+}
+
+/** A loop is round if all its points lie within `tol` of one circle; returns that circle. */
+export function asCircle(loop: Pt[], tol = 0.02): { cx: number; cy: number; r: number } | null {
+  const pts = loop.slice(0, -1);
+  if (pts.length < 8) return null;
+  const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length;
+  const cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+  const radii = pts.map(([x, y]) => Math.hypot(x - cx, y - cy));
+  const r = radii.reduce((a, v) => a + v, 0) / radii.length;
+  return radii.every((v) => Math.abs(v - r) <= tol) ? { cx, cy, r } : null;
+}

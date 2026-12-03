@@ -1,4 +1,5 @@
 import { isoContoursMulti, signedArea, simplifyClosed, type Pt } from './contour.ts';
+import { asCircle, offsetLoop, pathLength } from './offset.ts';
 import { svgToPolylines } from './svg.ts';
 
 /**
@@ -12,11 +13,40 @@ import { svgToPolylines } from './svg.ts';
  *              outline exactly and corners stay sharp. Depth is capped; wider areas get a flat bottom.
  * - `skip`:    not cut.
  *
+ * Cutting shapes out of the stock (through it, into the spoilboard; needs a spoilboard):
+ *
+ * - `part`:      the shape is a part. Its outside is cut with the tool outside the edge, held by
+ *                 tabs; its holes are milled out completely first, so no waste piece comes loose.
+ *                 A hole as big as the tool is drilled.
+ * - `part-open`: like `part`, but holes are only cut along their inside edge (faster; the waste
+ *                 inside each hole comes loose).
+ * - `cutout`:    the shape is removed from the stock: cut with the tool inside its edge, with tabs.
+ *
  * Pockets and V-carving use a Euclidean distance field of each region: toolpaths are iso-contours
  * of the distance to the outline (offset curves for arbitrary shapes with holes).
  */
-export type RegionMode = 'outline' | 'pocket' | 'vcarve' | 'skip';
-export const REGION_MODES = ['outline', 'pocket', 'vcarve', 'skip'] as const;
+export type RegionMode = 'outline' | 'pocket' | 'vcarve' | 'skip' | 'part' | 'part-open' | 'cutout';
+export const REGION_MODES = [
+  'outline',
+  'pocket',
+  'vcarve',
+  'skip',
+  'part',
+  'part-open',
+  'cutout',
+] as const;
+/** Modes that cut through the stock. */
+export const THROUGH_MODES: readonly RegionMode[] = ['part', 'part-open', 'cutout'];
+
+/** Tabs (bridges) that keep cut-out parts in place. */
+export interface TabSettings {
+  /** Tabs per part contour (0 = none: the part comes loose). */
+  count: number;
+  /** Length of the material bridge along the contour. */
+  widthMm: number;
+  /** Height of the bridge above the stock bottom. */
+  heightMm: number;
+}
 
 export interface ArtworkTool {
   type: 'flat-end-mill' | 'ball-end-mill' | 'v-bit';
@@ -52,6 +82,12 @@ export interface ArtworkPath {
   stage: number;
   /** Cut at `depthMm` in one pass (V-carve levels are already incremental). */
   singlePass: boolean;
+  /** Goes through the stock (part and cut-out contours, hole pockets). */
+  through?: boolean;
+  /** Tab intervals along the path (arc length from its start, mm). */
+  tabs?: [number, number][];
+  /** Depth of the tab top below the stock surface (passes deeper than this lift over tabs). */
+  tabTopDepthMm?: number;
 }
 
 export interface ArtworkDiagnostic {
@@ -316,6 +352,10 @@ export interface ArtworkCutOptions {
   stepoverPercent: number;
   modes: readonly RegionMode[];
   defaultMode: RegionMode;
+  /** Depth for parts and cut-outs (stock + overcut into the spoilboard); null = no spoilboard. */
+  throughDepthMm?: number | null;
+  stockThicknessMm?: number;
+  tabs?: TabSettings;
 }
 
 export function artworkToolpaths(
@@ -335,6 +375,10 @@ export function artworkToolpaths(
     const mode = options.modes[region.index] ?? options.defaultMode;
     const base = (region.index + 1) * 1e7;
     if (mode === 'skip') continue;
+    if (THROUGH_MODES.includes(mode)) {
+      cutOut(region, mode, options, paths, diagnostics);
+      continue;
+    }
     if (mode === 'outline') {
       for (const loop of region.loops) {
         paths.push({ points: loop, closed: true, depthMm, stage: base, singlePass: false });
@@ -434,6 +478,187 @@ export function artworkToolpaths(
     });
   }
   return { paths, diagnostics };
+}
+
+/** Cutting order: all engraving first, then per part its holes, then its outside. */
+const PART_STAGE = 1e12;
+
+/** Parts, their holes and cut-outs: through the stock, holes before the outer contour, tabs. */
+function cutOut(
+  region: ArtworkRegion,
+  mode: RegionMode,
+  options: ArtworkCutOptions,
+  paths: ArtworkPath[],
+  diagnostics: ArtworkDiagnostic[],
+): void {
+  const { tool } = options;
+  const name = `Shape ${region.index + 1}`;
+  if (tool.type === 'v-bit') {
+    diagnostics.push({
+      severity: 'error',
+      code: 'CUTOUT_NEEDS_END_MILL',
+      message: `${name}: cutting out needs a flat end mill, not a V-bit`,
+      region: region.index,
+    });
+    return;
+  }
+  const through = options.throughDepthMm;
+  if (through === null || through === undefined) {
+    diagnostics.push({
+      severity: 'error',
+      code: 'CUTOUT_NEEDS_SPOILBOARD',
+      message: `${name}: cutting through the stock needs a spoilboard under the workpiece (Workpiece & tools → Spoilboard)`,
+      region: region.index,
+    });
+    return;
+  }
+  const r = tool.diameterMm / 2;
+  const stage = PART_STAGE + (region.index + 1) * 1e7;
+  const thickness = options.stockThicknessMm ?? through;
+  const tabs = options.tabs ?? { count: 0, widthMm: 0, heightMm: 0 };
+  const tabTop = thickness - tabs.heightMm;
+  if (tabs.count > 0 && (tabs.heightMm <= 0 || tabTop <= 0)) {
+    diagnostics.push({
+      severity: 'error',
+      code: 'TAB_HEIGHT_INVALID',
+      message: `Tab height ${fmt(tabs.heightMm)} mm must be above 0 and below the stock thickness ${fmt(thickness)} mm`,
+      region: region.index,
+    });
+    return;
+  }
+  const withTabs = (loop: Pt[]): Pick<ArtworkPath, 'tabs' | 'tabTopDepthMm'> => {
+    if (tabs.count <= 0) return {};
+    const length = pathLength(loop);
+    // The raised stretch is the bridge plus the tool width (the tool eats a radius at each end).
+    const span = tabs.widthMm + tool.diameterMm;
+    const count = Math.min(tabs.count, Math.floor((0.6 * length) / span));
+    if (count <= 0) return {};
+    const intervals: [number, number][] = [];
+    for (let i = 0; i < count; i++) {
+      const c = ((i + 0.5) / count) * length;
+      intervals.push([c - span / 2, c + span / 2]);
+    }
+    return { tabs: intervals, tabTopDepthMm: tabTop };
+  };
+  const contour = (loop: Pt[], order: number, held: boolean) =>
+    paths.push({
+      points: loop,
+      closed: true,
+      depthMm: through,
+      stage: stage + order,
+      singlePass: false,
+      through: true,
+      ...(held ? withTabs(loop) : {}),
+    });
+
+  const [outer, ...holes] = region.loops;
+  if (!outer) return;
+
+  if (mode === 'cutout') {
+    const inside = offsetLoop(outer, -r);
+    if (!inside.length) {
+      diagnostics.push({
+        severity: 'warning',
+        code: 'CUTOUT_TOO_SMALL',
+        message: `${name} is smaller than the ${fmt(tool.diameterMm)} mm tool and is not cut out`,
+        region: region.index,
+      });
+      return;
+    }
+    inside.forEach((loop) => contour(loop, 1, true));
+    if (tabs.count <= 0) {
+      diagnostics.push({
+        severity: 'warning',
+        code: 'LOOSE_PIECE',
+        message: `${name}: the cut-out piece comes loose (no tabs) and may be thrown by the tool`,
+        region: region.index,
+      });
+    }
+    return;
+  }
+
+  // Holes first.
+  holes.forEach((hole, h) => {
+    const order = 1 + h * 1e5;
+    if (mode === 'part-open') {
+      const inside = offsetLoop(hole, -r);
+      if (inside.length) {
+        inside.forEach((loop) => contour(loop, order, false));
+        diagnostics.push({
+          severity: 'warning',
+          code: 'LOOSE_PIECE',
+          message: `${name}, hole ${h + 1}: only its edge is cut, the waste inside comes loose. Use "Part" to mill holes out completely.`,
+          region: region.index,
+        });
+        return;
+      }
+    } else {
+      // Mill the hole out completely, from the centre outwards, pass by pass.
+      const step = Math.max(0.05, (tool.diameterMm * options.stepoverPercent) / 100);
+      const levels: Pt[][][] = [];
+      for (let d = r; levels.length < 10_000; d += step) {
+        const loops = offsetLoop(hole, -d);
+        if (!loops.length) break;
+        levels.push(loops);
+      }
+      if (levels.length) {
+        const passes: number[] = [];
+        for (let z = options.depthPerPassMm; z < through - 1e-9; z += options.depthPerPassMm) {
+          passes.push(z);
+        }
+        passes.push(through);
+        passes.forEach((depth, p) => {
+          levels
+            .slice()
+            .reverse()
+            .forEach((loops, l) => {
+              for (const loop of loops) {
+                paths.push({
+                  points: loop,
+                  closed: true,
+                  depthMm: depth,
+                  stage: stage + order + p * 1e3 + l,
+                  singlePass: true,
+                  through: true,
+                });
+              }
+            });
+        });
+        return;
+      }
+    }
+    // The tool does not fit: drill a hole that is as big as the tool, otherwise report it.
+    const circle = asCircle(hole);
+    if (circle && circle.r >= r * 0.98 && circle.r <= r * 1.1) {
+      paths.push({
+        points: [[circle.cx, circle.cy]],
+        closed: false,
+        depthMm: through,
+        stage: stage + order,
+        singlePass: false,
+        through: true,
+      });
+      return;
+    }
+    diagnostics.push({
+      severity: 'warning',
+      code: 'HOLE_TOO_SMALL',
+      message: `${name}, hole ${h + 1} is smaller than the ${fmt(tool.diameterMm)} mm tool and is not cut`,
+      region: region.index,
+    });
+  });
+
+  // Then the outside, with the tool outside the edge.
+  const outside = offsetLoop(outer, r);
+  outside.forEach((loop) => contour(loop, 5e6, true));
+  if (tabs.count <= 0) {
+    diagnostics.push({
+      severity: 'warning',
+      code: 'LOOSE_PIECE',
+      message: `${name}: the part comes loose at the end (no tabs) and may be thrown by the tool`,
+      region: region.index,
+    });
+  }
 }
 
 // ---- analysis ----------------------------------------------------------------------------------

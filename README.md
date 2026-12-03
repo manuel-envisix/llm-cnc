@@ -97,6 +97,14 @@ you can click, you can ask for.
   for the bit's angle (adjustable V-bits: set the current angle in *Workpiece & tools*; a job made
   for another angle fails validation). Chat attachments are stored on local disk (`apps/agent/data/…/uploads`, Docker:
   the agent's `/data/uploads`; `ENVISIX_UPLOAD_DIR`), no S3 or Builder storage needed.
+- **DXF: cutting parts out** (Estlcam-style). Open a DXF drawing in the **Artwork** tab (or send
+  it through the same action): it keeps its real size, and its closed contours become shapes. Each
+  shape is a **part** (cut out along the outside with tabs; its holes are milled out completely
+  first, so no waste piece comes loose; holes as big as the tool are drilled), a **part with holes
+  as contour** (faster, the waste falls out), a **cut-out** (removed from the stock), or engraved.
+  Engraving comes first, then per part its holes, then its outside. Parts are cut into the
+  spoilboard by *Into board* (default 0.5 mm, never more than its allowance) and need a spoilboard
+  on the workpiece; tab count, width and height are set in the panel.
 - **MCP.** The sidecar serves MCP at `http://127.0.0.1:4200/mcp` with the same actions and approvals.
 - **OpenAPI.** `http://127.0.0.1:4100/api/openapi.json` describes every action (input schema, safety
   class), generated from the same contract.

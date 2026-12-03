@@ -11,6 +11,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "clipper-lib": "6.4.2",
     "zod": "4.6.7"
   },
   "devDependencies": {

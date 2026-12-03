@@ -120,6 +120,20 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   (`apps/server/src/spoilboard.test.ts`, `packages/validation`).
 - Open: the twin does not carve the spoilboard itself (the heightmap covers the stock only).
 
+### B-19 DXF import: cut out parts with holes and tabs — done
+- DXF (LINE, ARC, CIRCLE, LWPOLYLINE/POLYLINE with bulges, ELLIPSE, SPLINE via fit points) at its
+  real size, chained into closed contours; staged as artwork (`stage_engraving_artwork` `dxf`).
+- Shape roles next to engraving: `part` (outside + tabs, holes milled out first, tool-sized holes
+  drilled), `part-open` (holes along their edge only, loose-piece warning), `cutout` (removed, with
+  tabs). Exact tool offsets with Clipper (`clipper-lib`), round joins, 0.01 mm tolerance. Order:
+  engraving, then per part holes before its outside. Through depth = stock + overcut (≤ the
+  spoilboard allowance); no spoilboard → refused.
+- Acceptance: `Spielfiguren.dxf` gives 9 parts / 4 holes, Ø14 holes milled out completely before
+  the Ø33 outside (tool path r 18), tabs 3 mm high on the last passes, validation without errors
+  on 9 mm MDF with a spoilboard (`packages/cam/src/dxf.test.ts`, `apps/server/src/dxf-artwork.test.ts`).
+- Open: arcs are emitted as short lines (no G2/G3 output yet); tab positions are evenly spaced, not
+  placed by hand; no lead-in/ramping.
+
 ## P2 — Hardware fidelity and diagnostics
 
 ### B-10 GRBL session recorder and replay — done (real-machine fixture pending, open question S5)

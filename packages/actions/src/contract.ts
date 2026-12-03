@@ -40,7 +40,7 @@ const request = z
   .max(2000)
   .optional()
   .describe("The operator's request that led to this job, in their words (kept with the job)");
-const regionMode = z.enum(['outline', 'pocket', 'vcarve', 'skip']);
+const regionMode = z.enum(['outline', 'pocket', 'vcarve', 'skip', 'part', 'part-open', 'cutout']);
 const axis = z.enum(['X', 'Y', 'Z']);
 const axisValues = z
   .object({ X: z.number().finite(), Y: z.number().finite(), Z: z.number().finite() })
@@ -485,9 +485,9 @@ export const ACTIONS = {
   // ---- jobs -------------------------------------------------------------------------------
   stage_engraving_artwork: action({
     name: 'stage_engraving_artwork',
-    title: 'Prepare pasted artwork',
+    title: 'Prepare artwork (image or DXF)',
     description:
-      'Trace an image into engraving outlines and return an artwork reference. Send either a PNG/JPEG file (image, base64) or a small RGBA bitmap (width, height, rgba).',
+      'Turn a drawing into an artwork reference. Send a PNG/JPEG file (image, base64; traced into outlines for engraving), a small RGBA bitmap (width, height, rgba), or a DXF drawing (dxf, the file text; kept at its real size in mm, its closed contours become shapes that are cut out as parts by default).',
     safety: 'write',
     schema: z
       .object({
@@ -496,10 +496,17 @@ export const ACTIONS = {
         width: z.number().int().min(1).max(384).optional(),
         height: z.number().int().min(1).max(384).optional(),
         rgba: z.base64().max(786432).optional(),
+        dxf: z.string().min(10).max(10_000_000).optional(),
       })
-      .refine((a) => (a.image ? !a.rgba : Boolean(a.rgba && a.width && a.height)), {
-        message: 'Send either an encoded PNG/JPEG image or width, height and rgba pixels',
-      }),
+      .refine(
+        (a) =>
+          [a.image, a.rgba, a.dxf].filter(Boolean).length === 1 &&
+          (!a.rgba || Boolean(a.width && a.height)),
+        {
+          message:
+            'Send one of: an encoded PNG/JPEG image, width + height + rgba pixels, or a DXF drawing',
+        },
+      ),
   }),
   get_artwork: action({
     name: 'get_artwork',
@@ -517,9 +524,17 @@ export const ACTIONS = {
     name: 'update_artwork',
     title: 'Set artwork shape modes',
     description:
-      'Choose how each shape of the artwork is cut: outline (tool follows the line), pocket (inside cleared, exact outer edge), vcarve (V-bit; depth follows the shape width, sharp corners) or skip. Set all shapes at once with allModes, apply the suggestions with useSuggestions, or set single shapes with modes {"<shape index>": mode} (indexes from get_artwork, 0-based). Also sets the depth (max depth for V-carving) and width. Does not create the job: call create_engraving_job afterwards.',
+      'Choose how each shape of the artwork is cut: outline (tool follows the line), pocket (inside cleared, exact outer edge), vcarve (V-bit; depth follows the shape width, sharp corners), skip, or cut through the stock (needs a spoilboard): part (cut out along the outside with tabs; its holes are milled out completely first so no waste comes loose), part-open (holes only cut along their edge; the waste falls out) or cutout (remove the shape from the stock, with tabs). tabs {count, widthMm, heightMm} and overcutMm (how far into the spoilboard) apply to cutting through. Set all shapes at once with allModes, apply the suggestions with useSuggestions, or set single shapes with modes {"<shape index>": mode} (indexes from get_artwork, 0-based). Also sets the depth (max depth for V-carving) and width. Does not create the job: call create_engraving_job afterwards.',
     safety: 'write',
     schema: z.object({
+      tabs: z
+        .object({
+          count: z.number().int().min(0).max(20).optional(),
+          widthMm: z.number().positive().max(50).optional(),
+          heightMm: z.number().positive().max(50).optional(),
+        })
+        .optional(),
+      overcutMm: z.number().min(0).max(3).optional(),
       artworkId: z.uuid().optional(),
       allModes: regionMode.optional(),
       useSuggestions: z.boolean().optional(),

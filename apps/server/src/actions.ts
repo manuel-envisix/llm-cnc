@@ -6,7 +6,7 @@ import {
   type ActionContract,
   type ActionName,
 } from '@envisix/actions';
-import { generateJob, traceRasterOutline } from '@envisix/cam';
+import { dxfToSvg, generateJob, parseDxf, traceRasterOutline } from '@envisix/cam';
 import {
   cornerDirections,
   workPosition,
@@ -982,7 +982,28 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
     },
 
     // jobs
-    stage_engraving_artwork: ({ name, image, width, height, rgba }) => {
+    stage_engraving_artwork: ({ name, image, width, height, rgba, dxf }) => {
+      if (dxf) {
+        let drawing: ReturnType<typeof parseDxf>;
+        try {
+          drawing = parseDxf(dxf);
+        } catch (err) {
+          throw new ActionError('ARTWORK_UNREADABLE', (err as Error).message);
+        }
+        const outline = dxfToSvg(drawing);
+        const item = artwork.stage(name, outline, { source: 'dxf', nativeWidthMm: outline.width });
+        hub.publish({ type: 'artwork', artworkId: item.id });
+        return {
+          artworkId: item.id,
+          name,
+          source: 'dxf',
+          sizeMm: [Math.round(outline.width * 100) / 100, Math.round(outline.height * 100) / 100],
+          contours: drawing.loops.length,
+          openLines: drawing.lines.length,
+          skipped: drawing.skipped,
+          notes: drawing.notes,
+        };
+      }
       let outline: ReturnType<typeof traceRasterOutline>;
       try {
         const pixels = image

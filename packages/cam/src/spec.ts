@@ -46,6 +46,20 @@ const PlacementSchema = z.discriminatedUnion('anchor', [
   z.object({ anchor: z.literal('point'), xMm: mm, yMm: mm }),
 ]);
 
+/**
+ * Cutting mode of an artwork shape: engraving (outline, pocket, vcarve), skip, or cutting through
+ * the stock (part: outside + holes milled out, part-open: holes only along their edge, cutout).
+ */
+export const RegionModeSchema = z.enum([
+  'outline',
+  'pocket',
+  'vcarve',
+  'skip',
+  'part',
+  'part-open',
+  'cutout',
+]);
+
 export const OperationSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('engrave-text'),
@@ -85,12 +99,19 @@ export const OperationSchema = z.discriminatedUnion('type', [
     /** Outline and pocket depth; maximum depth for V-carving. */
     depthMm: positiveMm,
     /** Mode per shape (index in reading order); missing entries use `defaultMode`. */
-    regionModes: z
-      .array(z.enum(['outline', 'pocket', 'vcarve', 'skip']))
-      .max(2000)
-      .default([]),
-    defaultMode: z.enum(['outline', 'pocket', 'vcarve', 'skip']).default('outline'),
+    regionModes: z.array(RegionModeSchema).max(2000).default([]),
+    defaultMode: RegionModeSchema.default('outline'),
     stepoverPercent: z.number().min(10).max(90).default(40),
+    /** Tabs on part and cut-out contours (cutting through needs a spoilboard on the stock). */
+    tabs: z
+      .object({
+        count: z.number().int().min(0).max(20).default(3),
+        widthMm: positiveMm.max(50).default(6),
+        heightMm: positiveMm.max(50).default(3),
+      })
+      .default({ count: 3, widthMm: 6, heightMm: 3 }),
+    /** How far parts are cut into the spoilboard (capped by its cut-through allowance). */
+    overcutMm: z.number().min(0).max(3).default(0.5),
     placement: PlacementSchema.default({ anchor: 'center' }),
   }),
 ]);
@@ -104,6 +125,11 @@ export const MachiningSpecSchema = z.object({
     depthMm: positiveMm,
     thicknessMm: positiveMm,
     material: z.string().max(50).default('wood'),
+    /** Spoilboard under the stock: parts may be cut this far below the stock bottom. */
+    spoilboard: z
+      .object({ thicknessMm: positiveMm, cutThroughAllowanceMm: z.number().min(0) })
+      .nullable()
+      .optional(),
   }),
   workOrigin: z.literal('stock-front-left-top').default('stock-front-left-top'),
   tool: z.object({

@@ -6,3 +6,5 @@ export * from './raster-outline.ts';
 export * from './demo.ts';
 export * from './artwork.ts';
 export * from './contour.ts';
+export * from './dxf.ts';
+export * from './offset.ts';

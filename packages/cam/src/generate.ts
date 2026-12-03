@@ -26,6 +26,11 @@ export interface CutPath {
   stage?: number;
   /** Cut directly at `depthMm` without stepping down (the path is already incremental). */
   singlePass?: boolean;
+  /** Cuts through the stock into the spoilboard (parts, cut-outs). */
+  through?: boolean;
+  /** Tab intervals (arc length from the path start); passes below `tabTopDepthMm` lift over them. */
+  tabs?: [number, number][];
+  tabTopDepthMm?: number;
 }
 
 export interface CamResult {
@@ -248,6 +253,7 @@ function operationPaths(
         return [];
       }
       const origin = center(geometry.widthMm, geometry.heightMm, op.placement);
+      const sb = spec.stock.spoilboard;
       const result = artworkToolpaths(geometry, {
         tool: spec.tool,
         depthMm: op.depthMm,
@@ -255,6 +261,11 @@ function operationPaths(
         stepoverPercent: op.stepoverPercent,
         modes: op.regionModes,
         defaultMode: op.defaultMode,
+        throughDepthMm: sb
+          ? spec.stock.thicknessMm + Math.min(op.overcutMm, sb.cutThroughAllowanceMm)
+          : null,
+        stockThicknessMm: spec.stock.thicknessMm,
+        tabs: op.tabs,
       });
       for (const d of result.diagnostics) {
         diags.push({ severity: d.severity, code: d.code, message: d.message, operation: index });
@@ -264,11 +275,52 @@ function operationPaths(
         closed: p.closed,
         depthMm: p.depthMm,
         operation: index,
-        stage: index * 1e9 + p.stage,
+        stage: index * 1e15 + p.stage,
         singlePass: p.singlePass,
+        ...(p.through ? { through: true } : {}),
+        ...(p.tabs ? { tabs: p.tabs, tabTopDepthMm: p.tabTopDepthMm! } : {}),
       }));
     }
   }
+}
+
+interface Move {
+  to: Point2;
+  length: number;
+  /** The stretch ending at `to` lies on a tab. */
+  onTab: boolean;
+}
+
+function plainMoves(pts: Point2[]): Move[] {
+  const out: Move[] = [];
+  for (let k = 1; k < pts.length; k++) {
+    out.push({ to: pts[k]!, length: dist(pts[k - 1]!, pts[k]!), onTab: false });
+  }
+  return out;
+}
+
+/** Splits the path at tab boundaries (arc length) so tabs can be cut at another height. */
+function tabMoves(pts: Point2[], tabs: [number, number][]): Move[] {
+  const cuts = tabs.flat().sort((a, b) => a - b);
+  const inTab = (s: number) => tabs.some(([a, b]) => s > a + 1e-9 && s < b - 1e-9);
+  const out: Move[] = [];
+  let s = 0;
+  for (let k = 1; k < pts.length; k++) {
+    const a = pts[k - 1]!;
+    const b = pts[k]!;
+    const len = dist(a, b);
+    let from = 0;
+    for (const c of cuts) {
+      if (c <= s + 1e-9 || c >= s + len - 1e-9) continue;
+      const t = (c - s) / len;
+      const to: Point2 = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      out.push({ to, length: (t - from) * len, onTab: inTab(s + ((from + t) / 2) * len) });
+      from = t;
+    }
+    out.push({ to: b, length: (1 - from) * len, onTab: inTab(s + ((from + 1) / 2) * len) });
+    s += len;
+  }
+  return out;
 }
 
 /**
@@ -453,13 +505,23 @@ export function generateJob(input: MachiningSpecInput): CamResult {
       plungeLength += level - previousDepth + (previousDepth === 0 ? Math.min(1, safe) : 0);
       previousDepth = level;
       let first = true;
-      for (let k = 1; k < pts.length; k++) {
-        const p = pts[k];
-        const prev = pts[k - 1];
-        if (!p || !prev) continue;
-        cutLength += dist(prev, p);
+      // Over tabs the tool lifts to the tab top on passes below it, and goes back down after.
+      const lift =
+        path.tabs && path.tabTopDepthMm !== undefined && level > path.tabTopDepthMm + 1e-9
+          ? path.tabTopDepthMm
+          : null;
+      let z = level;
+      for (const move of lift === null ? plainMoves(pts) : tabMoves(pts, path.tabs!)) {
+        const want = move.onTab && lift !== null ? lift : level;
+        if (Math.abs(want - z) > 1e-9) {
+          lines.push(`G1 Z${fmt(-want)} F${fmt(cutting.plungeRateMmPerMin)}`);
+          plungeLength += Math.abs(want - z);
+          z = want;
+          first = true;
+        }
+        cutLength += move.length;
         lines.push(
-          `G1 X${fmt(p[0])} Y${fmt(p[1])}${first ? ` F${fmt(cutting.feedRateMmPerMin)}` : ''}`,
+          `G1 X${fmt(move.to[0])} Y${fmt(move.to[1])}${first ? ` F${fmt(cutting.feedRateMmPerMin)}` : ''}`,
         );
         first = false;
       }
