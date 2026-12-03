@@ -22,6 +22,7 @@ lets such behaviour be replayed in tests once it has been observed.
 | Settings storage | `$` settings are kept in memory; no EEPROM write delays or wear, no settings lost after a firmware update. |
 | Controller variants | One GRBL 1.1 behaviour. Forks and other firmware versions answer differently. |
 | Work holding | Clamps, tape or screws are not modelled: the twin will cut through a clamp in the path. |
+| Loose pieces | A piece cut free (e.g. the waste disc inside a hole contour cut through the stock without tabs) stays standing in the twin. On the machine it comes loose and can be thrown or hit by the next pass. A free-standing piece inside a fully cut ring in the simulation means exactly that. |
 | Material | Uniform stock; no grain, knots, warping or a surface that is not flat. |
 
 ## Injectable in the twin (for tests)
