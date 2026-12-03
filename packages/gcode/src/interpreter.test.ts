@@ -149,3 +149,28 @@ describe('interpret: rejected constructs', () => {
     expect(r.finalState.feed).toBeNull();
   });
 });
+
+describe('interpret: arcs keep their start point', () => {
+  it('the first segment of an arc starts at the arc start, not at a later position', () => {
+    // Estlcam-style: helical arcs with omitted words, then a final move elsewhere.
+    const r = interpret(
+      [
+        'G21 G90',
+        'G0 X51.1736 Y28.3646 Z5',
+        'G1 Z0 F500',
+        'G02 X53.0246 Y35.6246 Z-3 I4.8264 J2.6354',
+        'G02 Y30.0257 I0 J-2.79945',
+        'G0 Z5',
+        'G0 X0 Y0',
+      ].join('\n'),
+    );
+    const arcs = r.segments.filter((s) => s.arc);
+    const firstOfLine = (line: number) => arcs.find((s) => s.line === line)!;
+    expect(firstOfLine(4).from).toEqual({ x: 51.1736, y: 28.3646, z: 0 });
+    expect(firstOfLine(5).from).toMatchObject({ x: 53.0246, y: 35.6246, z: -3 });
+    // Every segment is connected to the one before it.
+    for (let i = 1; i < r.segments.length; i++) {
+      expect(r.segments[i]!.from).toEqual(r.segments[i - 1]!.to);
+    }
+  });
+});

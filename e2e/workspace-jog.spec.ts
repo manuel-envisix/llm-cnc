@@ -18,6 +18,10 @@ async function untilIdle(request: APIRequestContext) {
 
 const machineX = async (request: APIRequestContext) =>
   (await act(request, 'get_machine_position')).json.machine.x as number;
+const machineXY = async (request: APIRequestContext) => {
+  const m = (await act(request, 'get_machine_position')).json.machine;
+  return { x: m.x as number, y: m.y as number };
+};
 
 test.describe('jogging (press and hold)', () => {
   test('a click jogs one step, a long press moves until released', async ({ page, request }) => {
@@ -74,5 +78,34 @@ test.describe('jogging (press and hold)', () => {
     await page.keyboard.up('ArrowLeft');
     await untilIdle(request);
     expect(before - (await machineX(request))).toBeGreaterThan(1.5);
+
+    // Digits pick the step, + / − the feed.
+    await page.keyboard.press('2');
+    await expect(jog.getByLabel('Jog step')).toHaveValue('2');
+    const feed = jog.getByLabel('Jog feed');
+    const feedBefore = Number(await feed.inputValue());
+    await page.keyboard.press('-');
+    expect(Number(await feed.inputValue())).toBeLessThan(feedBefore);
+    await page.keyboard.press('+');
+    expect(Number(await feed.inputValue())).toBe(feedBefore);
+
+    // Diagonal button: one step on both axes.
+    let p0 = await machineXY(request);
+    await jog.getByRole('button', { name: 'Jog X- Y+ (left, back)' }).click();
+    await untilIdle(request);
+    let p1 = await machineXY(request);
+    expect(p0.x - p1.x).toBeCloseTo(2, 2);
+    expect(p1.y - p0.y).toBeCloseTo(2, 2);
+
+    // Two keys together: a diagonal step.
+    p0 = p1;
+    await page.keyboard.down('ArrowLeft');
+    await page.keyboard.down('ArrowUp');
+    await page.keyboard.up('ArrowLeft');
+    await page.keyboard.up('ArrowUp');
+    await untilIdle(request);
+    p1 = await machineXY(request);
+    expect(p0.x - p1.x).toBeCloseTo(2, 2);
+    expect(p1.y - p0.y).toBeCloseTo(2, 2);
   });
 });

@@ -291,6 +291,68 @@ describe('hold-to-jog', () => {
     expect(moved).toBeLessThan(14);
   });
 
+  it('moves several axes at once along the diagonal at the path feed', async () => {
+    const h = await homed();
+    const start = await mpos(h);
+    const r = await h.act('jog_hold_start', {
+      directions: { X: -1, Y: 1 },
+      feedRateMmPerMin: 600,
+    });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    for (let i = 0; i < 10; i++) {
+      await h.advance(100);
+      await h.act('jog_hold_keepalive');
+    }
+    await h.act('cancel_jog');
+    await h.advance(1_000);
+    const end = await mpos(h);
+    const dx = start.x - end.x;
+    const dy = end.y - start.y;
+    // Both axes move by the same amount; the path (not each axis) runs at 600 mm/min.
+    expect(dx).toBeGreaterThan(5);
+    expect(Math.abs(dx - dy)).toBeLessThan(0.01);
+    expect(Math.hypot(dx, dy)).toBeLessThan(14);
+    expect(end.z).toBeCloseTo(start.z, 6);
+  });
+
+  it('redirects a running hold when another key joins (X, then X + Y)', async () => {
+    const h = await homed();
+    const start = await mpos(h);
+    await h.act('jog_hold_start', { directions: { X: -1 }, feedRateMmPerMin: 600 });
+    for (let i = 0; i < 5; i++) {
+      await h.advance(100);
+      await h.act('jog_hold_keepalive');
+    }
+    const mid = await mpos(h);
+    const r = await h.act('jog_hold_start', {
+      directions: { X: -1, Y: 1 },
+      feedRateMmPerMin: 600,
+    });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    for (let i = 0; i < 8; i++) {
+      await h.advance(100);
+      await h.act('jog_hold_keepalive');
+    }
+    await h.act('cancel_jog');
+    await h.advance(1_000);
+    const end = await mpos(h);
+    expect(start.x - mid.x).toBeGreaterThan(2);
+    expect(end.y - mid.y).toBeGreaterThan(2); // Y joined
+    expect(mid.x - end.x).toBeGreaterThan(2); // X kept going
+    expect((await state(h)).machine.state).toBe('IDLE');
+  });
+
+  it('limits a diagonal by the axis with the least room', async () => {
+    const h = await homed();
+    // Homed at the front-right corner: X+ has only ~4.5 mm left, Y+ has plenty.
+    const x = (await mpos(h)).x;
+    const r = await h.act('jog_hold_start', { directions: { X: 1, Y: 1 }, feedRateMmPerMin: 600 });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    await h.act('cancel_jog');
+    // Path limit = X room × sqrt(2), so X itself never passes its margin.
+    expect(r.json.maxDistanceMm / Math.SQRT2).toBeLessThanOrEqual(-x - 0.5 + 0.001);
+  });
+
   it('stops by itself when keep-alives stop (dead-man)', async () => {
     const h = await homed();
     await h.act('jog_hold_start', { axis: 'X', direction: -1, feedRateMmPerMin: 600 });

@@ -352,8 +352,8 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
   const clock = runtime.operatorClock;
   const hold = (() => {
     let state: {
-      axis: Axis;
-      direction: 1 | -1;
+      /** Direction per moving axis; several axes move together along their diagonal. */
+      directions: Partial<Record<Axis, 1 | -1>>;
       feed: number;
       started: number;
       last: number;
@@ -393,9 +393,12 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       if (segment < (h.feed / 60) * HOLD_MIN_SEGMENT_S && target < h.limit) return;
       if (segment < 0.001) return;
       h.planned = target;
+      // Path length along the diagonal: each axis gets its share (unit vector).
+      const moving = Object.entries(h.directions) as [Axis, 1 | -1][];
+      const share = segment / Math.sqrt(moving.length);
       try {
         await controller.jog(cmd(h.actor), {
-          distance: { [h.axis]: h.direction * segment },
+          distance: Object.fromEntries(moving.map(([a, d]) => [a, d * share])),
           feedRateMmPerMin: h.feed,
         });
       } catch (err) {
@@ -404,10 +407,15 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       }
     };
     return {
-      async start(axis: Axis, direction: 1 | -1, feed: number, limit: number, actor: Actor) {
+      async start(
+        directions: Partial<Record<Axis, 1 | -1>>,
+        feed: number,
+        limit: number,
+        actor: Actor,
+      ) {
         stop(true);
         const now = clock.now();
-        state = { axis, direction, feed, started: now, last: now, planned: 0, limit, actor };
+        state = { directions, feed, started: now, last: now, planned: 0, limit, actor };
         timer = clock.setInterval(() => {
           if (state && clock.now() - state.last > HOLD_TIMEOUT_MS) {
             stop(true, 'dead-man: no keep-alive from the button');
@@ -709,23 +717,41 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       if (state === 'JOGGING' || state === 'HOLD') controller.jogCancel(cmd(actor));
       return { ok: true };
     },
-    jog_hold_start: async ({ axis, direction, feedRateMmPerMin }, actor) => {
+    jog_hold_start: async ({ axis, direction, directions, feedRateMmPerMin }, actor) => {
+      const dirs: Partial<Record<Axis, 1 | -1>> =
+        axis !== undefined && direction !== undefined ? { [axis]: direction } : {};
+      for (const a of ['X', 'Y', 'Z'] as const) {
+        const d = directions?.[a];
+        if (d !== undefined) dirs[a] = d;
+      }
+      const moving = Object.entries(dirs) as [Axis, 1 | -1][];
       const snap = controller.getSnapshot();
-      const feed = controller.effectiveJogFeed([axis], feedRateMmPerMin);
+      const feed = controller.effectiveJogFeed(
+        moving.map(([a]) => a),
+        feedRateMmPerMin,
+      );
+      // `limit` is the path length; each axis moves limit / sqrt(n) of it.
+      const perAxis = Math.sqrt(moving.length);
       // Per press at most HOLD_MAX_SECONDS of motion; Z (no switch) at most HOLD_MAX_Z_MM.
       let limit = (feed * HOLD_MAX_SECONDS) / 60;
-      if (axis === 'Z') limit = Math.min(limit, HOLD_MAX_Z_MM);
+      if (dirs.Z !== undefined) limit = Math.min(limit, HOLD_MAX_Z_MM * perAxis);
       const status = snap.status;
-      if (snap.flags.xyHomed && status && (axis !== 'Z' || profile.safety.zEnvelopeTrusted)) {
-        const range = machineEnvelope(profile)[axis];
-        const pos = status.mpos[axis.toLowerCase() as 'x' | 'y' | 'z'];
-        const room = direction > 0 ? range.max - pos : pos - range.min;
-        limit = Math.min(limit, room - HOLD_ENVELOPE_MARGIN_MM);
+      for (const [a, d] of moving) {
+        if (!(snap.flags.xyHomed && status && (a !== 'Z' || profile.safety.zEnvelopeTrusted))) {
+          continue;
+        }
+        const range = machineEnvelope(profile)[a];
+        const pos = status.mpos[a.toLowerCase() as 'x' | 'y' | 'z'];
+        const room = d > 0 ? range.max - pos : pos - range.min;
+        if (room - HOLD_ENVELOPE_MARGIN_MM < 0.05) {
+          throw new ActionError('AT_TRAVEL_END', `${a} is at the end of its travel`);
+        }
+        limit = Math.min(limit, (room - HOLD_ENVELOPE_MARGIN_MM) * perAxis);
       }
       if (limit < 0.05) {
-        throw new ActionError('AT_TRAVEL_END', `${axis} is at the end of its travel`);
+        throw new ActionError('AT_TRAVEL_END', 'No room to jog in that direction');
       }
-      await hold.start(axis, direction, feed, limit, actor);
+      await hold.start(dirs, feed, limit, actor);
       return {
         maxDistanceMm: Math.round(limit * 1000) / 1000,
         feedRateMmPerMin: feed,

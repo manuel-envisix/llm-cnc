@@ -372,7 +372,8 @@ export function interpret(
           toleranceMm: tolerance,
         });
         if (!arc.ok) return void fail('ARC_INVALID', arc.error);
-        let from: Vec3 = pos;
+        // A copy: `pos` is the live current position and changes with every later move.
+        let from: Vec3 = { ...pos } as Vec3;
         for (const point of arc.points) {
           emit('feed', from, point, lineNo, true);
           bounds.add(point);

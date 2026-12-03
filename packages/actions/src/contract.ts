@@ -341,14 +341,28 @@ export const ACTIONS = {
     name: 'jog_hold_start',
     title: 'Hold-to-jog',
     description:
-      'Workspace only: move one axis while the operator holds a jog button. The motion stops on cancel_jog (button released) or when keep-alives stop arriving (dead-man, 350 ms). The distance per press is capped (time, Z, travel envelope).',
+      'Workspace only: move while the operator holds a jog button or keys. One axis (axis + direction) or several at once (directions, e.g. {"X": -1, "Y": 1} for a diagonal; the feed is the path feed). The motion stops on cancel_jog (released) or when keep-alives stop arriving (dead-man, 350 ms). The distance per press is capped (time, Z, travel envelope per axis).',
     safety: 'guarded',
     uiOnly: true,
-    schema: z.object({
-      axis,
-      direction: z.union([z.literal(1), z.literal(-1)]),
-      feedRateMmPerMin: z.number().positive().max(20_000),
-    }),
+    schema: z
+      .object({
+        axis: axis.optional(),
+        direction: z.union([z.literal(1), z.literal(-1)]).optional(),
+        directions: z
+          .object({
+            X: z.union([z.literal(1), z.literal(-1)]).optional(),
+            Y: z.union([z.literal(1), z.literal(-1)]).optional(),
+            Z: z.union([z.literal(1), z.literal(-1)]).optional(),
+          })
+          .optional(),
+        feedRateMmPerMin: z.number().positive().max(20_000),
+      })
+      .refine(
+        (v) =>
+          (v.axis !== undefined && v.direction !== undefined) ||
+          (v.directions !== undefined && Object.values(v.directions).some((d) => d !== undefined)),
+        { message: 'Give axis and direction, or directions for at least one axis' },
+      ),
   }),
   jog_hold_keepalive: action({
     name: 'jog_hold_keepalive',
