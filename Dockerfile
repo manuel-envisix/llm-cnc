@@ -7,7 +7,9 @@ FROM node:26-bookworm-slim AS build
 WORKDIR /repo
 # Toolchain for native modules without Linux prebuilds (node-pty, pulled in by Agent-Native, builds
 # with node-gyp). Build stage only; the runtime images stay slim.
-RUN apt-get update \n && apt-get install -y --no-install-recommends python3 make g++ \n && rm -rf /var/lib/apt/lists/*
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 make g++ \
+ && rm -rf /var/lib/apt/lists/*
 RUN npm install -g pnpm@12.23.0
 COPY . .
 RUN pnpm install --frozen-lockfile
