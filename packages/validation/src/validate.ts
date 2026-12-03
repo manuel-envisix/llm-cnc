@@ -26,7 +26,16 @@ export interface ValidationContext {
   /** Tool the job was programmed for, if known (CAM jobs). */
   expectedTool?: { diameterMm: number; angleDeg?: number | null } | null;
   /** Stock in work coordinates (origin at the front-left top corner). */
-  stock?: { widthMm: number; depthMm: number; thicknessMm: number } | null;
+  stock?: {
+    widthMm: number;
+    depthMm: number;
+    thicknessMm: number;
+    /**
+     * Spoilboard under the stock. Only with one may cuts go below the stock bottom, and only by
+     * the operator's explicit `cutThroughAllowanceMm` (never inferred from the program).
+     */
+    spoilboard?: { thicknessMm: number; cutThroughAllowanceMm: number } | null;
+  } | null;
 }
 
 export interface ValidationReport {
@@ -188,11 +197,25 @@ export function validateProgram(
   const cut = result.cutBounds;
   if (context.stock && cut) {
     const st = context.stock;
-    if (cut.min.z < -st.thicknessMm - 1e-6) {
+    const sb = st.spoilboard ?? null;
+    const intoSpoilboard = -st.thicknessMm - cut.min.z;
+    if (sb && cut.min.z < -st.thicknessMm - sb.cutThroughAllowanceMm - 1e-6) {
+      push({
+        severity: 'error',
+        code: 'CUT_BEYOND_SPOILBOARD_ALLOWANCE',
+        message: `Cuts reach Z ${fmt(cut.min.z)}, ${fmt(intoSpoilboard)} mm into the spoilboard; the cut-through allowance is ${fmt(sb.cutThroughAllowanceMm)} mm (deepest allowed Z −${fmt(st.thicknessMm + sb.cutThroughAllowanceMm)})`,
+      });
+    } else if (sb && cut.min.z < -st.thicknessMm - 1e-6) {
+      push({
+        severity: 'warning',
+        code: 'CUT_INTO_SPOILBOARD',
+        message: `Cuts go through the stock and ${fmt(intoSpoilboard)} mm into the spoilboard (allowance ${fmt(sb.cutThroughAllowanceMm)} mm). Check that clamps and screws are clear of the cut`,
+      });
+    } else if (cut.min.z < -st.thicknessMm - 1e-6) {
       push({
         severity: 'error',
         code: 'CUT_THROUGH_STOCK',
-        message: `Cuts reach Z ${fmt(cut.min.z)}, below the stock bottom (−${fmt(st.thicknessMm)})`,
+        message: `Cuts reach Z ${fmt(cut.min.z)}, below the stock bottom (−${fmt(st.thicknessMm)}); cutting through needs a spoilboard with a cut-through allowance`,
       });
     } else if (cut.min.z <= -st.thicknessMm + 0.5) {
       push({

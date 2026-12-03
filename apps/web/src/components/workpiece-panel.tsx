@@ -3,7 +3,7 @@ import { ProbeLibrary } from '@/components/probe-library';
 import { Button } from '@/components/ui/button';
 import { Badge, Input, Label } from '@/components/ui/input';
 import { api } from '@/lib/api';
-import type { Tool, Workpiece } from '@/lib/types';
+import type { Spoilboard, Tool, Workpiece } from '@/lib/types';
 import { useStore } from '@/state/store';
 
 /** Angle and tip of a V-bit; for adjustable bits set it to the current setting. */
@@ -67,7 +67,7 @@ export function WorkpiecePanel() {
   const wp = draft ?? ws?.workpiece ?? null;
   if (!ws || !wp) return null;
 
-  const field = (key: keyof Workpiece, label: string) => (
+  const field = (key: Exclude<keyof Workpiece, 'spoilboard'>, label: string) => (
     <div className="space-y-0.5">
       <Label htmlFor={`wp-${key}`}>{label}</Label>
       <Input
@@ -76,6 +76,24 @@ export function WorkpiecePanel() {
         onChange={(e) =>
           setWp({ ...wp, [key]: key === 'material' ? e.target.value : Number(e.target.value) })
         }
+        className="font-mono"
+      />
+    </div>
+  );
+
+  const sb = wp.spoilboard ?? null;
+  const setSpoilboard = (next: Spoilboard | null) => setWp({ ...wp, spoilboard: next });
+  const sbField = (key: keyof Spoilboard, label: string, title: string) => (
+    <div className="space-y-0.5">
+      <Label htmlFor={`wp-sb-${key}`} title={title}>
+        {label}
+      </Label>
+      <Input
+        id={`wp-sb-${key}`}
+        title={title}
+        inputMode="decimal"
+        value={sb?.[key] ?? ''}
+        onChange={(e) => sb && setSpoilboard({ ...sb, [key]: Number(e.target.value) })}
         className="font-mono"
       />
     </div>
@@ -96,6 +114,43 @@ export function WorkpiecePanel() {
         <p className="text-[11px] text-muted-foreground">
           Work origin: front-left corner, Z0 on the top surface.
         </p>
+        <label
+          className="flex items-center gap-2 text-xs"
+          title="The workpiece lies on a spoilboard (Opferplatte). Needed to cut through the stock."
+        >
+          <input
+            type="checkbox"
+            data-testid="wp-spoilboard"
+            checked={Boolean(sb)}
+            onChange={(e) =>
+              setSpoilboard(
+                e.target.checked ? { thicknessMm: 12, cutThroughAllowanceMm: 0.5 } : null,
+              )
+            }
+          />
+          Spoilboard under the workpiece
+        </label>
+        {sb && (
+          <>
+            <div className="grid grid-cols-2 gap-2">
+              {sbField(
+                'thicknessMm',
+                'Spoilboard thickness (mm)',
+                'Measured thickness of the spoilboard the workpiece lies on.',
+              )}
+              {sbField(
+                'cutThroughAllowanceMm',
+                'Cut-through allowance (mm)',
+                'How far a job may cut below the workpiece bottom into the spoilboard. Above 0, at most 3 mm, and at least 1 mm of spoilboard must remain.',
+              )}
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              Jobs may cut down to Z −
+              {Math.round((wp.thicknessMm + (sb.cutThroughAllowanceMm || 0)) * 100) / 100} mm. Check
+              the real clearance: no screws, clamps or table under the cut.
+            </p>
+          </>
+        )}
         <Button
           size="sm"
           onClick={() => act(() => api.action('set_workpiece', wp), 'Workpiece saved')}

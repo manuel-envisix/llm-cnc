@@ -51,11 +51,19 @@ export interface Tool {
   notes?: string | null;
 }
 
+export interface Spoilboard {
+  thicknessMm: number;
+  /** How far cuts may go below the stock bottom into the spoilboard (operator setting). */
+  cutThroughAllowanceMm: number;
+}
+
 export interface Workpiece {
   widthMm: number;
   depthMm: number;
   thicknessMm: number;
   material: string;
+  /** Spoilboard (Opferplatte) under the workpiece; absent/null = none. */
+  spoilboard?: Spoilboard | null;
 }
 
 export interface WorkspaceState {
@@ -74,6 +82,9 @@ export interface SimState {
   physicalTip: Vec3;
   physicalToMachineOffset: Vec3 | null;
   tableZ: number;
+  spoilboard?: Spoilboard | null;
+  /** Top of the spoilboard (or the table without one). */
+  bedZ?: number;
   tool: { diameterMm: number; lengthOffsetMm: number };
   touchPlate: { thicknessMm: number } | null;
   stock: {

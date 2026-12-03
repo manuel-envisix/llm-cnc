@@ -364,7 +364,12 @@ export class JobService {
       expectedTool: spec?.tool
         ? { diameterMm: spec.tool.diameterMm, angleDeg: spec.tool.angleDeg ?? null }
         : null,
-      stock: { widthMm: wp.widthMm, depthMm: wp.depthMm, thicknessMm: wp.thicknessMm },
+      stock: {
+        widthMm: wp.widthMm,
+        depthMm: wp.depthMm,
+        thicknessMm: wp.thicknessMm,
+        spoilboard: wp.spoilboard ?? null,
+      },
     });
   }
 
@@ -551,6 +556,20 @@ export class JobService {
     const revision = this.requireRevision(approval.revisionId);
     if (sha256(revision.gcode) !== approval.gcodeHash)
       throw new JobError('INTEGRITY', 'Program hash mismatch');
+    // The workpiece (e.g. a removed spoilboard) is not part of the context key: validate again.
+    const recheck = this.runValidation(revision);
+    if (!recheck.ok) {
+      this.store.updateApproval(approval.id, {
+        status: 'invalidated',
+        reason: 'Validation failed in the current setup',
+      });
+      this.hub.publish({ type: 'approvals', reason: 'invalidated', approvalId });
+      throw new JobError(
+        'VALIDATION_FAILED',
+        'The job does not validate in the current setup; request a new approval',
+        recheck.diagnostics.filter((d) => d.severity === 'error'),
+      );
+    }
     const lines = revision.gcode.split('\n');
     const execution = this.store.createExecution({
       jobId: approval.jobId,

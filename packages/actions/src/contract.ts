@@ -1,5 +1,5 @@
 import { MachiningSpecSchema } from '@envisix/cam';
-import { ProbeProfileSchema, JobBundleSchema } from '@envisix/shared';
+import { ProbeProfileSchema, JobBundleSchema, WorkpieceSchema } from '@envisix/shared';
 import { z } from 'zod';
 
 /**
@@ -155,21 +155,17 @@ export const ACTIONS = {
     name: 'get_workpiece',
     title: 'Workpiece',
     description:
-      'Workpiece (stock): width X, depth Y, thickness, material. Work origin is the front-left top corner.',
+      'Workpiece (stock): width X, depth Y, thickness, material and the optional spoilboard (Opferplatte) under it with its cut-through allowance. Work origin is the front-left top corner.',
     safety: 'read',
     schema: none,
   }),
   set_workpiece: action({
     name: 'set_workpiece',
     title: 'Set workpiece',
-    description: 'Set the workpiece dimensions and material.',
+    description:
+      "Set the workpiece dimensions, material and optional spoilboard (Opferplatte). Cutting through the stock (e.g. cutting parts out) needs a spoilboard with a cut-through allowance: validation then allows cuts down to −(thickness + allowance) and refuses anything deeper. The allowance is the operator's setting: ask for the spoilboard thickness and allowance, never invent them, and never fake a cut-through by entering a wrong stock thickness. Omitting spoilboard removes it.",
     safety: 'write',
-    schema: z.object({
-      widthMm: z.number().positive().max(1000),
-      depthMm: z.number().positive().max(1000),
-      thicknessMm: z.number().positive().max(200),
-      material: z.string().trim().min(1).max(50),
-    }),
+    schema: WorkpieceSchema,
   }),
   list_tools: action({
     name: 'list_tools',

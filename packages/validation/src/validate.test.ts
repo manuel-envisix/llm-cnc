@@ -64,6 +64,55 @@ describe('validateProgram', () => {
     );
   });
 
+  describe('spoilboard (cut-through allowance)', () => {
+    const through = (z: number) => ['G0 X10 Y10 Z5', `G1 Z${z} F100`, 'G1 X40', 'G0 Z5'];
+    const withSpoilboard: ValidationContext = {
+      ...context,
+      stock: {
+        widthMm: 235,
+        depthMm: 145,
+        thicknessMm: 19,
+        spoilboard: { thicknessMm: 12, cutThroughAllowanceMm: 0.5 },
+      },
+    };
+
+    it('refuses −19.5 mm on 19 mm stock without a spoilboard, as before', () => {
+      const r = validateProgram(through(-19.5), context);
+      expect(r.ok).toBe(false);
+      expect(codes(r, 'error')).toContain('CUT_THROUGH_STOCK');
+      expect(
+        codes(
+          validateProgram(through(-19.5), {
+            ...context,
+            stock: { ...context.stock!, spoilboard: null },
+          }),
+          'error',
+        ),
+      ).toContain('CUT_THROUGH_STOCK');
+    });
+
+    it('accepts −19.5 mm with a 0.5 mm allowance and reports the spoilboard cut', () => {
+      const r = validateProgram(through(-19.5), withSpoilboard);
+      expect(codes(r, 'error')).toEqual([]);
+      expect(r.ok).toBe(true);
+      const d = r.diagnostics.find((x) => x.code === 'CUT_INTO_SPOILBOARD');
+      expect(d?.severity).toBe('warning');
+      expect(d?.message).toContain('0.5 mm into the spoilboard');
+    });
+
+    it('refuses −20 mm: deeper than the allowance', () => {
+      const r = validateProgram(through(-20), withSpoilboard);
+      expect(r.ok).toBe(false);
+      expect(codes(r, 'error')).toEqual(['CUT_BEYOND_SPOILBOARD_ALLOWANCE']);
+    });
+
+    it('does not report a spoilboard cut for jobs that stay in the stock', () => {
+      const r = validateProgram(through(-5), withSpoilboard);
+      expect(codes(r)).not.toContain('CUT_INTO_SPOILBOARD');
+      expect(r.ok).toBe(true);
+    });
+  });
+
   it('warns about spindle commands on a manual spindle and capped feeds', () => {
     const r = validateProgram(
       ['M3 S10000', 'G0 X10 Y10 Z5', 'G1 Z-1 F100', 'G1 X50 F5000'],

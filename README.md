@@ -41,6 +41,9 @@ see that it fits the workpiece and misses the clamps; **Go to X0 Y0** returns to
 without lowering Z; the jog buttons move one step per click and keep moving while pressed
 and held (released, window left or tab hidden = stop); **Keys** turns on keyboard jogging (arrows =
 X/Y, Page Up/Down = Z, Esc = cancel; tap = step, hold = move; off by default); the archive button removes old jobs from the list (history is kept).
+To cut parts out (through the stock), enable **Spoilboard** in *Workpiece & tools* with its
+thickness and a small cut-through allowance: jobs may then go that far below the stock bottom and
+no deeper. Check the real clearance under the cut yourself.
 
 The same flow is covered by tests: `apps/server/src/scenarios.test.ts`, `e2e/jonas.spec.ts`
 (browser), `apps/server/src/hardware-mode.test.ts` (GRBL protocol adapter + emulator).

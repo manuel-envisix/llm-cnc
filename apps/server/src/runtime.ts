@@ -70,11 +70,15 @@ class StoreAuditSink implements AuditSink {
   }
 }
 
-/** Places the virtual stock on the simulated bed for a given workpiece size. */
+/**
+ * Places the virtual stock on the simulated bed for a given workpiece size. With a spoilboard
+ * (thickness > 0) the stock rests on the spoilboard, which rests on the table.
+ */
 export function stockPlacementFor(
   size: { x: number; y: number; z: number },
   profile: MachineProfile,
   tableZ: number,
+  spoilboardThicknessMm = 0,
 ): StockPlacement {
   const base = defaultStockPlacement(size);
   const { X, Y } = machineEnvelope(profile);
@@ -82,7 +86,7 @@ export function stockPlacementFor(
   // 25 mm from the machine ends leaves room to probe a corner plate's lips from outside.
   const x = Math.max(X.min + 2, Math.min(X.min + 25, X.max - 10 - size.x));
   const y = Math.max(Y.min + 2, Math.min(Y.min + 25, Y.max - 2 - size.y));
-  return { ...base, origin: { x, y, z: tableZ } };
+  return { ...base, origin: { x, y, z: tableZ + spoilboardThicknessMm } };
 }
 
 export function createRuntime(options: RuntimeOptions): MachineRuntime {

@@ -109,6 +109,17 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   validations and execution history. Export/import as one bundle file.
 - Acceptance: round-trip test (export → import → identical G-code hash and spec).
 
+### B-18 Spoilboard and cut-through allowance — done
+- Optional spoilboard (Opferplatte) on the workpiece: thickness and an explicit cut-through
+  allowance (> 0, ≤ 3 mm, ≥ 1 mm of spoilboard left). Validation allows cuts down to
+  −(thickness + allowance) as a warning and refuses deeper ones; without a spoilboard nothing
+  changes. The twin rests the stock on the spoilboard (probing and table height stay right); the
+  3D view draws it in simulation and live; the workpiece form edits it; `start_job` re-validates.
+- Acceptance: 19 mm stock + 0.5 mm allowance accepts a −19.5 mm job and refuses −20 mm; without a
+  spoilboard −19.5 mm is refused; the simulated cut-through completes
+  (`apps/server/src/spoilboard.test.ts`, `packages/validation`).
+- Open: the twin does not carve the spoilboard itself (the heightmap covers the stock only).
+
 ## P2 — Hardware fidelity and diagnostics
 
 ### B-10 GRBL session recorder and replay — done (real-machine fixture pending, open question S5)

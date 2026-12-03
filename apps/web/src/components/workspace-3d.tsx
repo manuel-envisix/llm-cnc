@@ -15,6 +15,8 @@ const COLORS = {
   stockZero: '#e5cb85',
   wood: new THREE.Color('#c8a06a'),
   woodDeep: new THREE.Color('#6b4f2a'),
+  spoilboard: '#8c7b63',
+  spoilboardEdge: '#a89474',
 };
 
 interface SceneRefs {
@@ -135,13 +137,19 @@ export function Workspace3D() {
   const hasWco = rawWco !== undefined && (wx !== 0 || wy !== 0 || wz !== 0);
   const workOffsetValid = state?.machine.flags.workOffsetValid ?? false;
   // Live without a Z switch the table height is unknown in machine Z: the workpiece lies on the
-  // table, so the table is drawn under the workpiece (its top is work Z0).
+  // spoilboard (if any) and that on the table, so both are drawn under the workpiece (its top is
+  // work Z0).
   const liveStock = !isSim && Boolean(workpiece) && hasWco;
+  const spoilboardMm = sim
+    ? (sim.spoilboard?.thicknessMm ?? 0)
+    : (workpiece?.spoilboard?.thicknessMm ?? 0);
   const tableZ =
     sim?.tableZ ??
     (liveStock && workpiece
-      ? (wz ?? 0) - workpiece.thicknessMm
+      ? (wz ?? 0) - workpiece.thicknessMm - spoilboardMm
       : -(profile?.axes.Z.travelMm ?? 100));
+  /** What the stock and bed-fixed probes rest on: the spoilboard top, or the bare table. */
+  const bedZ = sim?.bedZ ?? tableZ + spoilboardMm;
   const showHome = Boolean(
     isSim &&
     profile?.homing.enabled &&
@@ -163,6 +171,28 @@ export function Workspace3D() {
     bed.position.set(-X / 2, -Y / 2, tableZ - 0.05);
     r.envelope.add(bed);
     r.envelope.add(travelGrid(X, Y, tableZ));
+    if (spoilboardMm > 0) {
+      // Spoilboard (Opferplatte) over the whole table; the stock rests on it.
+      const geometry = new THREE.BoxGeometry(X, Y, spoilboardMm);
+      const board = new THREE.Mesh(
+        geometry,
+        new THREE.MeshStandardMaterial({
+          color: COLORS.spoilboard,
+          roughness: 0.95,
+          transparent: true,
+          opacity: 0.55,
+          depthWrite: false,
+        }),
+      );
+      board.position.set(-X / 2, -Y / 2, tableZ + spoilboardMm / 2);
+      r.envelope.add(board);
+      const edges = new THREE.LineSegments(
+        new THREE.EdgesGeometry(geometry),
+        new THREE.LineBasicMaterial({ color: COLORS.spoilboardEdge }),
+      );
+      edges.position.copy(board.position);
+      r.envelope.add(edges);
+    }
     // Envelope box (dashed: Z not verified when there is no Z switch).
     const box = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(X, Y, Z)),
@@ -181,11 +211,11 @@ export function Workspace3D() {
       home.position.set(
         homedMachinePosition(profile, 'X'),
         homedMachinePosition(profile, 'Y'),
-        tableZ + 0.2,
+        bedZ + 0.2,
       );
       r.envelope.add(home);
     }
-  }, [profile, tableZ, showHome, isSim]);
+  }, [profile, tableZ, bedZ, spoilboardMm, showHome, isSim]);
 
   // ---- heightmap fetch (simulation) ----
   const simStock = sim?.stock;
@@ -440,7 +470,7 @@ export function Workspace3D() {
     const probe = JSON.parse(probeKey) as NonNullable<typeof activeProbe>;
     const box: ProbeStockBox = stockKey
       ? (JSON.parse(stockKey) as ProbeStockBox)
-      : { origin: { x: 0, y: 0, z: tableZ }, size: { x: 0, y: 0, z: 0 } };
+      : { origin: { x: 0, y: 0, z: bedZ }, size: { x: 0, y: 0, z: 0 } };
     const layout = probeLayout(probe, box);
     const stockTop = box.origin.z + box.size.z;
     const onStock = (x: number, y: number) =>
@@ -451,13 +481,13 @@ export function Workspace3D() {
     const place = layout.placement;
     const mesh = probeMesh(probe, layout, place.mode === 'under-tool');
     if (place.mode === 'under-tool') {
-      mesh.position.set(tipX, tipY, stockKey && onStock(tipX, tipY) ? stockTop : tableZ);
+      mesh.position.set(tipX, tipY, stockKey && onStock(tipX, tipY) ? stockTop : bedZ);
     } else {
-      mesh.position.set(place.x, place.y, place.base === 'stock' ? stockTop : tableZ);
+      mesh.position.set(place.x, place.y, place.base === 'stock' ? stockTop : bedZ);
       mesh.rotation.z = (place.rotationDeg * Math.PI) / 180;
     }
     r.probe.add(mesh);
-  }, [probeKey, stockKey, probeVisible, tipX, tipY, tableZ]);
+  }, [probeKey, stockKey, probeVisible, tipX, tipY, bedZ]);
 
   const errors = preview?.report.diagnostics.filter((d) => d.severity === 'error').length ?? 0;
   return (
@@ -492,7 +522,18 @@ export function Workspace3D() {
           <div className="text-[#e5cb85]">● Stock front-left (G54 target)</div>
         )}
         {!isSim && liveStock && (
-          <div className="text-muted-foreground">Table drawn under the workpiece (no Z switch)</div>
+          <div className="text-muted-foreground">
+            {spoilboardMm > 0 ? 'Spoilboard and table' : 'Table'} drawn under the workpiece (no Z
+            switch)
+          </div>
+        )}
+        {spoilboardMm > 0 && (
+          <div className="text-[#a89474]" data-testid="workspace-spoilboard">
+            Spoilboard · {spoilboardMm} mm
+            {workpiece?.spoilboard
+              ? ` · cut-through allowance ${workpiece.spoilboard.cutThroughAllowanceMm} mm`
+              : ''}
+          </div>
         )}
         {!isSim && liveStock && !workOffsetValid && (
           <div className="text-warn" data-testid="workpiece-unconfirmed">
