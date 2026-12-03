@@ -8,3 +8,4 @@ docs
 *.md
 apps/agent
 !apps/agent/server/envisix
+.claude

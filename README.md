@@ -38,8 +38,9 @@ Postgres).
 Handy before and around a cut (Position panel and Job details; the chat can do the same):
 **Outline** drives once around the area the selected job cuts (tool edge, at safe height) so you
 see that it fits the workpiece and misses the clamps; **Go to X0 Y0** returns to the work zero
-without lowering Z; **Keys** turns on keyboard jogging (arrows = X/Y, Page Up/Down = Z, Esc =
-cancel; off by default); the archive button removes old jobs from the list (history is kept).
+without lowering Z; the jog buttons move one step per click and keep moving while pressed
+and held (released, window left or tab hidden = stop); **Keys** turns on keyboard jogging (arrows =
+X/Y, Page Up/Down = Z, Esc = cancel; tap = step, hold = move; off by default); the archive button removes old jobs from the list (history is kept).
 
 The same flow is covered by tests: `apps/server/src/scenarios.test.ts`, `e2e/jonas.spec.ts`
 (browser), `apps/server/src/hardware-mode.test.ts` (GRBL protocol adapter + emulator).

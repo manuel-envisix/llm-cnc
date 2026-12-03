@@ -8,6 +8,8 @@ export default tseslint.config(
   {
     ignores: [
       '**/dist/**',
+      // Agent session worktrees and local settings, not part of this checkout.
+      '.claude/**',
       '**/coverage/**',
       'playwright-report/**',
       'test-results/**',

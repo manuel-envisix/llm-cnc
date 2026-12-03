@@ -9,7 +9,7 @@ import {
   LocateFixed,
   Square,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Panel } from '@/components/panel';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/input';
@@ -96,16 +96,25 @@ export function PositionPanel() {
   );
 }
 
-/** Step value of the "hold" jog mode (move while the button is held). */
-const HOLD = 0;
+/**
+ * A press shorter than this jogs one step; a longer one jogs continuously until release (never
+ * both). Applies to the jog buttons and, with keyboard jogging on, to the keys.
+ */
+const HOLD_AFTER_MS = 300;
 
 /**
  * Hold-to-jog: starts a jog on press and keeps it alive every 100 ms; release, leaving the window,
  * hiding the tab or losing focus cancels it. If the keep-alives stop for any other reason (frozen
  * browser, network), the server's dead-man stops the jog after 350 ms.
  */
-function useHoldJog(onError: (err: unknown) => void) {
+function useHoldJog(onErrorProp: (err: unknown) => void) {
   const active = useRef<number | null>(null);
+  // Stable callbacks: effects that depend on them must not re-run (and cancel the jog) on every
+  // status update.
+  const onErrorRef = useRef(onErrorProp);
+  useEffect(() => {
+    onErrorRef.current = onErrorProp;
+  });
   const stop = useCallback(() => {
     if (active.current === null) return;
     window.clearInterval(active.current);
@@ -121,10 +130,10 @@ function useHoldJog(onError: (err: unknown) => void) {
       );
       api.action('jog_hold_start', { axis, direction, feedRateMmPerMin: feed }).catch((err) => {
         stop();
-        onError(err);
+        onErrorRef.current(err);
       });
     },
-    [stop, onError],
+    [stop],
   );
   useEffect(() => {
     const release = () => stop();
@@ -143,7 +152,7 @@ function useHoldJog(onError: (err: unknown) => void) {
       stop();
     };
   }, [stop]);
-  return { start, stop };
+  return useMemo(() => ({ start, stop }), [start, stop]);
 }
 
 /** Keyboard jogging (opt-in): arrows move X/Y, Page Up/Down move Z. */
@@ -184,75 +193,123 @@ function JogPad({
   const [feed, setFeed] = useState(1000);
   const [keys, setKeys] = useState(false);
   const hold = useHoldJog(onError);
-  const holdMode = step === HOLD;
   const feedFor = (axis: 'X' | 'Y' | 'Z') => (axis === 'Z' ? Math.min(feed, 250) : feed);
-  const jog = (axis: 'X' | 'Y' | 'Z', sign: number) => {
-    if (!holdMode) onJog({ [axis]: sign * step }, feedFor(axis));
-  };
 
-  // Latest values for the window key listener without re-subscribing on every render.
-  const live = useRef({ disabled, holdDisabled, jogging, holdMode, jog, feedFor, onCancel });
+  // Latest values for timers and the window key listener without re-subscribing on every render.
+  const live = useRef({ disabled, holdDisabled, jogging, step, feedFor, onJog, onCancel });
   useEffect(() => {
-    live.current = { disabled, holdDisabled, jogging, holdMode, jog, feedFor, onCancel };
+    live.current = { disabled, holdDisabled, jogging, step, feedFor, onJog, onCancel };
   });
+
+  /** The press in progress; `timer` is pending until it turns into a continuous jog. */
+  const press = useRef<{ axis: 'X' | 'Y' | 'Z'; sign: 1 | -1; timer: number | null } | null>(null);
+  const pressStart = useCallback(
+    (axis: 'X' | 'Y' | 'Z', sign: 1 | -1) => {
+      if (press.current) return; // one press at a time
+      const timer = window.setTimeout(() => {
+        if (!press.current) return;
+        press.current.timer = null;
+        const l = live.current;
+        if (!l.holdDisabled) hold.start(axis, sign, l.feedFor(axis));
+      }, HOLD_AFTER_MS);
+      press.current = { axis, sign, timer };
+    },
+    [hold],
+  );
+  /** Release: a short press jogs one step, a long one stops. `cancel` never starts a step. */
+  const pressEnd = useCallback(
+    (cancel = false) => {
+      const p = press.current;
+      if (!p) return;
+      press.current = null;
+      if (p.timer !== null) {
+        window.clearTimeout(p.timer);
+        const l = live.current;
+        if (!cancel && !l.disabled) l.onJog({ [p.axis]: p.sign * l.step }, l.feedFor(p.axis));
+      } else {
+        hold.stop();
+      }
+    },
+    [hold],
+  );
+  useEffect(() => {
+    const cancel = () => pressEnd(true);
+    const hidden = () => {
+      if (document.visibilityState !== 'visible') cancel();
+    };
+    // A release anywhere ends the press (the button's own pointerup runs first and steps).
+    window.addEventListener('pointerup', cancel);
+    window.addEventListener('pointercancel', cancel);
+    window.addEventListener('blur', cancel);
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      window.removeEventListener('pointerup', cancel);
+      window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('blur', cancel);
+      document.removeEventListener('visibilitychange', hidden);
+      cancel();
+    };
+  }, [pressEnd]);
+
   useEffect(() => {
     if (!keys) return;
     const down = (e: KeyboardEvent) => {
       const l = live.current;
       if (e.key === 'Escape' && l.jogging) {
         e.preventDefault();
-        hold.stop();
+        pressEnd(true);
         l.onCancel();
         return;
       }
       const mapped = JOG_KEYS[e.key];
       if (!mapped || e.altKey || e.ctrlKey || e.metaKey || typingTarget(e.target)) return;
       e.preventDefault();
-      // One step per press; holding a key never queues a stream of steps.
+      // Auto-repeat never queues steps: the press itself turns into a continuous jog.
       if (e.repeat) return;
-      const [axis, sign] = mapped;
-      if (l.holdMode) {
-        if (!l.holdDisabled) hold.start(axis, sign, l.feedFor(axis));
-      } else if (!l.disabled) {
-        l.jog(axis, sign);
-      }
+      pressStart(mapped[0], mapped[1]);
     };
     const up = (e: KeyboardEvent) => {
-      if (JOG_KEYS[e.key] && live.current.holdMode) hold.stop();
+      if (JOG_KEYS[e.key]) pressEnd();
     };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     return () => {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
-      hold.stop();
+      pressEnd(true);
     };
-  }, [keys, hold]);
-  /** Props of a jog button: click = one step; in hold mode press-and-hold. */
-  const jogButton = (axis: 'X' | 'Y' | 'Z', sign: 1 | -1) =>
-    holdMode
-      ? {
-          disabled: holdDisabled,
-          onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
-            if (e.button !== 0) return;
-            e.currentTarget.setPointerCapture(e.pointerId);
-            hold.start(axis, sign, feedFor(axis));
-          },
-          onPointerUp: hold.stop,
-          onPointerCancel: hold.stop,
-          onLostPointerCapture: hold.stop,
-          onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
-          onKeyDown: (e: React.KeyboardEvent) => {
-            if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
-              e.preventDefault();
-              hold.start(axis, sign, feedFor(axis));
-            }
-          },
-          onKeyUp: hold.stop,
-          onBlur: hold.stop,
-          className: 'touch-none select-none',
-        }
-      : { disabled, onClick: () => jog(axis, sign) };
+  }, [keys, pressStart, pressEnd]);
+
+  /** Props of a jog button: click = one step, press and hold = move until released. */
+  const jogButton = (axis: 'X' | 'Y' | 'Z', sign: 1 | -1) => ({
+    disabled: holdDisabled,
+    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (e.button !== 0) return;
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Pointer already gone (or synthetic): the window-level release still ends the press.
+      }
+      pressStart(axis, sign);
+    },
+    onPointerUp: () => pressEnd(),
+    onPointerCancel: () => pressEnd(true),
+    // Fires after pointerup too; by then the press has ended.
+    onLostPointerCapture: () => pressEnd(true),
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+        e.preventDefault();
+        pressStart(axis, sign);
+      }
+    },
+    onKeyUp: (e: React.KeyboardEvent) => {
+      if (e.key === ' ' || e.key === 'Enter') pressEnd();
+    },
+    onBlur: () => pressEnd(true),
+    title: 'Click: one step. Press and hold: move until released.',
+    className: 'touch-none select-none',
+  });
   return (
     <div className="mt-3 border-t pt-3" aria-label="Jog">
       <div className="flex items-start gap-3">
@@ -324,7 +381,6 @@ function JogPad({
                   {v} mm
                 </option>
               ))}
-              <option value={HOLD}>Hold</option>
             </Select>
           </label>
           <label className="flex items-center justify-between gap-1 text-muted-foreground">
@@ -359,7 +415,7 @@ function JogPad({
           aria-pressed={keys}
           onClick={() => setKeys((k) => !k)}
           className={cn('ml-auto', keys && 'border-primary bg-primary/15 text-foreground')}
-          title="Keyboard jogging: arrows = X/Y, Page Up/Down = Z, Esc = cancel jog. Uses the step and feed above; ignored while typing."
+          title="Keyboard jogging: arrows = X/Y, Page Up/Down = Z, Esc = cancel jog. Tap = one step, hold = move until released. Uses the step and feed above; ignored while typing."
         >
           <Keyboard /> {keys ? 'Keys on' : 'Keys'}
         </Button>
