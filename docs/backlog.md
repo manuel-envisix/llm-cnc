@@ -58,11 +58,9 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Acceptance: JONAS E2E unchanged; tests for round/rectangular plates incl. "tool not over the
   plate" (no contact → probe miss, no offset written); hardware-mode test against the emulator.
 
-### B-17 Local JONAS E2E on Windows
-- Locally (Windows) the embedded chat frame reloads to `/chat/<thread>` and never becomes
-  editable, so `e2e/jonas.spec.ts` fails at the chat step; the same commit is green in CI (Linux).
-  Reproduced on `a9920be`, before the probe work.
-- Acceptance: `pnpm test:e2e` passes locally on Windows, or the cause is documented.
+### B-17 Local JONAS E2E on Windows — obsolete
+- The chat frame is gone (ADR-0011): the chat is the framework sidebar in the same page. Check
+  `pnpm test:e2e` on Windows once; reopen this item only if it still fails.
 
 ### B-03 XYZ corner probing — done
 - Operations offered only when the selected probe supports them: Z, X, Y, XYZ, rotation.
@@ -193,8 +191,9 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 
 ### UI-00 to UI-12, CAM-01 to CAM-10 New design in the Agent-Native app
 - Plan, phases and acceptance criteria: [design-migration.md](design-migration.md), architecture in
-  [ADR-0011](adr/0011-workspace-inside-the-agent-native-app.md). Move the items
-  here once the plan is accepted.
+  [ADR-0011](adr/0011-workspace-inside-the-agent-native-app.md).
+- Done: UI-00 (spike), UI-03 (shell, routes, drawer), `apps/web` removed, one URL. Status of each
+  phase in section 8 of the plan.
 
 ### B-15 Storybook for complex components
 - Stories for jog pad, artwork panel, approval card, probe editor.

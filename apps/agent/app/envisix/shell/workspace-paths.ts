@@ -4,7 +4,7 @@ export const WORKSPACE_PAGES = [
   { path: '/operate', page: 'operate', label: 'Operate' },
   { path: '/jobs', page: 'jobs', label: 'Jobs' },
   { path: '/cam', page: 'cam', label: 'CAM' },
-  { path: '/tools', page: 'tools', label: 'Tools' },
+  { path: '/workshop', page: 'tools', label: 'Tools' },
 ] as const;
 
 export type WorkspacePage = 'prepare' | 'operate' | 'manual' | 'jobs' | 'cam' | 'tools';
@@ -16,7 +16,7 @@ const ROUTES: Record<string, WorkspacePage> = {
   '/manual': 'manual',
   '/jobs': 'jobs',
   '/cam': 'cam',
-  '/tools': 'tools',
+  '/workshop': 'tools',
 };
 
 function clean(pathname: string): string {
@@ -31,6 +31,7 @@ export function pageOfPath(pathname: string): WorkspacePage | null {
   return ROUTES[clean(pathname)] ?? null;
 }
 
+/** The framework reserves /tools for its legacy extension redirect, so the Tools page lives at /workshop. */
 export function pathOfPage(page: WorkspacePage): string {
-  return `/${page}`;
+  return page === "tools" ? "/workshop" : `/${page}`;
 }

@@ -12,7 +12,7 @@ import { useRef, useState } from 'react';
 import { Button } from '@/envisix/components/ui/button';
 import { Badge } from '@/envisix/components/ui/input';
 import { api } from '@/envisix/lib/api';
-import type { Approval, Diagnostic } from '@/envisix/lib/types';
+import type { Approval, Diagnostic, JobSummary } from '@/envisix/lib/types';
 import { cn } from '@/envisix/lib/utils';
 import { useStore } from '@/envisix/state/store';
 
@@ -146,6 +146,7 @@ export function JobsPanel() {
 
       {selected && selected.currentRevision && (
         <section aria-label="Job details" className="space-y-2 border-t pt-3">
+          <JobStepper job={selected} approvals={approvals} />
           <div className="flex items-center gap-2">
             <h3 className="flex-1 truncate font-semibold" title={selected.name}>
               {selected.name}
@@ -408,5 +409,42 @@ function ApprovalCard({ approval, manualSpindle }: { approval: Approval; manualS
         </div>
       )}
     </div>
+  );
+}
+
+/** Where the selected job stands: validated, requested, approved, run. Display only. */
+function JobStepper({ job, approvals }: { job: JobSummary; approvals: Approval[] }) {
+  const revisionId = job.currentRevision?.id;
+  const forRevision = approvals.filter((a) => a.revisionId === revisionId);
+  const requested = forRevision.length > 0;
+  const approved = forRevision.some((a) => a.status === 'approved' || a.status === 'consumed');
+  const run = job.lastExecution?.status;
+  const steps: { label: string; done: boolean }[] = [
+    { label: 'Validated', done: job.lastValidation?.ok === true },
+    { label: 'Requested', done: requested || run !== undefined },
+    { label: 'Approved', done: approved || run !== undefined },
+    { label: run === 'running' ? 'Running' : 'Run', done: run === 'completed' },
+  ];
+  const current = steps.findIndex((s) => !s.done);
+  return (
+    <ol aria-label="Job progress" className="flex items-center gap-1 text-xs" data-testid="job-stepper">
+      {steps.map((step, i) => (
+        <li
+          key={step.label}
+          aria-current={i === current ? 'step' : undefined}
+          className={cn(
+            'flex items-center gap-1 rounded-full px-2 py-0.5',
+            step.done
+              ? 'bg-mint text-teal-ink'
+              : i === current
+                ? 'border border-teal-ink text-teal-ink'
+                : 'text-muted-text',
+          )}
+        >
+          {step.done ? <CheckCircle2 className="size-3.5" /> : <span className="font-mono">{i + 1}</span>}
+          {step.label}
+        </li>
+      ))}
+    </ol>
   );
 }

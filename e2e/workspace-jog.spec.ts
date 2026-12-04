@@ -25,6 +25,8 @@ const machineXY = async (request: APIRequestContext) => {
 
 /** Runs a release or click and waits until the jog request has reached the machine server. */
 async function jogSent(page: Page, action: () => Promise<unknown>) {
+  // The page ignores a step while it still shows JOGGING; wait for the status report that ends it.
+  await expect(page.getByRole('button', { name: 'Cancel jog' })).toBeDisabled();
   const response = page.waitForResponse((r) => r.url().includes('/actions/jog_machine'));
   await action();
   await response;
@@ -110,8 +112,6 @@ test.describe('jogging (press and hold)', () => {
 
     // Two keys together: a diagonal step.
     p0 = p1;
-    // The page shows IDLE again only after the status report arrived.
-    await expect(jog.getByRole('button', { name: 'Jog X- (left)' })).toBeEnabled();
     // Dispatched in one go: four separate keyboard calls can take longer than the 300 ms that
     // turn a press into a continuous jog when the machine is busy.
     await jogSent(page, () =>

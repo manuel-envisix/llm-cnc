@@ -180,7 +180,7 @@ apps/agent
 apps/web      removed after UI-12
 ```
 
-- **Routes.** File routes `/prepare`, `/operate`, `/manual`, `/jobs`, `/cam`, `/tools`. `app.homePath`
+- **Routes.** File routes `/prepare`, `/operate`, `/manual`, `/jobs`, `/cam`, `/workshop`. The framework reserves `/tools` for a legacy redirect, so the Tools page lives at `/workshop`. `app.homePath`
   is `/prepare`. The framework's `/chat`, `/home` and settings pages stay reachable from the gear
   menu. React Router replaces the hash router of the first plan.
 - **Proxy.** `/api/*` and the WebSocket go to the machine server. The proxy strips `Authorization` and
@@ -228,8 +228,25 @@ Each phase is one reviewable change, ends green on `pnpm check` and leaves the a
 | UI-11 | Polish | 1536 × 830 layout, focus rings, keyboard-only pass, reduced motion | Screenshots at 1280 × 680, 1536 × 830 and 1920 × 1080 reviewed; JONAS flow by keyboard only |
 | UI-12 | Cleanup | Delete `apps/web`, the iframe and dead tokens; update `pnpm dev`, Dockerfile, compose, AGENTS.md, README, `docs/architecture.md`, roadmap, B-14, B-17 | One URL in dev and Docker; no reference to `apps/web` or port 5173 left |
 
-UI-04 to UI-10 move one page each from `apps/web` into `apps/agent`. Until UI-12, `apps/web` keeps
-working for the pages that have not moved, so the app stays usable after every phase.
+### Status, 2026-12-04
+
+| Phase | Status |
+|---|---|
+| UI-00 | Done. ADR-0011 accepted. The ChatGPT sign-in is not verified (needs a real account). |
+| UI-01 | Done. Light only, dark mode and its switch removed, tokens and fonts in place, contrast test (`contrast.test.ts`) passes. |
+| UI-02 | Done as far as the framework allows: teal send button, mint user bubble. The approval card stays neutral. |
+| UI-03 | Done. Six routes, header with five pages and approval badge, machine menu, console and simulation drawer, execution bar with feed stepper, Operate opens when a job starts and a banner shows elsewhere. `navigate_ui` takes page names and keeps the old tab names as aliases. |
+| UI-04 | Moved and laid out for 1280 × 680. The setup card does not collapse yet. |
+| UI-05 | Operate page with live numbers, lock note and banner. The camera is not on Operate. |
+| UI-06 | Alarm banner with next step per GRBL code, Unlock and Home. Console in ALARM tested. Emergency page on the machine server tested. |
+| UI-07 | Jobs page with progress stepper. Approval logic unchanged. |
+| UI-08 | Manual page moved. The large DRO and jog pad are not restyled yet. |
+| UI-09 | Tools page moved (path `/workshop`). |
+| UI-10 | `artwork-panel.tsx` split into model, image open, shape view and cutting controls (1021 lines in five files). The rail and table drawer layout is open. |
+| UI-11 | 1280 × 680 project in Playwright. The 1536 × 830 and 1920 × 1080 screenshots and the keyboard-only pass are open. |
+| UI-12 | Done. `apps/web`, the iframe, the static serving of the machine server and port 5173 are gone. Dev, Docker, compose, Playwright and docs use one URL. |
+
+The open items and CAM-01 to CAM-10 stay in the backlog.
 
 Then CAM-01 to CAM-10 from section 5.
 

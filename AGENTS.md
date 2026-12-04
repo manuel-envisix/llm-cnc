@@ -4,8 +4,8 @@ This file is the single source of agent instructions for this repository (`CLAUD
 
 ## Project in one paragraph
 
-Envisix CNC is a pnpm/TypeScript monorepo: a Fastify server (`apps/server`), a React/Vite web
-workspace (`apps/web`), an Agent-Native chat/agent sidecar (`apps/agent`) and focused packages
+Envisix CNC is a pnpm/TypeScript monorepo: a Fastify machine server (`apps/server`), an Agent-Native
+app (`apps/agent`) with the workspace pages and the chat, and focused packages
 under `packages/`. It controls GRBL CNC machines
 (via CNCjs, planned) and a first-class simulated digital twin. Read `docs/architecture.md` and
 `docs/safety.md` before changing anything related to machine control, jobs, AI or MCP.
@@ -14,7 +14,7 @@ under `packages/`. It controls GRBL CNC machines
 
 ```sh
 pnpm install
-pnpm dev            # server :4100 + web :5173 + agent :4200; simulation, mode switchable at runtime
+pnpm dev            # machine server :4100 + app :4200 (open this one); mode switchable at runtime
                     # (--agent-hot-reload: agent as Vite dev server, for work on apps/agent)
 pnpm demo           # simulation with its own database in data/demo (--reset: fresh)
 pnpm check          # format check + lint + typecheck + test (what CI runs)
@@ -50,7 +50,7 @@ packages/actions (contract: name, zod schema, safety class)
         ▼
 apps/server  POST /api/actions/:name  ── handlers call application services only
         ▲                    ▲
- apps/web (api.action)   apps/agent (Agent-Native sidecar: chat, providers, approvals, /mcp)
+ apps/agent pages (api.action)   apps/agent chat, providers, approvals, /mcp
 ```
 
 - **New feature = new contract entry first** in `packages/actions/src/contract.ts`, then its

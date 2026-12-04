@@ -6,6 +6,7 @@ import { ChatComposerContextProvider } from '@/components/ChatComposerContext';
 import { TAB_ID } from '@/lib/tab-id';
 import { ExecutionBar } from '@/envisix/components/execution-bar';
 import { StatusBar } from '@/envisix/components/status-bar';
+import { AlarmBanner } from '@/envisix/shell/alarm-banner';
 import { Drawer } from '@/envisix/shell/drawer';
 import { pageOfPath, pathOfPage } from '@/envisix/shell/workspace-paths';
 import { StoreProvider, useStore } from '@/envisix/state/store';
@@ -58,6 +59,7 @@ function Shell({ children }: { children: ReactNode }) {
   return (
     <>
       <StatusBar drawerOpen={drawer} onToggleDrawer={() => setDrawer((d) => !d)} />
+      <AlarmBanner />
       {running && page !== 'operate' && (
         <div
           role="status"

@@ -8,7 +8,6 @@ import { AppProviders } from "@agent-native/toolkit/app/providers";
 import { useCommandMenuShortcut } from "@agent-native/toolkit/app/shared";
 import { CommandMenu } from "@agent-native/toolkit/app/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { useTheme } from "next-themes";
 import { useCallback, useState } from "react";
 import {
   Links,
@@ -50,7 +49,12 @@ export const links: LinksFunction = () => [
   { rel: "stylesheet", href: stylesheet },
 ];
 
-const THEME_INIT_SCRIPT = getThemeInitScript();
+// Light only (docs/design-migration.md). A fresh storage key drops an old dark choice.
+const THEME_STORAGE_KEY = "envisix-theme";
+const THEME_INIT_SCRIPT = getThemeInitScript("light", false, undefined, {
+  storageKey: THEME_STORAGE_KEY,
+  legacyStorageKey: THEME_STORAGE_KEY,
+});
 const LOCALE_INIT_SCRIPT = getLocaleInitScript();
 
 export function Layout({ children }: { children: React.ReactNode }) {
@@ -71,7 +75,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           suppressHydrationWarning
           dangerouslySetInnerHTML={{ __html: LOCALE_INIT_SCRIPT }}
         />
-        <meta name="theme-color" content="#18181B" />
+        <meta name="theme-color" content="#F5F7F8" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta
           name="apple-mobile-web-app-status-bar-style"
@@ -106,20 +110,6 @@ function DbSyncSetup() {
       : false,
   });
   return null;
-}
-
-function ThemeToggleItem() {
-  const { resolvedTheme, setTheme } = useTheme();
-  const t = useT();
-  const isDark = resolvedTheme === "dark";
-  return (
-    <CommandMenu.Item
-      onSelect={() => setTheme(isDark ? "light" : "dark")}
-      keywords={["theme", "dark", "light", "mode"]}
-    >
-      {t("root.toggleTheme")}
-    </CommandMenu.Item>
-  );
 }
 
 function AppContent() {
@@ -170,9 +160,6 @@ function AppContent() {
             {t("settings.openAgentSettings")}
           </CommandMenu.Item>
         </CommandMenu.Group>
-        <CommandMenu.Group heading={t("root.commandAppearance")}>
-          <ThemeToggleItem />
-        </CommandMenu.Group>
       </CommandMenu>
       <AppLayout>
         <Outlet />
@@ -192,6 +179,8 @@ export default function Root() {
         queryClient={queryClient}
         skeletonLayout={skeletonLayoutForPath(pathname)}
         i18n={{ catalog: i18nCatalog }}
+        defaultTheme="light"
+        themeStorageKey={THEME_STORAGE_KEY}
       >
         <DbSyncSetup />
         <AppContent />

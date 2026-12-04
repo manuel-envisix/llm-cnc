@@ -32,6 +32,11 @@ export function OperateSummary() {
         <dt className="text-muted-text">Lines</dt>
         <dd>{exec ? `${exec.completedLines}/${exec.totalLines}` : 'n/a'}</dd>
       </dl>
+      <p className="mt-4 text-xs text-muted-text" data-testid="operate-lock-note">
+        {exec?.status === "running"
+          ? "Jogging is locked while a job runs. Use Feed hold or Software stop below."
+          : "Jogging is on the Manual control page."}
+      </p>
     </Panel>
   );
 }

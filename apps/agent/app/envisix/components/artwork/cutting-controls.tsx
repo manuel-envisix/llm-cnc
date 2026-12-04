@@ -1,0 +1,203 @@
+import { AlertTriangle } from 'lucide-react';
+import { cuttingData } from '@envisix/shared';
+import { useState } from 'react';
+import { Input } from '@/envisix/components/ui/input';
+import type { Artwork, Shape, Tabs } from '@/envisix/components/artwork/model';
+
+/** update_artwork returns no geometry; keep the outlines already loaded. */
+export function mergeGeometry(next: Shape[], previous: Shape[]): Shape[] {
+  return next.map((s) => ({ ...previous[s.index]!, ...s, loops: previous[s.index]?.loops ?? [] }));
+}
+
+export const fmt = (v: number) => String(Math.round(v * 100) / 100);
+
+export const SOURCE_LABEL = {
+  job: 'this job',
+  material: 'material',
+  tool: 'tool default',
+  default: 'not set',
+} as const;
+
+/**
+ * Depth per pass and feed for this job. Empty fields use the installed tool's values for the
+ * workpiece material (Workpiece & tools).
+ */
+export function CuttingOverrides({
+  artwork,
+  tool,
+  material,
+  busy,
+  onChange,
+}: {
+  artwork: Artwork;
+  tool: Parameters<typeof cuttingData>[0];
+  material: string | null;
+  busy: boolean;
+  onChange(change: Record<string, unknown>): void;
+}) {
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const base = cuttingData(tool, material);
+  const from = base.material
+    ? `${SOURCE_LABEL.material} ${base.material}`
+    : SOURCE_LABEL[base.source.depthPerPassMm];
+  const field = (key: 'depthPerPassMm' | 'feedRateMmPerMin', label: string, title: string) => {
+    const own = artwork[key] ?? null;
+    const fallback = base[key];
+    const src =
+      base.material && base.source[key] === 'material' ? from : SOURCE_LABEL[base.source[key]];
+    return (
+      <label className="space-y-0.5" title={title}>
+        <span className="text-[11px] text-muted-foreground">
+          {label} · {own !== null ? SOURCE_LABEL.job : src}
+        </span>
+        <Input
+          className="font-mono"
+          inputMode="decimal"
+          disabled={busy}
+          data-testid={`artwork-${key}`}
+          placeholder={fallback !== null ? fmt(fallback) : '—'}
+          value={draft[key] ?? (own !== null ? String(own) : '')}
+          onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))}
+          onBlur={() => {
+            const raw = draft[key];
+            if (raw === undefined) return;
+            setDraft(({ [key]: _gone, ...rest }) => rest);
+            const v = raw.trim() === '' ? null : Number(raw.replace(',', '.'));
+            if (v !== null && !(v > 0)) return;
+            if (v !== own) onChange({ [key]: v });
+          }}
+        />
+      </label>
+    );
+  };
+  return (
+    <fieldset className="space-y-1.5 rounded border p-2" aria-label="Cutting data">
+      <legend className="px-1 text-[11px] font-semibold text-muted-foreground">
+        Cutting data for this job
+      </legend>
+      <div className="grid grid-cols-2 gap-2">
+        {field(
+          'depthPerPassMm',
+          'Depth per pass (mm)',
+          'How far the tool goes down per pass. More depth means fewer passes and a shorter job. Empty = the tool setting.',
+        )}
+        {field(
+          'feedRateMmPerMin',
+          'Feed (mm/min)',
+          'Cutting feed for this job. Empty = the tool setting.',
+        )}
+      </div>
+      <p className="text-[11px] text-muted-foreground">
+        Plunge {base.plungeRateMmPerMin ?? '—'} mm/min · stepover {base.stepoverPercent} %
+        {base.spindleRpm ? ` · spindle about ${base.spindleRpm} rpm (set it by hand)` : ''}
+        {material && !base.material ? ` · no row for ${material}, tool defaults apply` : ''}
+      </p>
+    </fieldset>
+  );
+}
+
+/** Cutting through the stock: tabs and how far into the spoilboard. */
+export function CutThrough({
+  tabs,
+  overcutMm,
+  spoilboard,
+  thicknessMm,
+  busy,
+  onChange,
+  onOpenWorkpiece,
+}: {
+  tabs: Tabs;
+  overcutMm: number;
+  spoilboard: { thicknessMm: number; cutThroughAllowanceMm: number } | null;
+  thicknessMm: number | null;
+  busy: boolean;
+  onChange(change: Record<string, unknown>): void;
+  onOpenWorkpiece(): void;
+}) {
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const field = (
+    key: string,
+    label: string,
+    value: number,
+    apply: (v: number) => Record<string, unknown>,
+    title: string,
+    integer = false,
+  ) => (
+    <label className="space-y-0.5" title={title}>
+      <span className="text-[11px] text-muted-foreground">{label}</span>
+      <Input
+        className="font-mono"
+        inputMode={integer ? 'numeric' : 'decimal'}
+        disabled={busy}
+        value={draft[key] ?? String(value)}
+        onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))}
+        onBlur={() => {
+          const raw = draft[key];
+          if (raw === undefined) return;
+          const v = Number(raw);
+          setDraft(({ [key]: _gone, ...rest }) => rest);
+          if (Number.isFinite(v) && v >= 0 && v !== value)
+            onChange(apply(integer ? Math.round(v) : v));
+        }}
+      />
+    </label>
+  );
+  const depth =
+    thicknessMm !== null && spoilboard
+      ? thicknessMm + Math.min(overcutMm, spoilboard.cutThroughAllowanceMm)
+      : null;
+  return (
+    <fieldset className="space-y-1.5 rounded border p-2" aria-label="Cutting through">
+      <legend className="px-1 text-[11px] font-semibold text-muted-foreground">
+        Cutting through{depth !== null ? ` · depth ${fmt(depth)} mm` : ''}
+      </legend>
+      {!spoilboard ? (
+        <p className="flex gap-1.5 text-xs text-warn">
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+          <span>
+            Cutting parts out needs a spoilboard under the workpiece.{' '}
+            <button
+              type="button"
+              className="text-primary hover:underline"
+              onClick={onOpenWorkpiece}
+            >
+              Set it in Workpiece & tools
+            </button>
+          </span>
+        </p>
+      ) : null}
+      <div className="grid grid-cols-4 gap-2">
+        {field(
+          'count',
+          'Tabs',
+          tabs.count,
+          (v) => ({ tabs: { count: v } }),
+          'Tabs per part contour (0 = none: the part comes loose)',
+          true,
+        )}
+        {field(
+          'width',
+          'Tab width',
+          tabs.widthMm,
+          (v) => ({ tabs: { widthMm: v } }),
+          'Length of each material bridge along the contour (mm)',
+        )}
+        {field(
+          'height',
+          'Tab height',
+          tabs.heightMm,
+          (v) => ({ tabs: { heightMm: v } }),
+          'Height of the bridges above the stock bottom (mm)',
+        )}
+        {field(
+          'overcut',
+          'Into board',
+          overcutMm,
+          (v) => ({ overcutMm: v }),
+          `How far the cut goes into the spoilboard (mm; at most its allowance${spoilboard ? ` of ${fmt(spoilboard.cutThroughAllowanceMm)} mm` : ''})`,
+        )}
+      </div>
+    </fieldset>
+  );
+}
+

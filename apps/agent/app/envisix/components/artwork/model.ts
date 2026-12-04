@@ -1,0 +1,70 @@
+export type Mode = 'outline' | 'pocket' | 'vcarve' | 'skip' | 'part' | 'part-open' | 'cutout';
+/** Modes that cut through the stock (need a spoilboard). */
+export const THROUGH: readonly Mode[] = ['part', 'part-open', 'cutout'];
+export const ENGRAVE_MODES: readonly Mode[] = ['outline', 'pocket', 'vcarve', 'skip'];
+export const ALL_MODES: readonly Mode[] = ['part', 'part-open', 'cutout', ...ENGRAVE_MODES];
+
+export interface Tabs {
+  count: number;
+  widthMm: number;
+  heightMm: number;
+}
+
+export interface Shape {
+  index: number;
+  label: string;
+  mode: Mode;
+  suggestedMode: Mode;
+  strokeWidthMm: number;
+  maxWidthMm: number;
+  minGapMm: number | null;
+  pocketLossPercent: number;
+  vcarveFullDepthMm: number | null;
+  holes: number;
+  notes: string[];
+  bounds: [number, number, number, number];
+  loops: [number, number][][];
+}
+
+export interface Artwork {
+  artworkId: string;
+  name: string;
+  jobId: string | null;
+  widthMm: number;
+  heightMm: number;
+  maxWidthMm: number;
+  depthMm: number | null;
+  depthChosen: boolean;
+  suggestedDepthMm: number;
+  tool: { type: string; diameterMm: number; angleDeg?: number; tipDiameterMm?: number };
+  defaultMode: Mode;
+  recommendations: string[];
+  shapes: Shape[];
+  source: 'image' | 'dxf';
+  tabs: Tabs;
+  overcutMm: number;
+  depthRequired: boolean;
+  /** Job overrides; null = the tool and material setting. */
+  depthPerPassMm?: number | null;
+  feedRateMmPerMin?: number | null;
+}
+
+export const MODE_LABEL: Record<Mode, string> = {
+  outline: 'Outline',
+  pocket: 'Pocket',
+  vcarve: 'V-carve',
+  skip: 'Skip',
+  part: 'Part',
+  'part-open': 'Part, holes as contour',
+  cutout: 'Cut-out',
+};
+export const MODE_HINT: Record<Mode, string> = {
+  outline: 'Tool centre follows the line',
+  pocket: 'Inside cleared, exact edge',
+  vcarve: 'V-bit, depth follows the width, sharp corners',
+  skip: 'Not cut',
+  part: 'Cut out through the stock: outside with tabs, holes milled out first (nothing comes loose)',
+  'part-open': 'Cut out with tabs; holes only along their edge (faster, the waste falls out)',
+  cutout: 'Removed from the stock: cut inside the edge, with tabs',
+};
+

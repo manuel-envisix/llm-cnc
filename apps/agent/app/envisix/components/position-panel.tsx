@@ -14,6 +14,7 @@ import {
   Square,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router';
 import { Panel } from '@/envisix/components/panel';
 import { Button } from '@/envisix/components/ui/button';
 import { Select } from '@/envisix/components/ui/input';
@@ -26,6 +27,7 @@ const fmt = (v: number | undefined) => (v === undefined ? '—' : v.toFixed(3));
 
 export function PositionPanel() {
   const { state, act, notify } = useStore();
+  const { pathname } = useLocation();
   const s = state?.machine.status;
   const work = s
     ? { x: s.mpos.x - s.wco.x, y: s.mpos.y - s.wco.y, z: s.mpos.z - s.wco.z }
@@ -37,7 +39,16 @@ export function PositionPanel() {
     off && state?.machine.flags.xyHomed && (Math.abs(off.x) > 0.01 || Math.abs(off.y) > 0.01);
 
   return (
-    <Panel title="Position">
+    <Panel
+      title="Position"
+      actions={
+        pathname !== '/manual' ? (
+          <Link to="/manual" className="text-xs font-medium text-teal-ink underline">
+            Manual control
+          </Link>
+        ) : undefined
+      }
+    >
       <table className="w-full font-mono text-sm" data-testid="dro">
         <thead>
           <tr className="text-left text-[11px] text-muted-foreground">
