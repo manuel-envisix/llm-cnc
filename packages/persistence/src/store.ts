@@ -118,6 +118,10 @@ export class Store {
     return this.db.select().from(schema.tools).where(eq(schema.tools.id, id)).get() ?? null;
   }
 
+  deleteTool(id: string): boolean {
+    return this.db.delete(schema.tools).where(eq(schema.tools.id, id)).run().changes > 0;
+  }
+
   upsertTool(tool: NewTool): ToolRecord {
     const existing = this.getTool(tool.id);
     if (existing) {

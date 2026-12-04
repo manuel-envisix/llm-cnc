@@ -1,5 +1,5 @@
 import { MachiningSpecSchema } from '@envisix/cam';
-import { ProbeProfileSchema, JobBundleSchema, WorkpieceSchema } from '@envisix/shared';
+import { ProbeProfileSchema, JobBundleSchema, WorkpieceSchema, ToolSchema } from '@envisix/shared';
 import { z } from 'zod';
 
 /**
@@ -185,23 +185,24 @@ export const ACTIONS = {
     name: 'save_tool',
     title: 'Save tool',
     description:
-      'Add or update a tool in the library. V-bits need angleDeg (the current setting of an adjustable bit) and tipDiameterMm (0 = sharp).',
+      'Add or update a tool in the library: default cutting values (feed, plunge feed, depth per pass, stepover, spindle speed note) and per material overrides in materials [{material, …}], where an empty value falls back to the tool default. V-bits need angleDeg (the current setting of an adjustable bit) and tipDiameterMm (0 = sharp). Send the whole tool: fields left out are cleared.',
     safety: 'write',
-    schema: z.object({
-      id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
-      name: z.string().trim().min(1).max(80),
-      type: z.enum(['flat-end-mill', 'ball-end-mill', 'v-bit']),
-      diameterMm: z.number().positive().max(50),
-      flutes: z.number().int().positive().max(12).nullable().optional(),
-      feedRateMmPerMin: z.number().positive().nullable().optional(),
-      plungeRateMmPerMin: z.number().positive().nullable().optional(),
-      depthPerPassMm: z.number().positive().nullable().optional(),
-      /** V-bit: included angle in degrees (adjustable bits: set it to the current setting). */
-      angleDeg: z.number().min(10).max(170).nullable().optional(),
-      /** V-bit: flat tip diameter, 0 for a sharp tip. */
-      tipDiameterMm: z.number().min(0).max(10).nullable().optional(),
-      notes: z.string().max(500).nullable().optional(),
-    }),
+    schema: ToolSchema,
+  }),
+  delete_tool: action({
+    name: 'delete_tool',
+    title: 'Delete tool',
+    description: 'Remove a tool from the library. The installed tool cannot be deleted.',
+    safety: 'write',
+    schema: z.object({ id: z.string().min(1) }),
+  }),
+  get_cutting_data: action({
+    name: 'get_cutting_data',
+    title: 'Cutting data',
+    description:
+      'The cutting values that apply for a tool (default: the installed one) and material (default: the workpiece material): feed, plunge feed, depth per pass, stepover and spindle speed note, each with its source (tool default, material row). Use these for jobs instead of the bare tool defaults.',
+    safety: 'read',
+    schema: z.object({ toolId: z.string().optional(), material: z.string().max(50).optional() }),
   }),
   install_tool: action({
     name: 'install_tool',
@@ -535,6 +536,22 @@ export const ACTIONS = {
         })
         .optional(),
       overcutMm: z.number().min(0).max(3).optional(),
+      depthPerPassMm: z
+        .number()
+        .positive()
+        .max(20)
+        .nullable()
+        .optional()
+        .describe(
+          'How far the tool goes down per pass for this job (mm); null = the tool and material setting',
+        ),
+      feedRateMmPerMin: z
+        .number()
+        .positive()
+        .max(20_000)
+        .nullable()
+        .optional()
+        .describe('Cutting feed for this job (mm/min); null = the tool and material setting'),
       artworkId: z.uuid().optional(),
       allModes: regionMode.optional(),
       useSuggestions: z.boolean().optional(),

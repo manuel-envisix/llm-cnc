@@ -207,7 +207,12 @@ export function plan(input: PlannerInput): PlannerDecision {
       };
     const w = obj(wp.data);
     const diameter = Number(t.diameterMm);
-    const dpp = Math.min(Number(t.depthPerPassMm ?? diameter / 3) || diameter / 3, diameter, depth);
+    // The values for the workpiece material when the tool has them, else the tool defaults.
+    const c = {
+      ...t,
+      ...Object.fromEntries(Object.entries(obj(t.cutting)).filter(([, v]) => v !== null)),
+    };
+    const dpp = Math.min(Number(c.depthPerPassMm ?? diameter / 3) || diameter / 3, diameter, depth);
     const type = t.type === 'v-bit' || t.type === 'ball-end-mill' ? t.type : 'flat-end-mill';
     const spec = {
       version: 1,
@@ -221,8 +226,8 @@ export function plan(input: PlannerInput): PlannerDecision {
       workOrigin: 'stock-front-left-top',
       tool: { id: t.id, name: t.name, type, diameterMm: diameter },
       cutting: {
-        feedRateMmPerMin: Number(t.feedRateMmPerMin ?? 600),
-        plungeRateMmPerMin: Number(t.plungeRateMmPerMin ?? 150),
+        feedRateMmPerMin: Number(c.feedRateMmPerMin ?? 600),
+        plungeRateMmPerMin: Number(c.plungeRateMmPerMin ?? 150),
         depthPerPassMm: Math.round(dpp * 100) / 100,
         safeZMm: 5,
       },

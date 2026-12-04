@@ -261,7 +261,8 @@ Each phase ends with: build green, tests green, docs updated, small coherent com
 - CI: Docker build, Playwright, contract tests.
 
 ### Phase 10 — Tool management, probing, tool change
-- Tool library (diameter, type, flutes, recommended feeds), current tool.
+- Tool library (diameter, type, flutes, recommended feeds), current tool. Done: cutting data per
+  tool and material with job overrides (B-20).
 - Guided Z probe with configurable touch-plate thickness (sim first; hardware later).
 - Sender-managed tool change: wait idle → move to validated safe position → confirm spindle
   **manually off** → change → re-probe Z → revalidate remainder → explicit confirm → resume.

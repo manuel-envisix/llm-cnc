@@ -114,4 +114,10 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE job_revisions ADD COLUMN context TEXT;
   `,
+  // Cutting data per tool and material: stepover, spindle note, material rows (JSON).
+  `
+  ALTER TABLE tools ADD COLUMN stepover_percent REAL;
+  ALTER TABLE tools ADD COLUMN spindle_rpm REAL;
+  ALTER TABLE tools ADD COLUMN materials TEXT;
+  `,
 ];

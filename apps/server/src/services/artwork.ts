@@ -34,6 +34,10 @@ export interface StagedArtwork {
   tabs?: TabSettings | null;
   /** How far parts are cut into the spoilboard (capped by its allowance); null = default. */
   overcutMm?: number | null;
+  /** Depth per pass for this job; null = the tool and material setting. */
+  depthPerPassMm?: number | null;
+  /** Cutting feed for this job; null = the tool and material setting. */
+  feedRateMmPerMin?: number | null;
 }
 
 export const DEFAULT_TABS: TabSettings = { count: 3, widthMm: 6, heightMm: 3 };
@@ -220,6 +224,8 @@ export class ArtworkService {
           }
         | undefined;
       overcutMm?: number | undefined;
+      depthPerPassMm?: number | null | undefined;
+      feedRateMmPerMin?: number | null | undefined;
     },
   ): void {
     if (change.name) item.name = change.name;
@@ -230,6 +236,8 @@ export class ArtworkService {
       item.tabs = { ...this.tabs(item), ...set };
     }
     if (change.overcutMm !== undefined) item.overcutMm = change.overcutMm;
+    if (change.depthPerPassMm !== undefined) item.depthPerPassMm = change.depthPerPassMm;
+    if (change.feedRateMmPerMin !== undefined) item.feedRateMmPerMin = change.feedRateMmPerMin;
     if (change.depthMm !== undefined) item.depthMm = change.depthMm;
     if (change.widthMm !== undefined) {
       const max = this.maxWidth(item, stock, tool);
@@ -272,6 +280,9 @@ export class ArtworkService {
       /** Cutting through: tabs and how far into the spoilboard. */
       tabs: this.tabs(item),
       overcutMm: item.overcutMm ?? DEFAULT_OVERCUT_MM,
+      /** Job overrides; null = the tool and material setting. */
+      depthPerPassMm: item.depthPerPassMm ?? null,
+      feedRateMmPerMin: item.feedRateMmPerMin ?? null,
       depthRequired: this.needsDepth(modes),
       widthMm: r2(width),
       heightMm: r2(analysis.heightMm),
@@ -312,6 +323,7 @@ export class ArtworkService {
     stock: Workpiece,
     tool: ToolRecord,
     cutting: MachiningSpecInput['cutting'],
+    stepoverPercent?: number,
   ): MachiningSpecInput {
     const at = artworkTool(tool);
     const { width, analysis, modes } = this.analyze(item, stock, at);
@@ -338,6 +350,7 @@ export class ArtworkService {
           regionModes: modes,
           defaultMode: this.defaultMode(at, item),
           tabs: this.tabs(item),
+          ...(stepoverPercent ? { stepoverPercent } : {}),
           overcutMm: item.overcutMm ?? DEFAULT_OVERCUT_MM,
         },
       ],

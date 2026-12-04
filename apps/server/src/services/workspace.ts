@@ -8,32 +8,19 @@ import {
   probeLayout,
   WorkpieceSchema,
   type Workpiece,
+  ToolSchema,
+  type ToolInput,
+  cuttingData,
+  presetMaterials,
 } from '@envisix/shared';
-import { z } from 'zod';
 import type { SimProbe, StockPlacement } from '@envisix/simulator';
 import { stockPlacementFor, SYSTEM_ACTOR, type MachineRuntime } from '../runtime.ts';
 import type { EventHub } from './events.ts';
 
 export { WorkpieceSchema, type Workpiece } from '@envisix/shared';
 
-export const ToolInputSchema = z
-  .object({
-    id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
-    name: z.string().trim().min(1).max(80),
-    type: z.enum(['flat-end-mill', 'ball-end-mill', 'v-bit']),
-    diameterMm: z.number().positive().max(50),
-    flutes: z.number().int().positive().max(12).nullable().optional(),
-    feedRateMmPerMin: z.number().positive().nullable().optional(),
-    plungeRateMmPerMin: z.number().positive().nullable().optional(),
-    depthPerPassMm: z.number().positive().nullable().optional(),
-    angleDeg: z.number().min(10).max(170).nullable().optional(),
-    tipDiameterMm: z.number().min(0).max(10).nullable().optional(),
-    notes: z.string().max(500).nullable().optional(),
-  })
-  .refine((t) => t.type !== 'v-bit' || typeof t.angleDeg === 'number', {
-    message: 'A V-bit needs its angle (angleDeg)',
-    path: ['angleDeg'],
-  });
+/** The tool schema lives in @envisix/shared (also used by the action contract). */
+export const ToolInputSchema = ToolSchema;
 
 const DEFAULT_WORKPIECE: Workpiece = {
   widthMm: 235,
@@ -42,7 +29,7 @@ const DEFAULT_WORKPIECE: Workpiece = {
   material: 'wood',
 };
 
-const DEFAULT_TOOLS: z.infer<typeof ToolInputSchema>[] = [
+const DEFAULT_TOOLS: ToolInput[] = [
   {
     id: 'em-3',
     name: '3 mm flat end mill',
@@ -89,6 +76,8 @@ const DEFAULT_TOOLS: z.infer<typeof ToolInputSchema>[] = [
 
 const KEYS = {
   workpiece: 'workspace.workpiece',
+  toolsSeeded: 'tools.seeded',
+  materialsSeeded: 'tools.materialsSeeded',
 } as const;
 
 const MEASURED_Z_PLATE_ID = 'z-plate-measured';
@@ -148,9 +137,20 @@ export class WorkspaceService {
     this.installedToolKey = `${scope}.installedTool`;
     this.touchPlateKey = `${scope}.touchPlateThicknessMm`;
     this.activeProbeKey = `${scope}.activeProbe`;
-    // Seed default tools that are missing (new defaults also reach existing libraries).
-    for (const tool of DEFAULT_TOOLS) {
-      if (!this.store.getTool(tool.id)) this.store.upsertTool(normalizeTool(tool));
+    // Default tools are seeded once; the operator may change or delete them afterwards.
+    if (!this.store.getSetting<boolean>(KEYS.toolsSeeded)) {
+      for (const tool of DEFAULT_TOOLS) {
+        if (!this.store.getTool(tool.id)) this.store.upsertTool(normalizeTool(tool));
+      }
+      this.store.setSetting(KEYS.toolsSeeded, true);
+    }
+    // Material presets (MDF, plywood, …) are added once to tools that have none yet.
+    if (!this.store.getSetting<boolean>(KEYS.materialsSeeded)) {
+      for (const tool of this.store.listTools()) {
+        if (tool.materials?.length) continue;
+        this.store.upsertTool({ ...tool, materials: presetMaterials(tool) });
+      }
+      this.store.setSetting(KEYS.materialsSeeded, true);
     }
     if (!this.store.getSetting(KEYS.workpiece))
       this.store.setSetting(KEYS.workpiece, DEFAULT_WORKPIECE);
@@ -207,6 +207,40 @@ export class WorkspaceService {
 
   listTools(): ToolRecord[] {
     return this.store.listTools();
+  }
+
+  /** Removes a tool from the library. The installed tool cannot be deleted. */
+  deleteTool(id: string): void {
+    if (!this.store.getTool(id)) throw new Error(`Unknown tool '${id}'`);
+    if (this.getInstalledTool()?.id === id) {
+      throw new Error('The installed tool cannot be deleted. Record another tool first.');
+    }
+    this.store.deleteTool(id);
+    this.publish();
+  }
+
+  /**
+   * Cutting values for a tool (default: the installed one) and material (default: the
+   * workpiece's): tool default → material row → job overrides.
+   */
+  cuttingData(
+    options: {
+      toolId?: string | undefined;
+      material?: string | undefined;
+      job?: {
+        feedRateMmPerMin?: number | null | undefined;
+        depthPerPassMm?: number | null | undefined;
+      };
+    } = {},
+  ) {
+    const tool = options.toolId ? this.store.getTool(options.toolId) : this.getInstalledTool();
+    if (!tool) return null;
+    const material = options.material ?? this.getWorkpiece().material;
+    return {
+      toolId: tool.id,
+      workpieceMaterial: material,
+      ...cuttingData(tool, material, options.job),
+    };
   }
 
   saveTool(input: unknown): ToolRecord {
@@ -422,7 +456,7 @@ export class WorkspaceService {
   }
 }
 
-function normalizeTool(t: z.infer<typeof ToolInputSchema>) {
+function normalizeTool(t: ToolInput) {
   return {
     id: t.id,
     name: t.name,
@@ -434,6 +468,9 @@ function normalizeTool(t: z.infer<typeof ToolInputSchema>) {
     depthPerPassMm: t.depthPerPassMm ?? null,
     angleDeg: t.type === 'v-bit' ? (t.angleDeg ?? null) : null,
     tipDiameterMm: t.type === 'v-bit' ? (t.tipDiameterMm ?? 0) : null,
+    stepoverPercent: t.stepoverPercent ?? null,
+    spindleRpm: t.spindleRpm ?? null,
+    materials: t.materials?.length ? t.materials : null,
     notes: t.notes ?? null,
   };
 }

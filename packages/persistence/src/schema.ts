@@ -13,6 +13,22 @@ export const tools = sqliteTable('tools', {
   angleDeg: real('angle_deg'),
   /** V-bit flat tip diameter (0 for a sharp tip). */
   tipDiameterMm: real('tip_diameter_mm'),
+  /** Pocket stepover in % of the diameter (default 40). */
+  stepoverPercent: real('stepover_percent'),
+  /** Recommended spindle speed, a note (manual spindle). */
+  spindleRpm: real('spindle_rpm'),
+  /** Cutting data per material (JSON, see `MaterialSettingSchema` in @envisix/shared). */
+  materials: text('materials', { mode: 'json' }).$type<
+    {
+      material: string;
+      feedRateMmPerMin?: number | null | undefined;
+      plungeRateMmPerMin?: number | null | undefined;
+      depthPerPassMm?: number | null | undefined;
+      stepoverPercent?: number | null | undefined;
+      spindleRpm?: number | null | undefined;
+      notes?: string | null | undefined;
+    }[]
+  >(),
   notes: text('notes'),
   createdAt: text('created_at').notNull(),
 });

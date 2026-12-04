@@ -7,6 +7,7 @@ import {
   RotateCcw,
   Undo2,
 } from 'lucide-react';
+import { cuttingData } from '@envisix/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
@@ -60,6 +61,9 @@ interface Artwork {
   tabs: Tabs;
   overcutMm: number;
   depthRequired: boolean;
+  /** Job overrides; null = the tool and material setting. */
+  depthPerPassMm?: number | null;
+  feedRateMmPerMin?: number | null;
 }
 
 const MODE_LABEL: Record<Mode, string> = {
@@ -536,6 +540,16 @@ export function ArtworkPanel() {
         </div>
       </div>
 
+      {tool && (
+        <CuttingOverrides
+          artwork={data}
+          tool={tool}
+          material={workpiece?.material ?? null}
+          busy={busy}
+          onChange={(change) => void update(change)}
+        />
+      )}
+
       <div className="rounded border px-2 py-1.5 text-xs">
         <span className="text-muted-foreground">Tool: </span>
         {tool?.name ?? '—'}
@@ -808,6 +822,91 @@ function mergeGeometry(next: Shape[], previous: Shape[]): Shape[] {
 }
 
 const fmt = (v: number) => String(Math.round(v * 100) / 100);
+
+const SOURCE_LABEL = {
+  job: 'this job',
+  material: 'material',
+  tool: 'tool default',
+  default: 'not set',
+} as const;
+
+/**
+ * Depth per pass and feed for this job. Empty fields use the installed tool's values for the
+ * workpiece material (Workpiece & tools).
+ */
+function CuttingOverrides({
+  artwork,
+  tool,
+  material,
+  busy,
+  onChange,
+}: {
+  artwork: Artwork;
+  tool: Parameters<typeof cuttingData>[0];
+  material: string | null;
+  busy: boolean;
+  onChange(change: Record<string, unknown>): void;
+}) {
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const base = cuttingData(tool, material);
+  const from = base.material
+    ? `${SOURCE_LABEL.material} ${base.material}`
+    : SOURCE_LABEL[base.source.depthPerPassMm];
+  const field = (key: 'depthPerPassMm' | 'feedRateMmPerMin', label: string, title: string) => {
+    const own = artwork[key] ?? null;
+    const fallback = base[key];
+    const src =
+      base.material && base.source[key] === 'material' ? from : SOURCE_LABEL[base.source[key]];
+    return (
+      <label className="space-y-0.5" title={title}>
+        <span className="text-[11px] text-muted-foreground">
+          {label} · {own !== null ? SOURCE_LABEL.job : src}
+        </span>
+        <Input
+          className="font-mono"
+          inputMode="decimal"
+          disabled={busy}
+          data-testid={`artwork-${key}`}
+          placeholder={fallback !== null ? fmt(fallback) : '—'}
+          value={draft[key] ?? (own !== null ? String(own) : '')}
+          onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))}
+          onBlur={() => {
+            const raw = draft[key];
+            if (raw === undefined) return;
+            setDraft(({ [key]: _gone, ...rest }) => rest);
+            const v = raw.trim() === '' ? null : Number(raw.replace(',', '.'));
+            if (v !== null && !(v > 0)) return;
+            if (v !== own) onChange({ [key]: v });
+          }}
+        />
+      </label>
+    );
+  };
+  return (
+    <fieldset className="space-y-1.5 rounded border p-2" aria-label="Cutting data">
+      <legend className="px-1 text-[11px] font-semibold text-muted-foreground">
+        Cutting data for this job
+      </legend>
+      <div className="grid grid-cols-2 gap-2">
+        {field(
+          'depthPerPassMm',
+          'Depth per pass (mm)',
+          'How far the tool goes down per pass. More depth means fewer passes and a shorter job. Empty = the tool setting.',
+        )}
+        {field(
+          'feedRateMmPerMin',
+          'Feed (mm/min)',
+          'Cutting feed for this job. Empty = the tool setting.',
+        )}
+      </div>
+      <p className="text-[11px] text-muted-foreground">
+        Plunge {base.plungeRateMmPerMin ?? '—'} mm/min · stepover {base.stepoverPercent} %
+        {base.spindleRpm ? ` · spindle about ${base.spindleRpm} rpm (set it by hand)` : ''}
+        {material && !base.material ? ` · no row for ${material}, tool defaults apply` : ''}
+      </p>
+    </fieldset>
+  );
+}
 
 /** Cutting through the stock: tabs and how far into the spoilboard. */
 function CutThrough({

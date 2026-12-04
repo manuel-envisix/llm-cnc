@@ -605,8 +605,26 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
     get_workpiece: () => workspace.getWorkpiece(),
     set_workpiece: (args) => workspace.setWorkpiece(args),
     list_tools: () => workspace.listTools(),
-    get_current_tool: () => workspace.getInstalledTool(),
+    get_current_tool: () => {
+      const tool = workspace.getInstalledTool();
+      // With the values that apply for the workpiece material.
+      return tool ? { ...tool, cutting: workspace.cuttingData({ toolId: tool.id }) } : null;
+    },
     save_tool: (args) => workspace.saveTool(args),
+    delete_tool: ({ id }) => {
+      workspace.deleteTool(id);
+      return { deleted: id };
+    },
+    get_cutting_data: ({ toolId, material }) => {
+      const data = workspace.cuttingData({ toolId, material });
+      if (!data)
+        throw new ActionError(
+          'NO_TOOL',
+          toolId ? `Unknown tool '${toolId}'` : 'No tool installed',
+          404,
+        );
+      return data;
+    },
     install_tool: ({ toolId }, actor) => ({
       installed: workspace.installTool(toolId, actor, runtime.lease),
     }),
@@ -1033,20 +1051,35 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
     create_engraving_job: ({ artworkId, widthMm, depthMm, name, request }, actor) =>
       artworkCall(() => {
         const { tool, stock } = artworkSetup();
-        if (!tool.feedRateMmPerMin || !tool.plungeRateMmPerMin || !tool.depthPerPassMm) {
+        const item = artwork.get(artworkId);
+        // Tool default → workpiece material → this job's overrides.
+        const cut = workspace.cuttingData({
+          toolId: tool.id,
+          job: { feedRateMmPerMin: item.feedRateMmPerMin, depthPerPassMm: item.depthPerPassMm },
+        })!;
+        if (!cut.feedRateMmPerMin || !cut.plungeRateMmPerMin || !cut.depthPerPassMm) {
           throw new ActionError(
             'TOOL_SETTINGS_REQUIRED',
-            'Install a tool with configured cutting feed, plunge feed and depth per pass',
+            'Set the feed, plunge feed and depth per pass of the installed tool (Workpiece & tools)',
           );
         }
-        const item = artwork.get(artworkId);
         artwork.update(item, stock, artworkTool(tool), { depthMm, widthMm, name });
-        const spec = artwork.spec(item, stock, tool, {
-          feedRateMmPerMin: tool.feedRateMmPerMin,
-          plungeRateMmPerMin: tool.plungeRateMmPerMin,
-          depthPerPassMm: Math.min(tool.depthPerPassMm, tool.diameterMm),
-          safeZMm: profile.safety.defaultSafeZMm,
-        });
+        const spec = artwork.spec(
+          item,
+          stock,
+          tool,
+          {
+            feedRateMmPerMin: cut.feedRateMmPerMin,
+            plungeRateMmPerMin: cut.plungeRateMmPerMin,
+            // A job's own depth per pass may exceed the diameter (the CAM warns); defaults may not.
+            depthPerPassMm:
+              cut.source.depthPerPassMm === 'job'
+                ? cut.depthPerPassMm
+                : Math.min(cut.depthPerPassMm, tool.diameterMm),
+            safeZMm: profile.safety.defaultSafeZMm,
+          },
+          cut.stepoverPercent,
+        );
         const existing = item.jobId && jobs.list().some((j) => j.id === item.jobId);
         const r = jobs.createFromSpec(spec, actor, {
           source: actor.kind === 'ai' ? 'assistant' : 'cam',

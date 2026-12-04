@@ -1,4 +1,6 @@
-import type { ProbeProfile } from '@envisix/shared';
+import type { MaterialSetting, ProbeProfile } from '@envisix/shared';
+
+export type { MaterialSetting } from '@envisix/shared';
 // UI-side view types mirroring the server's JSON (kept loose on purpose: the server validates).
 export interface Vec3 {
   x: number;
@@ -48,7 +50,12 @@ export interface Tool {
   /** V-bit included angle (adjustable bits: the current setting). */
   angleDeg?: number | null;
   tipDiameterMm?: number | null;
+  stepoverPercent?: number | null;
+  /** Recommended spindle speed (note only). */
+  spindleRpm?: number | null;
   notes?: string | null;
+  /** Cutting data per material; empty values fall back to the tool defaults. */
+  materials?: MaterialSetting[] | null;
 }
 
 export interface Spoilboard {

@@ -134,6 +134,23 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Open: arcs are emitted as short lines (no G2/G3 output yet); tab positions are evenly spaced, not
   placed by hand; no lead-in/ramping.
 
+### B-20 Cutting data per tool and material — done
+- Each tool has default values: feed, plunge feed, depth per pass, stepover and a spindle speed
+  note. Material rows override any of them; an empty value falls back to the tool default. The
+  library starts with MDF, Plywood, Softwood, Hardwood, Acrylic and HDPE rows derived from each
+  tool. The operator can edit or delete every tool and row; the server seeds the defaults once
+  and does not bring back deleted ones.
+- An artwork job can override depth per pass and feed (Artwork panel, `update_artwork`).
+  Order: job, then the row for the workpiece material, then the tool default
+  (`cuttingData` in `packages/shared/src/tool.ts`, action `get_cutting_data`).
+- Actions: `save_tool` (whole tool with `materials`), `delete_tool` (not the installed tool),
+  `get_cutting_data`; `get_current_tool` includes the values that apply.
+- Acceptance: a 3 mm deep artwork job with the 3 mm end mill on MDF takes two passes from the
+  MDF row (1.5 mm) and one pass with a job value of 3 mm (`apps/server/src/cutting-data.test.ts`,
+  `packages/shared/src/tool.test.ts`).
+- Open: the preset values are starting points, not measured on this machine. The spindle speed
+  stays a note because the spindle is switched by hand.
+
 ## P2 — Hardware fidelity and diagnostics
 
 ### B-10 GRBL session recorder and replay — done (real-machine fixture pending, open question S5)
