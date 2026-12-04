@@ -308,6 +308,7 @@ function operationPaths(
         operation: index,
         stage: index * 1e15 + p.stage,
         singlePass: p.singlePass,
+        ...(p.drill ? { drill: true } : {}),
         ...(p.through ? { through: true } : {}),
         ...(p.cutSide ? { cutSide: p.cutSide } : {}),
         ...(p.tabs ? { tabs: p.tabs, tabTopDepthMm: p.tabTopDepthMm! } : {}),

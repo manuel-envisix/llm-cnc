@@ -52,6 +52,7 @@ export function Swatch({ mode }: { mode: Mode }) {
       )}
       {mode === 'pocket' && <rect x="3" y="2" width="16" height="8" fill="url(#art-pocket)" />}
       {mode === 'vcarve' && <rect x="3" y="2" width="16" height="8" fill="url(#art-vcarve)" />}
+      {mode === 'drill' && <circle cx="11" cy="6" r="3" fill={WOOD_DEEP} />}
       {mode === 'skip' && (
         <rect x="3" y="2" width="16" height="8" fill="none" stroke={SKIP} strokeDasharray="2 1.5" />
       )}
@@ -113,7 +114,9 @@ export function ShapePath({
       ? 'url(#art-pocket)'
       : shape.mode === 'vcarve'
         ? 'url(#art-vcarve)'
-        : shape.mode === 'part' || shape.mode === 'part-open'
+        : shape.mode === 'drill'
+          ? WOOD_DEEP
+          : shape.mode === 'part' || shape.mode === 'part-open'
           ? PART
           : shape.mode === 'cutout'
             ? THROUGH_CUT

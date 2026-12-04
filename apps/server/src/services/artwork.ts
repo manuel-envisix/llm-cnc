@@ -367,6 +367,22 @@ export class ArtworkService {
     this.save();
   }
 
+  /**
+   * Which kinds of tool the shape modes need (CAM-10). One job runs with one tool, because guided
+   * tool changes are not available yet (ADR-0005): a drawing that needs both is cut as two jobs,
+   * the other group set to skip each time.
+   */
+  toolPlan(modes: readonly RegionMode[], tool: ArtworkTool) {
+    const vbit = modes.filter((m) => m === 'vcarve').length;
+    const flat = modes.filter((m) => ['part', 'part-open', 'cutout'].includes(m)).length;
+    return {
+      installed: isVbit(tool) ? ('v-bit' as const) : ('flat' as const),
+      vbitShapes: vbit,
+      flatShapes: flat,
+      needsTwoTools: vbit > 0 && flat > 0,
+    };
+  }
+
   /** Shapes cut through the stock, in cutting order (the chosen order first, then by index). */
   partOrder(item: StagedArtwork, modes: readonly RegionMode[]): number[] {
     const through = (i: number) => ['part', 'part-open', 'cutout'].includes(modes[i] ?? '');
@@ -397,6 +413,7 @@ export class ArtworkService {
       tabPoints: item.tabPoints ?? {},
       copies: item.copies ?? [],
       layout: item.layout ?? {},
+      toolPlan: this.toolPlan(modes, tool),
       /** Job overrides; null = the tool and material setting. */
       depthPerPassMm: item.depthPerPassMm ?? null,
       feedRateMmPerMin: item.feedRateMmPerMin ?? null,

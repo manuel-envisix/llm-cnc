@@ -58,6 +58,7 @@ export const RegionModeSchema = z.enum([
   'part',
   'part-open',
   'cutout',
+  'drill',
 ]);
 
 export const OperationSchema = z.discriminatedUnion('type', [

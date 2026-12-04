@@ -25,7 +25,8 @@ import { svgToPolylines } from './svg.ts';
  * Pockets and V-carving use a Euclidean distance field of each region: toolpaths are iso-contours
  * of the distance to the outline (offset curves for arbitrary shapes with holes).
  */
-export type RegionMode = 'outline' | 'pocket' | 'vcarve' | 'skip' | 'part' | 'part-open' | 'cutout';
+export type RegionMode =
+  'outline' | 'pocket' | 'vcarve' | 'skip' | 'part' | 'part-open' | 'cutout' | 'drill';
 export const REGION_MODES = [
   'outline',
   'pocket',
@@ -34,6 +35,7 @@ export const REGION_MODES = [
   'part',
   'part-open',
   'cutout',
+  'drill',
 ] as const;
 /** Modes that cut through the stock. */
 export const THROUGH_MODES: readonly RegionMode[] = ['part', 'part-open', 'cutout'];
@@ -146,6 +148,8 @@ export interface ArtworkPath {
   tabs?: [number, number][];
   /** Depth of the tab top below the stock surface (passes deeper than this lift over tabs). */
   tabTopDepthMm?: number;
+  /** A drilled hole: one point, pecked (CAM-05). */
+  drill?: boolean;
 }
 
 export interface ArtworkDiagnostic {
@@ -447,6 +451,37 @@ export function artworkToolpaths(
     if (mode === 'skip') continue;
     if (THROUGH_MODES.includes(mode)) {
       cutOut(region, mode, options, paths, diagnostics);
+      continue;
+    }
+    if (mode === 'drill') {
+      // A round hole drilled at the centre of the shape, with the tool diameter as hole diameter.
+      if (vbit) {
+        diagnostics.push({
+          severity: 'error',
+          code: 'DRILL_NEEDS_END_MILL',
+          message: `Shape ${region.index + 1}: drilling needs a flat tool, not a V-bit`,
+          region: region.index,
+        });
+        continue;
+      }
+      const w = region.maxX - region.minX;
+      const h = region.maxY - region.minY;
+      if (Math.max(w, h) > tool.diameterMm * 1.25 || Math.max(w, h) > Math.min(w, h) * 1.25) {
+        diagnostics.push({
+          severity: 'warning',
+          code: 'DRILL_SHAPE_MISMATCH',
+          message: `Shape ${region.index + 1} is ${fmt(w)} × ${fmt(h)} mm: drilling makes a round hole of ${fmt(tool.diameterMm)} mm. Use Pocket or Part for other sizes`,
+          region: region.index,
+        });
+      }
+      paths.push({
+        points: [[(region.minX + region.maxX) / 2, (region.minY + region.maxY) / 2]],
+        closed: false,
+        depthMm,
+        stage: base,
+        singlePass: false,
+        drill: true,
+      });
       continue;
     }
     if (mode === 'outline') {

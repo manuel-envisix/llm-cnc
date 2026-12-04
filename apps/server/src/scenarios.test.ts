@@ -814,3 +814,21 @@ describe('archiving jobs', () => {
     expect(refused.json.error).toBe('JOB_RUNNING');
   });
 });
+
+it('reports when a drawing needs two tools', async () => {
+  const h = harness();
+  const png = new pngjs.PNG({ width: 200, height: 100 });
+  for (let i = 0; i < 200 * 100; i++) png.data.set([255, 255, 255, 255], i * 4);
+  for (let y = 20; y < 80; y++)
+    for (let x = 20; x < 100; x++) png.data.set([0, 0, 0, 255], (y * 200 + x) * 4);
+  for (let y = 20; y < 80; y++)
+    for (let x = 120; x < 180; x++) png.data.set([0, 0, 0, 255], (y * 200 + x) * 4);
+  await h.act('stage_engraving_artwork', {
+    name: 'Two',
+    image: pngjs.PNG.sync.write(png).toString('base64'),
+  });
+  const view = (await h.act('update_artwork', { modes: { '0': 'vcarve', '1': 'part' } })).json;
+  expect(view.toolPlan.needsTwoTools).toBe(true);
+  const one = (await h.act('update_artwork', { allModes: 'part' })).json;
+  expect(one.toolPlan.needsTwoTools).toBe(false);
+});

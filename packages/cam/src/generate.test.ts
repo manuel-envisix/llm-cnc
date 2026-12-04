@@ -414,3 +414,36 @@ describe('CAM-09 placing shapes', () => {
     expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(70);
   });
 });
+
+describe('CAM-05 drilling shapes', () => {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><circle cx="5" cy="10" r="1.5"/><circle cx="30" cy="10" r="1.5"/></svg>';
+  const run = (mode: 'drill' | 'outline') =>
+    generateJob(
+      withOps([
+        {
+          type: 'engrave-artwork',
+          svg,
+          widthMm: 40,
+          depthMm: 4,
+          regionModes: [mode, mode],
+          defaultMode: mode,
+          stepoverPercent: 40,
+          overcutMm: 0.5,
+          tabs: { count: 0, widthMm: 6, heightMm: 2 },
+        },
+      ] as never),
+    );
+
+  it('drills one pecked hole per shape', () => {
+    const r = run('drill');
+    expect(r.ok).toBe(true);
+    const plunges = r.gcode.filter((l) => /^G1 Z-/.test(l));
+    expect(plunges.length).toBeGreaterThanOrEqual(2);
+    expect(r.summary.bounds!.minZ).toBe(-4);
+    expect(hasErrors(interpret(r.gcode))).toBe(false);
+    // No cutting moves in X or Y: the holes are drilled.
+    expect(r.gcode.some((l) => /^G1 X/.test(l))).toBe(false);
+    expect(r.gcode.length).toBeLessThan(run('outline').gcode.length);
+  });
+});

@@ -134,18 +134,18 @@ Estlcam-style planning goes beyond today. These items follow the redesign, one r
 each. Every item starts as a contract change in `packages/actions` (mostly `update_artwork`), so the
 chat and MCP can do the same as the page.
 
-| ID | Item | Depends on |
-|---|---|---|
-| CAM-01 | Toolpath preview on the 2D canvas: tool centre lines, direction, rapids, tabs, from the server preview | UI-10 |
-| CAM-02 | Order of operations editable, today fixed: engraving, then per part holes before outside | CAM-01 |
-| CAM-03 | Tabs placed by hand on the contour (B-19 open item) | CAM-01 |
-| CAM-04 | Start point and cut direction per contour, climb or conventional | CAM-01 |
-| CAM-05 | Drilling as an operation for holes, with peck depth | |
-| CAM-06 | DXF layers: show them and assign a mode per layer | |
-| CAM-07 | Ramped plunge and lead-in (B-19 open item) | |
-| CAM-08 | Arc output as G2 and G3 instead of short lines (B-19 open item) | validation of arcs |
-| CAM-09 | Move, rotate and copy parts on the stock by hand | |
-| CAM-10 | More than one tool per job | guided tool change, ADR-0005 |
+| ID | Item | Depends on | Status |
+|---|---|---|---|
+| CAM-01 | Toolpath preview on the 2D canvas: tool centre lines, direction arrows, rapids, from the server preview | UI-10 | Done. The Toolpath button shows the preview of the linked job. Tabs are not drawn. |
+| CAM-02 | Order of operations editable, today fixed: engraving, then per part holes before outside | CAM-01 | Done for parts and cut-outs (`partOrder`). Engraving still comes first and the holes of a part still come before its outside. |
+| CAM-03 | Tabs placed by hand on the contour (B-19 open item) | CAM-01 | Done (`tabPoints`, Place tabs on the canvas). |
+| CAM-04 | Start point and cut direction per contour, climb or conventional | CAM-01 | Cut direction done (`direction`). The start point is not editable. |
+| CAM-05 | Drilling as an operation for holes, with peck depth | | Done: operation in the spec and the Drill mode for shapes. |
+| CAM-06 | DXF layers: show them and assign a mode per layer | | Done (`layerModes`). |
+| CAM-07 | Ramped plunge and lead-in (B-19 open item) | | Ramp done (`rampMm`). No lead-in. |
+| CAM-08 | Arc output as G2 and G3 instead of short lines (B-19 open item) | validation of arcs | Done for circles (`arcs`). Other contours stay short lines. |
+| CAM-09 | Move, rotate and copy parts on the stock by hand | | Done with number fields (`layout`, `copies`). No dragging on the canvas. |
+| CAM-10 | More than one tool per job | guided tool change, ADR-0005 | Open. The page tells the operator when a drawing needs two tools and how to cut it as two jobs. A single job with a tool change needs the guided tool change workflow. |
 
 ## 6. Chat
 
@@ -246,9 +246,7 @@ Each phase is one reviewable change, ends green on `pnpm check` and leaves the a
 | UI-11 | Done. 1280 × 680 project in Playwright, screenshots at 1280 × 680, 1536 × 830 and 1920 × 1080 reviewed, keyboard-only test for navigation, machine menu and console. |
 | UI-12 | Done. `apps/web`, the iframe, the static serving of the machine server and port 5173 are gone. Dev, Docker, compose, Playwright and docs use one URL. |
 
-The open items and CAM-01 to CAM-10 stay in the backlog.
-
-Then CAM-01 to CAM-10 from section 5.
+CAM-01 to CAM-09 are done as listed in section 5. Open: CAM-10 and the amber approval card.
 
 Order: UI-00 decides where the pages live. UI-01 to UI-04 carry the main flow and the JONAS E2E. UI-05 and UI-06 change safety-relevant
 display, so they come before the other pages. UI-10 comes last among the pages because it is the

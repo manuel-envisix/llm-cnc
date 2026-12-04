@@ -1,7 +1,15 @@
-export type Mode = 'outline' | 'pocket' | 'vcarve' | 'skip' | 'part' | 'part-open' | 'cutout';
+export type Mode =
+  | 'outline'
+  | 'pocket'
+  | 'vcarve'
+  | 'skip'
+  | 'part'
+  | 'part-open'
+  | 'cutout'
+  | 'drill';
 /** Modes that cut through the stock (need a spoilboard). */
 export const THROUGH: readonly Mode[] = ['part', 'part-open', 'cutout'];
-export const ENGRAVE_MODES: readonly Mode[] = ['outline', 'pocket', 'vcarve', 'skip'];
+export const ENGRAVE_MODES: readonly Mode[] = ['outline', 'pocket', 'vcarve', 'drill', 'skip'];
 export const ALL_MODES: readonly Mode[] = ['part', 'part-open', 'cutout', ...ENGRAVE_MODES];
 
 export interface Tabs {
@@ -51,6 +59,12 @@ export interface Artwork {
   arcs: boolean;
   partOrder: number[];
   copies: number[];
+  toolPlan: {
+    installed: 'v-bit' | 'flat';
+    vbitShapes: number;
+    flatShapes: number;
+    needsTwoTools: boolean;
+  };
   layout: Record<string, { dxMm: number; dyMm: number; rotateDeg: number }>;
   tabPoints: Record<string, [number, number][]>;
   depthRequired: boolean;
@@ -67,6 +81,7 @@ export const MODE_LABEL: Record<Mode, string> = {
   part: 'Part',
   'part-open': 'Part, holes as contour',
   cutout: 'Cut-out',
+  drill: 'Drill',
 };
 export const MODE_HINT: Record<Mode, string> = {
   outline: 'Tool centre follows the line',
@@ -76,5 +91,6 @@ export const MODE_HINT: Record<Mode, string> = {
   part: 'Cut out through the stock: outside with tabs, holes milled out first (nothing comes loose)',
   'part-open': 'Cut out with tabs; holes only along their edge (faster, the waste falls out)',
   cutout: 'Removed from the stock: cut inside the edge, with tabs',
+  drill: 'Round hole of the tool diameter at the centre of the shape, in pecks',
 };
 

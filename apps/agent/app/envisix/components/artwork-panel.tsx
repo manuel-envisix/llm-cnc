@@ -118,8 +118,8 @@ export function ArtworkPanel() {
   const order: Mode[] = vbit
     ? ['vcarve', 'outline', 'pocket', 'skip']
     : dxf
-      ? ['part', 'part-open', 'cutout', 'outline', 'pocket', 'skip']
-      : ['outline', 'pocket', 'skip'];
+      ? ['part', 'part-open', 'cutout', 'outline', 'pocket', 'drill', 'skip']
+      : ['outline', 'pocket', 'drill', 'skip'];
   const through = data.shapes.some((x) => THROUGH.includes(x.mode));
   const spoilboard = workpiece?.spoilboard ?? null;
   const legendModes = ALL_MODES.filter(
@@ -530,6 +530,18 @@ export function ArtworkPanel() {
 
       <LayerModes artwork={data} busy={busy} onChange={(change) => void update(change)} />
 
+      {data.toolPlan.needsTwoTools && (
+        <p
+          className="rounded border bg-warn-surface p-2 text-xs text-warn-ink"
+          role="status"
+          aria-label="Two tools needed"
+        >
+          This drawing needs two tools: a V-bit for the {data.toolPlan.vbitShapes} V-carved shapes and
+          a flat end mill for the {data.toolPlan.flatShapes} cut through. One job runs with one tool
+          (guided tool changes are not available yet). Cut it as two jobs: set the other group to Skip,
+          create the job, change the tool, then switch the groups.
+        </p>
+      )}
       <PlaceShapes artwork={data} busy={busy} onChange={(c) => void update(c)} />
       <CutOrder artwork={data} busy={busy} onChange={(c) => void update(c)} />
       <PathOptions

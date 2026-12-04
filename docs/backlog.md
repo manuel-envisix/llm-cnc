@@ -194,11 +194,13 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   [ADR-0011](adr/0011-workspace-inside-the-agent-native-app.md).
 - Done: UI-00 (spike), UI-03 (shell, routes, drawer), `apps/web` removed, one URL. Status of each
   phase in section 8 of the plan.
-- CAM done: CAM-04 (cut direction), CAM-05 (drill operation in the spec; no artwork mode for holes
-  yet), CAM-06 (DXF layers with a mode per layer), CAM-07 (ramped plunge), CAM-08 (circles as G2/G3
-  arcs; polylines stay short lines).
-- Open: amber approval card (the framework has no variable for it), the artboards 10 to 13 in
-  Paper (scheduled transfer), CAM-01 to CAM-03, CAM-09, CAM-10.
+- CAM done: CAM-01 (toolpath preview), CAM-02 (cutting order of parts), CAM-03 (tabs by hand),
+  CAM-04 (cut direction), CAM-05 (drill mode), CAM-06 (DXF layers), CAM-07 (ramped plunge), CAM-08
+  (circles as G2/G3 arcs), CAM-09 (move, rotate, copy by number). Limits are listed in section 5 of
+  the plan.
+- Open: CAM-10 (one job with several tools, needs the guided tool change workflow of ADR-0005),
+  amber approval card (the framework has no variable for it), the artboards 10 to 13 in Paper
+  (scheduled transfer).
 
 ### B-15 Storybook for complex components
 - Stories for jog pad, artwork panel, approval card, probe editor.
