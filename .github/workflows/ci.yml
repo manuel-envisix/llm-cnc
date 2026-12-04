@@ -62,8 +62,13 @@ jobs:
             # Which service did not come up, and its last log lines (annotations need no sign-in).
             server=$(curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:4100/api/health || true)
             agent=$(curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:4200/chat || true)
+            # The agent first (its error), the server only with warnings and errors: health checks
+            # would otherwise fill the annotation.
             { echo "server /api/health: ${server:-none}, agent /chat: ${agent:-none}"; docker compose ps -a;
-              for s in envisix agent agent-db; do echo "--- $s"; docker compose logs --tail 25 "$s"; done; } > why.txt 2>&1
+              echo "--- agent /chat response"; curl -s http://127.0.0.1:4200/chat | head -c 1500; echo;
+              echo "--- agent"; docker compose logs --no-log-prefix --tail 40 agent;
+              echo "--- agent-db"; docker compose logs --no-log-prefix --tail 10 agent-db;
+              echo "--- envisix (warnings and errors)"; docker compose logs --no-log-prefix envisix | grep -v '"level":30' | tail -n 10; } > why.txt 2>&1
             echo "::error title=server or agent did not start::$(sed -e 's/%/%25/g' why.txt | awk '{printf "%s%%0A", $0}')"
             exit 1
           fi

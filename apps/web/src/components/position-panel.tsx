@@ -183,7 +183,8 @@ interface JogPress {
   holding: JogDirs | null;
   /** Pending until the press turns into a continuous jog (null = holding). */
   timer: number | null;
-  frame: number | null;
+  /** When the button or key went down (event time, same clock as `performance.now()`). */
+  downAt: number;
 }
 
 /** Keyboard jogging (opt-in): arrows move X/Y, Page Up/Down move Z; keys combine. */
@@ -264,23 +265,30 @@ function JogPad({
   );
   /** A press starts, or more directions join it (several keys, or a key during a button). */
   const pressStart = useCallback(
-    (dirs: JogDirs, current: () => JogDirs = () => dirs) => {
+    (dirs: JogDirs, current: () => JogDirs = () => dirs, at = performance.now()) => {
       const existing = press.current;
       if (existing) {
         Object.assign(existing.dirs, dirs);
         if (existing.timer === null) holdAlong(existing, current());
         return;
       }
-      const p: JogPress = { dirs: { ...dirs }, holding: null, timer: null, frame: null };
-      p.timer = window.setTimeout(() => {
-        // On a busy page the release may already be queued: input is handled before the next
-        // frame, so only a press that is still held then becomes a continuous jog.
-        p.frame = window.requestAnimationFrame(() => {
-          if (press.current !== p) return;
-          p.timer = null;
-          holdAlong(p, current());
-        });
-      }, HOLD_AFTER_MS);
+      const p: JogPress = { dirs: { ...dirs }, holding: null, timer: null, downAt: at };
+      // On a busy page the release may already be queued when the timer fires. Yielding to the
+      // event loop twice lets pending input run first (it has priority over timers), so only a
+      // press that is still held then becomes a continuous jog.
+      const decide = (yields: number) => {
+        if (press.current !== p) return;
+        if (yields > 0) {
+          p.timer = window.setTimeout(() => decide(yields - 1), 0);
+          return;
+        }
+        p.timer = null;
+        holdAlong(p, current());
+      };
+      p.timer = window.setTimeout(
+        () => decide(2),
+        Math.max(0, HOLD_AFTER_MS - (performance.now() - at)),
+      );
       press.current = p;
     },
     [holdAlong],
@@ -295,13 +303,18 @@ function JogPad({
   );
   /** Release: a short press jogs one step, a long one stops. `cancel` never starts a step. */
   const pressEnd = useCallback(
-    (cancel = false) => {
+    (cancel = false, at = performance.now()) => {
       const p = press.current;
       if (!p) return;
       press.current = null;
-      if (p.timer !== null) {
-        window.clearTimeout(p.timer);
-        if (p.frame !== null) window.cancelAnimationFrame(p.frame);
+      // Click or hold by event time, not by when the page got to handle the release. A hold that
+      // started for a press that was in fact short only stops: it never adds a step on top.
+      if (p.timer !== null || at - p.downAt < HOLD_AFTER_MS) {
+        if (p.holding) {
+          hold.stop();
+          return;
+        }
+        if (p.timer !== null) window.clearTimeout(p.timer);
         const l = live.current;
         if (!cancel && !l.disabled && hasDirs(p.dirs)) {
           const distance = Object.fromEntries(
@@ -371,11 +384,11 @@ function JogPad({
       // Auto-repeat never queues steps: the press itself turns into a continuous jog.
       if (e.repeat || held.has(e.key)) return;
       held.add(e.key);
-      pressStart({ [mapped[0]]: mapped[1] }, () => keyDirs(held));
+      pressStart({ [mapped[0]]: mapped[1] }, () => keyDirs(held), e.timeStamp);
     };
     const up = (e: KeyboardEvent) => {
       if (!JOG_KEYS[e.key] || !held.delete(e.key)) return;
-      if (held.size === 0) pressEnd();
+      if (held.size === 0) pressEnd(false, e.timeStamp);
       else pressChange(keyDirs(held));
     };
     window.addEventListener('keydown', down);
@@ -398,9 +411,9 @@ function JogPad({
       } catch {
         // Pointer already gone (or synthetic): the window-level release still ends the press.
       }
-      pressStart(dirs);
+      pressStart(dirs, undefined, e.timeStamp);
     },
-    onPointerUp: () => pressEnd(),
+    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => pressEnd(false, e.timeStamp),
     onPointerCancel: () => pressEnd(true),
     // Fires after pointerup too; by then the press has ended.
     onLostPointerCapture: () => pressEnd(true),
@@ -408,11 +421,11 @@ function JogPad({
     onKeyDown: (e: React.KeyboardEvent) => {
       if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
         e.preventDefault();
-        pressStart(dirs);
+        pressStart(dirs, undefined, e.timeStamp);
       }
     },
     onKeyUp: (e: React.KeyboardEvent) => {
-      if (e.key === ' ' || e.key === 'Enter') pressEnd();
+      if (e.key === ' ' || e.key === 'Enter') pressEnd(false, e.timeStamp);
     },
     onBlur: () => pressEnd(true),
     title: 'Click: one step. Press and hold: move until released.',
