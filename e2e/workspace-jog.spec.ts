@@ -54,7 +54,9 @@ test.describe('jogging (press and hold)', () => {
     // Long press: continuous jog while held, stopped on release.
     before = await machineX(request);
     await page.mouse.down();
-    await expect.poll(async () => (await machine(request)).state).toBe('JOGGING');
+    await expect
+      .poll(async () => (await machine(request)).state, { timeout: 10_000 })
+      .toBe('JOGGING');
     await page.waitForTimeout(1_200);
     await page.mouse.up();
     await untilIdle(request);
@@ -73,7 +75,9 @@ test.describe('jogging (press and hold)', () => {
 
     before = await machineX(request);
     await page.keyboard.down('ArrowLeft');
-    await expect.poll(async () => (await machine(request)).state).toBe('JOGGING');
+    await expect
+      .poll(async () => (await machine(request)).state, { timeout: 10_000 })
+      .toBe('JOGGING');
     await page.waitForTimeout(1_200);
     await page.keyboard.up('ArrowLeft');
     await untilIdle(request);

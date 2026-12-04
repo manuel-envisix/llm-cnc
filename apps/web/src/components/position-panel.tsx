@@ -106,9 +106,9 @@ export function PositionPanel() {
  */
 const HOLD_AFTER_MS = 300;
 /** A hold timer this late means the page was blocked (a release may still be queued). */
-const HOLD_LATE_MS = 40;
+const HOLD_LATE_MS = 100;
 /** Wait before checking again after a late timer. */
-const HOLD_RECHECK_MS = 60;
+const HOLD_RECHECK_MS = 50;
 
 type JogAxis = 'X' | 'Y' | 'Z';
 /** Direction per moving axis; two or three axes jog together along their diagonal. */
@@ -296,7 +296,7 @@ function JogPad({
       };
       const wait = Math.max(0, HOLD_AFTER_MS - (performance.now() - at));
       const due = performance.now() + wait;
-      p.timer = window.setTimeout(() => decide(due, 20), wait);
+      p.timer = window.setTimeout(() => decide(due, 2), wait);
       press.current = p;
     },
     [holdAlong],
