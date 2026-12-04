@@ -65,6 +65,16 @@
   color: var(--env-ink);
 }
 
+/* Approval card in the chat: amber surface, so a guarded action stands out from the conversation. */
+.envisix-workspace .agentkit-approval {
+  background: var(--env-warn-surface);
+  border-color: var(--env-warn-ink);
+  color: var(--env-ink);
+}
+.envisix-workspace .agentkit-approval-footer {
+  border-color: var(--env-warn-ink);
+}
+
 /* Focus ring: 3 px teal ink. */
 .envisix-workspace :focus-visible {
   outline: 3px solid var(--env-teal-ink);

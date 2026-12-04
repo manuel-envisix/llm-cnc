@@ -246,7 +246,7 @@ Each phase is one reviewable change, ends green on `pnpm check` and leaves the a
 | UI-11 | Done. 1280 × 680 project in Playwright, screenshots at 1280 × 680, 1536 × 830 and 1920 × 1080 reviewed, keyboard-only test for navigation, machine menu and console. |
 | UI-12 | Done. `apps/web`, the iframe, the static serving of the machine server and port 5173 are gone. Dev, Docker, compose, Playwright and docs use one URL. |
 
-CAM-01 to CAM-09 are done as listed in section 5. Open: CAM-10 and the amber approval card.
+CAM-01 to CAM-09 are done as listed in section 5. The approval card in the chat is amber (CSS on `.agentkit-approval`). Open: CAM-10 and the Paper artboards 10 to 13.
 
 Order: UI-00 decides where the pages live. UI-01 to UI-04 carry the main flow and the JONAS E2E. UI-05 and UI-06 change safety-relevant
 display, so they come before the other pages. UI-10 comes last among the pages because it is the
