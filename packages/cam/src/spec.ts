@@ -84,6 +84,14 @@ export const OperationSchema = z.discriminatedUnion('type', [
     stepoverPercent: z.number().min(10).max(90).default(40),
   }),
   z.object({
+    /** Drilled holes: the tool goes down at each point, in pecks, and retracts between them. */
+    type: z.literal('drill'),
+    points: z.array(PointSchema).min(1).max(500),
+    depthMm: positiveMm,
+    /** Depth of one peck. Omit to use the depth per pass of the job. */
+    peckMm: positiveMm.optional(),
+  }),
+  z.object({
     type: z.literal('engrave-svg'),
     svg: z.string().min(10).max(500_000),
     /** Target width of the drawing; height scales proportionally. */
@@ -150,6 +158,18 @@ export const MachiningSpecSchema = z.object({
     safeZMm: positiveMm.max(50),
     /** Only for machines whose spindle GRBL controls; omit for manual spindles. */
     spindleRpm: z.number().positive().optional(),
+    /**
+     * Cut direction of closed contours that have an inside or outside (parts, cut-outs, holes,
+     * inside and outside contours), for a spindle that turns clockwise. `as-drawn` keeps the
+     * direction of the geometry. Climb: outside contours run counter-clockwise, inside contours
+     * clockwise. Conventional is the reverse.
+     */
+    direction: z.enum(['as-drawn', 'climb', 'conventional']).default('as-drawn'),
+    /**
+     * Length along a closed contour over which the tool ramps down to the next depth instead of
+     * plunging straight. 0 plunges straight. Open paths, tabs and drilling always plunge.
+     */
+    rampMm: z.number().min(0).max(100).default(0),
   }),
   operations: z.array(OperationSchema).min(1).max(20),
 });

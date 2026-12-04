@@ -134,3 +134,100 @@ describe('SVG parsing', () => {
     expect(maxY).toBeCloseTo(0);
   });
 });
+
+describe('CAM-07 ramped plunge', () => {
+  const op = {
+    type: 'contour' as const,
+    shape: { kind: 'rect' as const, xMm: 40, yMm: 40, widthMm: 40, heightMm: 30 },
+    depthMm: 3,
+    side: 'outside' as const,
+  };
+  const ramped = generateJob({
+    ...withOps([op]),
+    cutting: { ...JONAS_DEMO_SPEC.cutting, depthPerPassMm: 1, rampMm: 20 },
+  });
+  const straight = generateJob(withOps([op]));
+
+  it('ramps down along the contour and reaches the full depth', () => {
+    expect(ramped.ok).toBe(true);
+    const r = interpret(ramped.gcode);
+    expect(hasErrors(r)).toBe(false);
+    expect(r.cutBounds?.min.z).toBeCloseTo(-3);
+    // Moves that change X, Y and Z together are the ramps: one per pass.
+    const rampMoves = ramped.gcode.filter((l) => /^G1 X\S+ Y\S+ Z-/.test(l));
+    expect(rampMoves.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('cuts the same contour length at full depth as without a ramp, plus the ramp', () => {
+    expect(ramped.summary.cutLengthMm).toBeGreaterThan(straight.summary.cutLengthMm);
+  });
+
+  it('plunges straight when the ramp is 0', () => {
+    expect(straight.gcode.some((l) => /^G1 X\S+ Y\S+ Z-/.test(l))).toBe(false);
+  });
+});
+
+describe('CAM-05 drilling', () => {
+  const drilled = generateJob(
+    withOps([
+      {
+        type: 'drill',
+        points: [
+          { xMm: 50, yMm: 50 },
+          { xMm: 90, yMm: 50 },
+        ],
+        depthMm: 9,
+        peckMm: 3,
+      },
+    ]),
+  );
+
+  it('pecks every hole and retracts between pecks', () => {
+    expect(drilled.ok).toBe(true);
+    const r = interpret(drilled.gcode);
+    expect(hasErrors(r)).toBe(false);
+    expect(r.cutBounds?.min.z).toBeCloseTo(-9);
+    // Three pecks per hole: Z-3, Z-6, Z-9.
+    expect(drilled.gcode.filter((l) => l.startsWith('G1 Z-'))).toHaveLength(6);
+    expect(drilled.gcode.filter((l) => l.startsWith('G0 Z-'))).toHaveLength(4);
+  });
+
+  it('rejects a hole outside the stock', () => {
+    const bad = generateJob(withOps([{ type: 'drill', points: [{ xMm: 500, yMm: 5 }], depthMm: 2 }]));
+    expect(bad.ok).toBe(false);
+  });
+});
+
+describe('CAM-04 cut direction', () => {
+  const area = (pts: [number, number][]) =>
+    pts.reduce((a, p, i) => {
+      const q = pts[(i + 1) % pts.length]!;
+      return a + (p[0] * q[1] - q[0] * p[1]) / 2;
+    }, 0);
+  const rect = (side: 'inside' | 'outside', direction: 'climb' | 'conventional' | 'as-drawn') =>
+    generateJob({
+      ...withOps([
+        {
+          type: 'contour',
+          shape: { kind: 'rect', xMm: 40, yMm: 40, widthMm: 40, heightMm: 30 },
+          depthMm: 1,
+          side,
+        },
+      ]),
+      cutting: { ...JONAS_DEMO_SPEC.cutting, direction },
+    });
+
+  it('climb runs outside contours counter-clockwise and inside contours clockwise', () => {
+    expect(area(rect('outside', 'climb').paths[0]!.points)).toBeGreaterThan(0);
+    expect(area(rect('inside', 'climb').paths[0]!.points)).toBeLessThan(0);
+  });
+
+  it('conventional is the reverse', () => {
+    expect(area(rect('outside', 'conventional').paths[0]!.points)).toBeLessThan(0);
+    expect(area(rect('inside', 'conventional').paths[0]!.points)).toBeGreaterThan(0);
+  });
+
+  it('keeps the drawn direction by default', () => {
+    expect(rect('outside', 'as-drawn').ok).toBe(true);
+  });
+});

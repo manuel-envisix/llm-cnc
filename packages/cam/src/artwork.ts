@@ -84,6 +84,8 @@ export interface ArtworkPath {
   singlePass: boolean;
   /** Goes through the stock (part and cut-out contours, hole pockets). */
   through?: boolean;
+  /** Where the tool runs relative to the loop it follows (for the cut direction). */
+  cutSide?: 'outside' | 'inside';
   /** Tab intervals along the path (arc length from its start, mm). */
   tabs?: [number, number][];
   /** Depth of the tab top below the stock surface (passes deeper than this lift over tabs). */
@@ -540,8 +542,9 @@ function cutOut(
     }
     return { tabs: intervals, tabTopDepthMm: tabTop };
   };
-  const contour = (loop: Pt[], order: number, held: boolean) =>
+  const contour = (loop: Pt[], order: number, held: boolean, cutSide: 'outside' | 'inside') =>
     paths.push({
+      cutSide,
       points: loop,
       closed: true,
       depthMm: through,
@@ -565,7 +568,7 @@ function cutOut(
       });
       return;
     }
-    inside.forEach((loop) => contour(loop, 1, true));
+    inside.forEach((loop) => contour(loop, 1, true, 'inside'));
     if (tabs.count <= 0) {
       diagnostics.push({
         severity: 'warning',
@@ -583,7 +586,7 @@ function cutOut(
     if (mode === 'part-open') {
       const inside = offsetLoop(hole, -r);
       if (inside.length) {
-        inside.forEach((loop) => contour(loop, order, false));
+        inside.forEach((loop) => contour(loop, order, false, 'inside'));
         diagnostics.push({
           severity: 'warning',
           code: 'LOOSE_PIECE',
@@ -650,7 +653,7 @@ function cutOut(
 
   // Then the outside, with the tool outside the edge.
   const outside = offsetLoop(outer, r);
-  outside.forEach((loop) => contour(loop, 5e6, true));
+  outside.forEach((loop) => contour(loop, 5e6, true, 'outside'));
   if (tabs.count <= 0) {
     diagnostics.push({
       severity: 'warning',

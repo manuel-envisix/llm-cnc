@@ -43,6 +43,8 @@ export interface Artwork {
   source: 'image' | 'dxf';
   tabs: Tabs;
   overcutMm: number;
+  direction: 'as-drawn' | 'climb' | 'conventional';
+  rampMm: number;
   depthRequired: boolean;
   /** Job overrides; null = the tool and material setting. */
   depthPerPassMm?: number | null;

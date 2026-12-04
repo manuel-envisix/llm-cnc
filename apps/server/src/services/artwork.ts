@@ -34,6 +34,10 @@ export interface StagedArtwork {
   tabs?: TabSettings | null;
   /** How far parts are cut into the spoilboard (capped by its allowance); null = default. */
   overcutMm?: number | null;
+  /** Cut direction of contours with a side (CAM-04); null = as drawn. */
+  direction?: 'as-drawn' | 'climb' | 'conventional' | null;
+  /** Ramp length for plunging along closed contours (CAM-07); null = plunge straight. */
+  rampMm?: number | null;
   /** Depth per pass for this job; null = the tool and material setting. */
   depthPerPassMm?: number | null;
   /** Cutting feed for this job; null = the tool and material setting. */
@@ -224,6 +228,8 @@ export class ArtworkService {
           }
         | undefined;
       overcutMm?: number | undefined;
+      direction?: 'as-drawn' | 'climb' | 'conventional' | undefined;
+      rampMm?: number | undefined;
       depthPerPassMm?: number | null | undefined;
       feedRateMmPerMin?: number | null | undefined;
     },
@@ -236,6 +242,8 @@ export class ArtworkService {
       item.tabs = { ...this.tabs(item), ...set };
     }
     if (change.overcutMm !== undefined) item.overcutMm = change.overcutMm;
+    if (change.direction !== undefined) item.direction = change.direction;
+    if (change.rampMm !== undefined) item.rampMm = change.rampMm;
     if (change.depthPerPassMm !== undefined) item.depthPerPassMm = change.depthPerPassMm;
     if (change.feedRateMmPerMin !== undefined) item.feedRateMmPerMin = change.feedRateMmPerMin;
     if (change.depthMm !== undefined) item.depthMm = change.depthMm;
@@ -280,6 +288,8 @@ export class ArtworkService {
       /** Cutting through: tabs and how far into the spoilboard. */
       tabs: this.tabs(item),
       overcutMm: item.overcutMm ?? DEFAULT_OVERCUT_MM,
+      direction: item.direction ?? 'as-drawn',
+      rampMm: item.rampMm ?? 0,
       /** Job overrides; null = the tool and material setting. */
       depthPerPassMm: item.depthPerPassMm ?? null,
       feedRateMmPerMin: item.feedRateMmPerMin ?? null,
@@ -340,7 +350,11 @@ export class ArtworkService {
       name: item.name,
       stock,
       tool: { id: tool.id, name: tool.name, ...at },
-      cutting,
+      cutting: {
+        ...cutting,
+        direction: item.direction ?? 'as-drawn',
+        rampMm: item.rampMm ?? 0,
+      },
       operations: [
         {
           type: 'engrave-artwork',

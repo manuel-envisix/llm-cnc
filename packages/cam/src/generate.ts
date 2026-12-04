@@ -31,6 +31,12 @@ export interface CutPath {
   /** Tab intervals (arc length from the path start); passes below `tabTopDepthMm` lift over them. */
   tabs?: [number, number][];
   tabTopDepthMm?: number;
+  /** Where the tool runs relative to the closed loop it follows; used for the cut direction. */
+  cutSide?: 'outside' | 'inside';
+  /** A drilled hole: one point, pecked, retracting between pecks. */
+  drill?: boolean;
+  /** Depth of one peck (drill paths); the job's depth per pass when omitted. */
+  peckMm?: number;
 }
 
 export interface CamResult {
@@ -190,8 +196,24 @@ function operationPaths(
         });
         return [];
       }
-      return [{ ...path, depthMm: op.depthMm, operation: index }];
+      return [
+        {
+          ...path,
+          depthMm: op.depthMm,
+          operation: index,
+          ...(op.side === 'on' ? {} : { cutSide: op.side }),
+        },
+      ];
     }
+    case 'drill':
+      return op.points.map((p) => ({
+        points: [[p.xMm, p.yMm] as Point2],
+        closed: false,
+        depthMm: op.depthMm,
+        operation: index,
+        drill: true,
+        ...(op.peckMm !== undefined ? { peckMm: op.peckMm } : {}),
+      }));
     case 'pocket': {
       const step = (spec.tool.diameterMm * op.stepoverPercent) / 100;
       const paths: CutPath[] = [];
@@ -278,6 +300,7 @@ function operationPaths(
         stage: index * 1e15 + p.stage,
         singlePass: p.singlePass,
         ...(p.through ? { through: true } : {}),
+        ...(p.cutSide ? { cutSide: p.cutSide } : {}),
         ...(p.tabs ? { tabs: p.tabs, tabTopDepthMm: p.tabTopDepthMm! } : {}),
       }));
     }
@@ -327,6 +350,33 @@ function tabMoves(pts: Point2[], tabs: [number, number][]): Move[] {
  * Orders paths by stage, and within a stage greedily by nearest start point (reversing open paths
  * when shorter).
  */
+/** Signed area of a closed loop: positive when it runs counter-clockwise. */
+function signedArea(points: Point2[]): number {
+  let a = 0;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const p = points[i]!;
+    const q = points[i + 1]!;
+    a += p[0] * q[1] - q[0] * p[1];
+  }
+  return a / 2;
+}
+
+/** Climb or conventional direction for contours with a known side (clockwise spindle). */
+function applyDirection(path: CutPath, direction: 'as-drawn' | 'climb' | 'conventional'): CutPath {
+  if (direction === 'as-drawn' || !path.closed || !path.cutSide || path.points.length < 4) {
+    return path;
+  }
+  const wantCcw = (path.cutSide === 'outside') === (direction === 'climb');
+  if (signedArea(path.points) > 0 === wantCcw) return path;
+  const points = [...path.points].reverse();
+  if (!path.tabs) return { ...path, points };
+  // Tab intervals are arc lengths from the start; the reversed loop starts at the same point.
+  let length = 0;
+  for (let i = 0; i + 1 < path.points.length; i++) length += dist(path.points[i]!, path.points[i + 1]!);
+  const tabs = path.tabs.map(([a, b]) => [length - b, length - a] as [number, number]).reverse();
+  return { ...path, points, tabs };
+}
+
 function orderPaths(paths: CutPath[]): CutPath[] {
   const stages = new Map<number, CutPath[]>();
   for (const p of paths) stages.set(p.stage ?? 0, [...(stages.get(p.stage ?? 0) ?? []), p]);
@@ -463,7 +513,7 @@ export function generateJob(input: MachiningSpecInput): CamResult {
     return { ok: false, spec, gcode: [], paths, diagnostics, summary: { ...empty, bounds } };
   }
 
-  paths = orderPaths(paths);
+  paths = orderPaths(paths.map((p) => applyDirection(p, cutting.direction)));
   const safe = cutting.safeZMm;
   const lines: string[] = [
     `(Envisix CNC - ${spec.name.replace(/[()]/g, '')})`,
@@ -486,8 +536,8 @@ export function generateJob(input: MachiningSpecInput): CamResult {
   for (const path of paths) {
     const levels: number[] = [];
     if (!path.singlePass) {
-      for (let d = cutting.depthPerPassMm; d < path.depthMm - 1e-9; d += cutting.depthPerPassMm)
-        levels.push(d);
+      const step = path.drill ? (path.peckMm ?? cutting.depthPerPassMm) : cutting.depthPerPassMm;
+      for (let d = step; d < path.depthMm - 1e-9; d += step) levels.push(d);
     }
     levels.push(path.depthMm);
     let pts = path.points;
@@ -497,12 +547,67 @@ export function generateJob(input: MachiningSpecInput): CamResult {
     lines.push(`G0 X${fmt(start[0])} Y${fmt(start[1])}`);
     lines.push(`G0 Z${fmt(Math.min(1, safe))}`);
     let previousDepth = 0;
+    const canRamp =
+      cutting.rampMm > 0 && path.closed && !path.tabs && !path.drill && !path.singlePass;
     for (const level of levels) {
       passes++;
       const here = pts[0];
       if (!here) break;
-      lines.push(`G1 Z${fmt(-level)} F${fmt(cutting.plungeRateMmPerMin)}`);
-      plungeLength += level - previousDepth + (previousDepth === 0 ? Math.min(1, safe) : 0);
+      let moves = plainMoves(pts);
+      let ramped = false;
+      if (canRamp && pts.length >= 3) {
+        // Ramp down along the first stretch of the loop, then cut the loop from the end of the
+        // ramp and finish with the ramp stretch at full depth. The next pass starts there.
+        if (previousDepth === 0) {
+          lines.push(`G1 Z0 F${fmt(cutting.plungeRateMmPerMin)}`);
+          plungeLength += Math.min(1, safe);
+        }
+        let total = 0;
+        for (let i = 0; i + 1 < pts.length; i++) total += dist(pts[i]!, pts[i + 1]!);
+        const rampLen = Math.min(cutting.rampMm, total / 2);
+        let acc = 0;
+        let k = 0;
+        let end: Point2 = pts[0]!;
+        for (let i = 0; i + 1 < pts.length; i++) {
+          const seg = dist(pts[i]!, pts[i + 1]!);
+          if (acc + seg >= rampLen - 1e-9) {
+            const t = seg > 0 ? (rampLen - acc) / seg : 0;
+            end = [
+              pts[i]![0] + (pts[i + 1]![0] - pts[i]![0]) * t,
+              pts[i]![1] + (pts[i + 1]![1] - pts[i]![1]) * t,
+            ];
+            k = i;
+            acc = rampLen;
+            lines.push(
+              `G1 X${fmt(end[0])} Y${fmt(end[1])} Z${fmt(-level)} F${fmt(cutting.plungeRateMmPerMin)}`,
+            );
+            break;
+          }
+          acc += seg;
+          const target = pts[i + 1]!;
+          const zNow = previousDepth + ((level - previousDepth) * acc) / rampLen;
+          lines.push(
+            `G1 X${fmt(target[0])} Y${fmt(target[1])} Z${fmt(-zNow)} F${fmt(cutting.plungeRateMmPerMin)}`,
+          );
+        }
+        cutLength += rampLen;
+        plungeLength += level - previousDepth;
+        // Loop from the end of the ramp: rest of the loop, then the ramp stretch again.
+        const rotated: Point2[] = [end, ...pts.slice(k + 1), ...pts.slice(1, k + 1), end];
+        pts = rotated;
+        moves = plainMoves(pts);
+        ramped = true;
+      } else if (path.drill && previousDepth > 0) {
+        // Peck: retract to clear the chips, then rapid down to just above the last depth.
+        lines.push(`G0 Z${fmt(Math.min(1, safe))}`);
+        lines.push(`G0 Z${fmt(-Math.max(0, previousDepth - 0.5))}`);
+        rapidLength += 2 * previousDepth;
+        lines.push(`G1 Z${fmt(-level)} F${fmt(cutting.plungeRateMmPerMin)}`);
+        plungeLength += level - previousDepth + 0.5;
+      } else {
+        lines.push(`G1 Z${fmt(-level)} F${fmt(cutting.plungeRateMmPerMin)}`);
+        plungeLength += level - previousDepth + (previousDepth === 0 ? Math.min(1, safe) : 0);
+      }
       previousDepth = level;
       let first = true;
       // Over tabs the tool lifts to the tab top on passes below it, and goes back down after.
@@ -511,7 +616,8 @@ export function generateJob(input: MachiningSpecInput): CamResult {
           ? path.tabTopDepthMm
           : null;
       let z = level;
-      for (const move of lift === null ? plainMoves(pts) : tabMoves(pts, path.tabs!)) {
+      const cutMoves = ramped ? moves : lift === null ? plainMoves(pts) : tabMoves(pts, path.tabs!);
+      for (const move of cutMoves) {
         const want = move.onTab && lift !== null ? lift : level;
         if (Math.abs(want - z) > 1e-9) {
           lines.push(`G1 Z${fmt(-want)} F${fmt(cutting.plungeRateMmPerMin)}`);

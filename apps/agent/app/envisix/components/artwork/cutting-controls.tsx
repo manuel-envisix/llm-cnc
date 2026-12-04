@@ -201,3 +201,67 @@ export function CutThrough({
   );
 }
 
+
+const DIRECTIONS = [
+  ['as-drawn', 'As drawn'],
+  ['climb', 'Climb'],
+  ['conventional', 'Conventional'],
+] as const;
+
+/** Cut direction of contours and the ramp length for plunging (CAM-04, CAM-07). */
+export function PathOptions({
+  direction,
+  rampMm,
+  busy,
+  onChange,
+}: {
+  direction: Artwork['direction'];
+  rampMm: number;
+  busy: boolean;
+  onChange(change: Record<string, unknown>): void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <fieldset className="grid grid-cols-2 gap-2 rounded border p-2" aria-label="Path options">
+      <legend className="px-1 text-[11px] font-semibold text-muted-foreground">Path</legend>
+      <label
+        className="space-y-0.5"
+        title="Cut direction of part, cut-out and hole contours, for a clockwise spindle. Climb: outside contours run counter-clockwise, inside contours clockwise."
+      >
+        <span className="text-[11px] text-muted-foreground">Direction</span>
+        <select
+          className="h-8 w-full rounded-md border bg-background px-2 text-sm"
+          disabled={busy}
+          value={direction}
+          onChange={(e) => onChange({ direction: e.target.value })}
+        >
+          {DIRECTIONS.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label
+        className="space-y-0.5"
+        title="Length along a closed contour over which the tool ramps down to the next depth. 0 plunges straight. Contours with tabs always plunge."
+      >
+        <span className="text-[11px] text-muted-foreground">Ramp (mm)</span>
+        <Input
+          className="font-mono"
+          inputMode="decimal"
+          disabled={busy}
+          value={draft ?? String(rampMm)}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => {
+            const v = Number(draft);
+            const raw = draft;
+            setDraft(null);
+            if (raw !== null && Number.isFinite(v) && v >= 0 && v <= 100 && v !== rampMm)
+              onChange({ rampMm: v });
+          }}
+        />
+      </label>
+    </fieldset>
+  );
+}

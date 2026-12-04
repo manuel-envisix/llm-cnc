@@ -73,6 +73,40 @@ it('engraves an attached PNG logo (light text on a dark background)', async () =
   expect(bad.json.error).toBe('ARTWORK_UNREADABLE');
 });
 
+it('passes cut direction and ramp from the artwork to the G-code and validates it', async () => {
+  const h = harness();
+  const png = new pngjs.PNG({ width: 200, height: 100 });
+  for (let i = 0; i < 200 * 100; i++) png.data.set([255, 255, 255, 255], i * 4);
+  for (let y = 20; y < 80; y++)
+    for (let x = 20; x < 180; x++) png.data.set([0, 0, 0, 255], (y * 200 + x) * 4);
+  const staged = await h.act('stage_engraving_artwork', {
+    name: 'Block',
+    image: pngjs.PNG.sync.write(png).toString('base64'),
+  });
+  const artworkId = staged.json.artworkId;
+  const view = (
+    await h.act('update_artwork', {
+      allModes: 'outline',
+      depthMm: 1,
+      widthMm: 60,
+      direction: 'climb',
+      rampMm: 8,
+    })
+  ).json;
+  expect(view.direction).toBe('climb');
+  expect(view.rampMm).toBe(8);
+  const job = (await h.act('create_engraving_job', { artworkId })).json;
+  expect(job.jobId).toBeTruthy();
+  const detail = (await h.act('get_job', { jobId: job.jobId })).json;
+  const gcode: string = JSON.stringify(detail);
+  expect(gcode).toMatch(/G1 X[\d.-]+ Y[\d.-]+ Z-/);
+  // The machine is not set up in this harness, so only the missing work offset may be an error.
+  const errors = (job.validation.diagnostics as { severity: string; code: string }[])
+    .filter((d) => d.severity === 'error')
+    .map((d) => d.code);
+  expect(errors).toEqual(['WORK_OFFSET_UNKNOWN']);
+});
+
 it('lets GUI and agent choose modes per shape, update the job and guard the V-bit angle', async () => {
   const h = harness();
   // A wide bar (pocketable with 3 mm) and a thin bar (too narrow for a pocket).
