@@ -199,8 +199,8 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   (circles as G2/G3 arcs), CAM-09 (move, rotate, copy by number). Limits are listed in section 5 of
   the plan.
 - Open: CAM-10 (one job with several tools, needs the guided tool change workflow of ADR-0005),
-  amber approval card (the framework has no variable for it), the artboards 10 to 13 in Paper
-  (scheduled transfer).
+  the artboards 10 to 13 in Paper (Paper's weekly limit was still reached on 2026-12-04, the
+  scheduled transfer follows). The chat approval card is amber through CSS.
 
 ### B-15 Storybook for complex components
 - Stories for jog pad, artwork panel, approval card, probe editor.
