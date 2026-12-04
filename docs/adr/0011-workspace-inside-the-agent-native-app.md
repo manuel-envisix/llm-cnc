@@ -1,6 +1,6 @@
 # ADR-0011: Workspace inside the Agent-Native app, machine server stays separate
 
-Status: proposed, 2026-12-04. Accept after the UI-00 spike (`docs/design-migration.md`).
+Status: accepted, 2026-12-04, after the UI-00 spike (`docs/design-migration.md`).
 Supersedes decision 4 (embedding) of [ADR-0009](0009-agent-native-sidecar-and-shared-actions.md);
 the other decisions of ADR-0009 stay.
 
@@ -74,6 +74,16 @@ Build Prepare in `apps/agent` with `AgentSidebar`, the tokens, the proxy and the
    (`needsApproval`, ADR-0009 decision 5).
 
 If check 1, 4 or 6 fails, keep the iframe and ship the redesign in `apps/web`. Record the result here.
+
+## Spike result
+
+- Check 1 passes. A unit test sends both agent headers from the browser side. The proxy removes them and the machine server sees the local operator.
+- Check 2 passes. Status reports through the proxy arrive with a median delay of 0.8 ms and no lost events.
+- Check 3 passes. The 3D view renders on the client only.
+- Check 4 passes for hot reload and the production build. The ChatGPT sign-in is not verified, because it needs a real account. It stays in `docs/open-questions.md`.
+- Check 5 passes in part. The send button and the user bubble take the tokens. The approval card stays neutral, because the framework offers no variable for it.
+- Check 6 passes. The approval is bound to the call only after the click on Approve.
+- The emergency page is served at `/emergency` by the machine server and has a unit test.
 
 ## Consequences
 

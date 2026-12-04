@@ -1,0 +1,161 @@
+import { Hand, OctagonX, Pause, Play, RotateCcw } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Button } from '@/envisix/components/ui/button';
+import { api } from '@/envisix/lib/api';
+import { useStore } from '@/envisix/state/store';
+
+/** m:ss or h:mm:ss. */
+function duration(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const mm = String(Math.floor((s % 3600) / 60)).padStart(h ? 2 : 1, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+/** Wall-clock time, ticking every second while `active`. */
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [active]);
+  return now;
+}
+
+/** Execution controls. Software stop ≠ feed hold ≠ physical emergency stop (docs/safety.md §6). */
+export function ExecutionBar() {
+  const { state, act, jobs } = useStore();
+  const m = state?.machine;
+  const exec = state?.execution;
+  const program = m?.program;
+  const running = m?.state === 'RUNNING';
+  const held = m?.state === 'HOLD';
+  const pct = program
+    ? Math.round((program.completedLines / Math.max(1, program.totalLines)) * 100)
+    : exec?.status === 'completed'
+      ? 100
+      : 0;
+  const jobName = exec ? jobs.find((j) => j.id === exec.jobId)?.name : undefined;
+  const connected = m && !['DISCONNECTED', 'CONNECTION_LOST', 'CONNECTING'].includes(m.state);
+  const active = exec?.status === 'running';
+  const now = useNow(active);
+  const elapsedMs = exec
+    ? (exec.finishedAt ? Date.parse(exec.finishedAt) : now) - Date.parse(exec.startedAt)
+    : 0;
+  const done = program?.completedLines ?? exec?.completedLines ?? 0;
+  const fraction = exec ? done / Math.max(1, exec.totalLines) : 0;
+  // Linear extrapolation over lines, as senders do; shown once there is enough progress.
+  const remainingMs =
+    active && !held && fraction > 0.02 ? (elapsedMs * (1 - fraction)) / fraction : null;
+
+  return (
+    <section
+      aria-label="Execution"
+      className="flex flex-wrap items-center gap-2 rounded-md border bg-panel px-3 py-2"
+    >
+      <div className="flex min-w-48 flex-1 flex-col gap-1">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="truncate font-semibold" title={jobName ?? undefined}>
+            {jobName ?? 'No job running'}
+          </span>
+          <span data-testid="execution-status" className="shrink-0 font-mono text-muted-foreground">
+            {exec ? `${exec.status} · ${done}/${exec.totalLines} lines` : '—'}
+          </span>
+        </div>
+        <div className="h-2 overflow-hidden rounded bg-muted">
+          <div
+            className="h-full bg-primary transition-[width]"
+            style={{ width: `${pct}%` }}
+            data-testid="execution-progress"
+          />
+        </div>
+        {/* Reserved line (error, else times): content never grows the bar and shrinks the 3D view. */}
+        {exec?.error ? (
+          <span className="h-4 truncate text-xs text-danger" title={exec.error}>
+            {exec.error}
+          </span>
+        ) : (
+          <span className="flex h-4 justify-between font-mono text-[11px] text-muted-foreground">
+            <span data-testid="execution-elapsed">
+              {exec ? `${duration(elapsedMs)} elapsed` : ''}
+            </span>
+            <span>{remainingMs !== null ? `~${duration(remainingMs)} left` : ''}</span>
+          </span>
+        )}
+      </div>
+      <Button
+        variant="warn"
+        disabled={
+          !running && m?.state !== 'JOGGING' && m?.state !== 'HOMING' && m?.state !== 'PROBING'
+        }
+        onClick={() => act(() => api.action('feed_hold'))}
+        title="GRBL feed hold (!): decelerates and keeps position; resumable. Does not stop the manual spindle."
+      >
+        <Pause /> Feed hold
+      </Button>
+      <Button
+        variant="secondary"
+        disabled={!held}
+        onClick={() => act(() => api.action('resume'))}
+        title="Cycle start (~)"
+      >
+        <Play /> Resume
+      </Button>
+      <Button
+        variant="danger"
+        disabled={!running && !held && m?.state !== 'JOGGING'}
+        onClick={() => act(() => api.action('software_stop'))}
+        title="Feed hold, then soft reset. Ends the job; position must be re-referenced. NOT an emergency stop."
+      >
+        <OctagonX /> Software stop
+      </Button>
+      <Button
+        variant="outline"
+        disabled={!connected}
+        onClick={() => act(() => api.action('soft_reset'))}
+        title="GRBL soft reset (Ctrl-X)"
+      >
+        <RotateCcw /> Reset
+      </Button>
+      <FeedOverride
+        current={m?.status?.overrides.feed ?? 100}
+        disabled={!connected}
+        onChange={(p) => act(() => api.action('set_feed_override', { percent: p }))}
+      />
+      <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+        <Hand className="size-3.5" /> Physical E-stop is hardware only — its behaviour on this
+        machine is not yet verified.
+      </span>
+    </section>
+  );
+}
+
+function FeedOverride({
+  current,
+  disabled,
+  onChange,
+}: {
+  current: number;
+  disabled: boolean;
+  onChange: (p: number) => void;
+}) {
+  return (
+    <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      Feed
+      <input
+        type="range"
+        min={10}
+        max={200}
+        step={10}
+        value={current}
+        disabled={disabled}
+        aria-label="Feed override"
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="w-24 accent-[var(--primary)]"
+      />
+      <span className="w-10 font-mono">{current}%</span>
+    </label>
+  );
+}

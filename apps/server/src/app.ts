@@ -16,6 +16,7 @@ import {
   type ActionRunner,
 } from './actions.ts';
 import type { AppContext } from './context.ts';
+import { EMERGENCY_PAGE } from './emergency-page.ts';
 import { registerOfflineLlm } from './offline-llm/openai-endpoint.ts';
 import { JobError } from './services/jobs.ts';
 import { heightmapPayload } from './services/simulation.ts';
@@ -78,6 +79,11 @@ export function buildApp(ctx: AppContext): BuiltApp {
     hardwareArmed: ctx.runtime.mode === 'hardware' && ctx.runtime.armed,
     uptimeSeconds: (performance.now() - startedAt) / 1000,
   }));
+
+  // Plain page with Feed hold, Software stop and Reset for the case that the workspace is down.
+  app.get('/emergency', async (_req, reply) =>
+    reply.type('text/html; charset=utf-8').send(EMERGENCY_PAGE),
+  );
 
   // ---- the shared action model (UI and agent use the same contract) -----------------------
 

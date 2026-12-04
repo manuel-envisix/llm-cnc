@@ -1,0 +1,72 @@
+/*
+ * Envisix design tokens (Paper file "Envisix CNC Design", docs/design-migration.md).
+ * Light only. The shadcn and AgentKit variables in ../global.css use the same palette.
+ * Muted text is --color-muted-text (6.1:1 on white). --color-disabled (3.4:1) is for disabled
+ * controls only, never for text that has to be read.
+ */
+:root {
+  --env-background: #f5f7f8;
+  --env-surface: #ffffff;
+  --env-sunken: #eef1f3;
+  --env-line: #e2e7e9;
+  --env-line-strong: #c9d1d4;
+  --env-muted: #56656a;
+  --env-disabled: #7f8e94;
+  --env-ink: #0e1a1c;
+  --env-teal: #00c2b8;
+  --env-on-teal: #062f2c;
+  --env-teal-ink: #00756e;
+  --env-mint: #e6f6f4;
+  --env-running: #17805a;
+  --env-hold: #f59e0b;
+  --env-warn-ink: #9a6200;
+  --env-warn-surface: #fff6e5;
+  --env-alarm: #c23b3b;
+  --env-alarm-surface: #fdf1f0;
+  --env-axis-x: #c2410c;
+  --env-axis-y: #6d28d9;
+  --env-axis-z: #1d4ed8;
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  /* Names used by the workspace components. */
+  --color-panel: var(--env-surface);
+  --color-panel-header: var(--env-sunken);
+  --color-sunken: var(--env-sunken);
+  --color-line: var(--env-line);
+  --color-line-strong: var(--env-line-strong);
+  --color-disabled: var(--env-disabled);
+  --color-ink: var(--env-ink);
+  --color-teal: var(--env-teal);
+  --color-on-teal: var(--env-on-teal);
+  --color-teal-ink: var(--env-teal-ink);
+  --color-mint: var(--env-mint);
+  --color-sim: var(--env-teal-ink);
+  --color-ok: var(--env-running);
+  --color-running: var(--env-running);
+  --color-hold: var(--env-hold);
+  --color-warn: var(--env-hold);
+  --color-warn-ink: var(--env-warn-ink);
+  --color-warn-surface: var(--env-warn-surface);
+  --color-danger: var(--env-alarm);
+  --color-alarm: var(--env-alarm);
+  --color-alarm-surface: var(--env-alarm-surface);
+  --color-axis-x: var(--env-axis-x);
+  --color-axis-y: var(--env-axis-y);
+  --color-axis-z: var(--env-axis-z);
+}
+
+/* Chat: mint user bubble, amber approval card (docs/design-migration.md section 6). */
+.agent-conversation-message--user .agent-conversation-message__body {
+  background: var(--env-mint);
+  color: var(--env-ink);
+}
+
+/* Focus ring: 3 px teal ink. */
+.envisix-workspace :focus-visible {
+  outline: 3px solid var(--env-teal-ink);
+  outline-offset: 2px;
+}
