@@ -301,6 +301,8 @@ export class ArtworkService {
       artworkId: item.id,
       name: item.name,
       jobId: item.jobId,
+      /** Where the drawing's origin lies in work coordinates (centred on the stock). */
+      originMm: [r2((stock.widthMm - width) / 2), r2((stock.depthMm - analysis.heightMm) / 2)],
       source: item.source ?? 'image',
       /** Cutting through: tabs and how far into the spoilboard. */
       tabs: this.tabs(item),

@@ -42,6 +42,7 @@ export interface Artwork {
   recommendations: string[];
   shapes: Shape[];
   source: 'image' | 'dxf';
+  originMm: [number, number];
   tabs: Tabs;
   overcutMm: number;
   layers: { name: string; shapes: number }[];

@@ -8,11 +8,12 @@ import { cn } from '@/envisix/lib/utils';
 import { useStore } from '@/envisix/state/store';
 import { ALL_MODES, MODE_HINT, MODE_LABEL, THROUGH, type Artwork, type Mode, type Shape } from '@/envisix/components/artwork/model';
 import { CutThrough, CuttingOverrides, LayerModes, PathOptions, fmt, mergeGeometry } from '@/envisix/components/artwork/cutting-controls';
+import { ToolpathLayer, useToolpath } from '@/envisix/components/artwork/toolpath-view';
 import { ModePatterns, ShapePath, Swatch } from '@/envisix/components/artwork/shape-view';
 import { useImageOpen } from '@/envisix/components/artwork/use-image-open';
 
 export function ArtworkPanel() {
-  const { artwork: signal, state, act } = useStore();
+  const { artwork: signal, state, act, jobs } = useStore();
   const navigate = useNavigate();
   const [data, setData] = useState<Artwork | null>(null);
   const [missing, setMissing] = useState(false);
@@ -20,6 +21,7 @@ export function ArtworkPanel() {
   const [depthDraft, setDepthDraft] = useState<string | null>(null);
   const [widthDraft, setWidthDraft] = useState<string | null>(null);
   const [hover, setHover] = useState<number | null>(null);
+  const [showPath, setShowPath] = useState(false);
   /** Earlier mode sets of this artwork (GUI changes), newest last — for Undo. */
   const [history, setHistory] = useState<{ artworkId: string; modes: Mode[] }[]>([]);
   const tool = state?.workspace.installedTool ?? null;
@@ -70,6 +72,9 @@ export function ArtworkPanel() {
     const k = Math.tan((((data.tool.angleDeg ?? 90) / 2) * Math.PI) / 180);
     return Math.min(data.tool.diameterMm, (data.tool.tipDiameterMm ?? 0) + 2 * (depth ?? 0) * k);
   }, [data, vbit, depth]);
+
+  const revisionId = jobs.find((j) => j.id === data?.jobId)?.currentRevision?.id ?? null;
+  const toolpath = useToolpath(revisionId, showPath, data);
 
   if (missing || !data) {
     return (
@@ -184,6 +189,20 @@ export function ArtworkPanel() {
         <span className="font-mono text-xs text-muted-foreground">
           {data.widthMm} × {data.heightMm} mm · {data.shapes.length} shapes
         </span>
+        <Button
+          size="sm"
+          variant={showPath ? 'secondary' : 'ghost'}
+          disabled={!revisionId}
+          aria-pressed={showPath}
+          onClick={() => setShowPath((v) => !v)}
+          title={
+            revisionId
+              ? 'Show the tool centre lines, cutting direction and rapids of the job'
+              : 'Create the job first to see its toolpath'
+          }
+        >
+          Toolpath
+        </Button>
         {image.element}
         <Button
           size="sm"
@@ -220,6 +239,9 @@ export function ArtworkPanel() {
                 onHover={(h) => setHover(h ? s.index : null)}
               />
             ))}
+            {showPath && toolpath && (
+              <ToolpathLayer preview={toolpath} origin={data.originMm} groove={groove} />
+            )}
           </g>
         </svg>
       </div>
