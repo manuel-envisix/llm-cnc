@@ -377,3 +377,107 @@ export function CutOrder({
     </fieldset>
   );
 }
+
+const NO_PLACEMENT = { dxMm: 0, dyMm: 0, rotateDeg: 0 };
+
+/** Move, turn and copy shapes by hand (CAM-09). Values are relative to the shape's original place. */
+export function PlaceShapes({
+  artwork,
+  busy,
+  onChange,
+}: {
+  artwork: Artwork;
+  busy: boolean;
+  onChange(change: Record<string, unknown>): void;
+}) {
+  const [chosen, setChosen] = useState(0);
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const index = artwork.shapes.some((s) => s.index === chosen) ? chosen : 0;
+  const placement = artwork.layout[String(index)] ?? NO_PLACEMENT;
+  const originals = artwork.shapes.length - artwork.copies.length;
+  const field = (key: keyof typeof NO_PLACEMENT, label: string, unit: string) => (
+    <label className="space-y-0.5">
+      <span className="text-[11px] text-muted-foreground">{label}</span>
+      <Input
+        className="font-mono"
+        inputMode="decimal"
+        disabled={busy}
+        aria-label={`${label} (${unit})`}
+        value={draft[key] ?? String(placement[key])}
+        onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))}
+        onBlur={() => {
+          const raw = draft[key];
+          setDraft((d) => {
+            const { [key]: _gone, ...rest } = d;
+            return rest;
+          });
+          const v = Number(raw);
+          if (raw !== undefined && Number.isFinite(v) && v !== placement[key]) {
+            onChange({ layout: { [String(index)]: { ...placement, [key]: v } } });
+          }
+        }}
+      />
+    </label>
+  );
+  const copy = () => {
+    const shape = artwork.shapes.find((s) => s.index === index);
+    if (!shape) return;
+    const source = index >= originals ? (artwork.copies[index - originals] ?? index) : index;
+    const width = shape.bounds[2] - shape.bounds[0];
+    const next = artwork.shapes.length;
+    onChange({
+      copies: [...artwork.copies, source],
+      layout: { [String(next)]: { dxMm: Math.round((width + 5) * 10) / 10, dyMm: 0, rotateDeg: 0 } },
+    });
+    setChosen(next);
+  };
+  return (
+    <fieldset className="grid grid-cols-3 gap-2 rounded border p-2" aria-label="Place shapes">
+      <legend className="px-1 text-[11px] font-semibold text-muted-foreground">Place</legend>
+      <label className="col-span-3 space-y-0.5">
+        <span className="text-[11px] text-muted-foreground">Shape</span>
+        <select
+          className="h-8 w-full rounded-md border bg-background px-2 text-sm"
+          disabled={busy}
+          value={index}
+          onChange={(e) => setChosen(Number(e.target.value))}
+        >
+          {artwork.shapes.map((s) => (
+            <option key={s.index} value={s.index}>
+              {s.index >= originals ? `${s.label} (copy)` : s.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {field('dxMm', 'Move X', 'mm')}
+      {field('dyMm', 'Move Y', 'mm')}
+      {field('rotateDeg', 'Rotate', 'deg')}
+      <div className="col-span-3 flex gap-2">
+        <button
+          type="button"
+          className="rounded border px-2 py-1 text-xs disabled:opacity-40"
+          disabled={busy}
+          onClick={copy}
+        >
+          Copy shape
+        </button>
+        <button
+          type="button"
+          className="rounded border px-2 py-1 text-xs disabled:opacity-40"
+          disabled={busy || artwork.copies.length === 0}
+          onClick={() => onChange({ copies: artwork.copies.slice(0, -1) })}
+        >
+          Remove last copy
+        </button>
+        <button
+          type="button"
+          className="rounded border px-2 py-1 text-xs disabled:opacity-40"
+          disabled={busy || placement === NO_PLACEMENT}
+          onClick={() => onChange({ layout: { [String(index)]: NO_PLACEMENT } })}
+        >
+          Reset place
+        </button>
+      </div>
+    </fieldset>
+  );
+}

@@ -7,7 +7,7 @@ import { api } from '@/envisix/lib/api';
 import { cn } from '@/envisix/lib/utils';
 import { useStore } from '@/envisix/state/store';
 import { ALL_MODES, MODE_HINT, MODE_LABEL, THROUGH, type Artwork, type Mode, type Shape } from '@/envisix/components/artwork/model';
-import { CutOrder, CutThrough, CuttingOverrides, LayerModes, PathOptions, fmt, mergeGeometry } from '@/envisix/components/artwork/cutting-controls';
+import { CutOrder, CutThrough, PlaceShapes, CuttingOverrides, LayerModes, PathOptions, fmt, mergeGeometry } from '@/envisix/components/artwork/cutting-controls';
 import { ToolpathLayer, useToolpath } from '@/envisix/components/artwork/toolpath-view';
 import { ModePatterns, ShapePath, Swatch } from '@/envisix/components/artwork/shape-view';
 import { useImageOpen } from '@/envisix/components/artwork/use-image-open';
@@ -109,6 +109,8 @@ export function ArtworkPanel() {
       setData((d) => (d ? { ...a, shapes: mergeGeometry(a.shapes, d.shapes) } : d));
       return a;
     }, done);
+    // Moving, turning, copying and resizing change the outlines: fetch them again.
+    if (['copies', 'layout', 'widthMm'].some((k) => k in change)) load();
     setBusy(false);
   };
 
@@ -528,6 +530,7 @@ export function ArtworkPanel() {
 
       <LayerModes artwork={data} busy={busy} onChange={(change) => void update(change)} />
 
+      <PlaceShapes artwork={data} busy={busy} onChange={(c) => void update(c)} />
       <CutOrder artwork={data} busy={busy} onChange={(c) => void update(c)} />
       <PathOptions
         direction={data.direction}

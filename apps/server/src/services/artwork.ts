@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import {
   analyzeArtwork,
   artworkGeometry,
+  layoutGeometry,
+  type ShapePlacement,
   type ArtworkAnalysis,
   type ArtworkGeometry,
   type ArtworkTool,
@@ -44,6 +46,9 @@ export interface StagedArtwork {
   partOrder?: number[] | null;
   /** Tabs placed by hand: shape index to drawing points (CAM-03). */
   tabPoints?: Record<string, [number, number][]> | null;
+  /** Copies of shapes (source indexes) and per shape placement (CAM-09). */
+  copies?: number[] | null;
+  layout?: Record<string, ShapePlacement> | null;
   /** Depth per pass for this job; null = the tool and material setting. */
   depthPerPassMm?: number | null;
   /** Cutting feed for this job; null = the tool and material setting. */
@@ -194,9 +199,22 @@ export class ArtworkService {
       throw new ArtworkError('ARTWORK_TOO_LARGE', 'The workpiece is too small for this artwork');
     }
     const probeDepth = item.depthMm ?? 1;
-    const key = JSON.stringify([item.id, item.svg.length, width, tool, probeDepth, item.modes]);
+    const key = JSON.stringify([
+      item.id,
+      item.svg.length,
+      width,
+      tool,
+      probeDepth,
+      item.modes,
+      item.copies,
+      item.layout,
+    ]);
     if (this.cache?.key !== key) {
-      const geometry = artworkGeometry(item.svg, width);
+      const geometry = layoutGeometry(
+        artworkGeometry(item.svg, width),
+        item.copies ?? [],
+        item.layout ?? {},
+      );
       const modes = this.modes(item, geometry, tool);
       const analysis = analyzeArtwork(geometry, tool, probeDepth, modes);
       this.cache = { key, geometry, analysis };
@@ -207,7 +225,12 @@ export class ArtworkService {
 
   modes(item: StagedArtwork, geometry: ArtworkGeometry, tool: ArtworkTool): RegionMode[] {
     const fallback = this.defaultMode(tool, item);
-    return geometry.regions.map((r) => item.modes?.[r.index] ?? fallback);
+    return geometry.regions.map(
+      (r) =>
+        item.modes?.[r.index] ??
+        (r.copyOf !== undefined ? item.modes?.[r.copyOf] : undefined) ??
+        fallback,
+    );
   }
 
   /** Effective depth: explicit, else the V-bit suggestion; null when the operator must choose. */
@@ -240,6 +263,8 @@ export class ArtworkService {
       arcs?: boolean | undefined;
       partOrder?: number[] | undefined;
       tabPoints?: Record<string, [number, number][]> | undefined;
+      copies?: number[] | undefined;
+      layout?: Record<string, ShapePlacement> | undefined;
       depthPerPassMm?: number | null | undefined;
       feedRateMmPerMin?: number | null | undefined;
     },
@@ -263,6 +288,16 @@ export class ArtworkService {
       }
       item.tabPoints = next;
     }
+    const previousCopies = item.copies;
+    if (change.copies !== undefined) item.copies = change.copies;
+    if (change.layout !== undefined) {
+      const next = { ...(item.layout ?? {}) };
+      for (const [shape, place] of Object.entries(change.layout)) {
+        if (place.dxMm === 0 && place.dyMm === 0 && place.rotateDeg === 0) delete next[shape];
+        else next[shape] = place;
+      }
+      item.layout = next;
+    }
     if (change.partOrder !== undefined) item.partOrder = [...new Set(change.partOrder)];
     if (change.depthPerPassMm !== undefined) item.depthPerPassMm = change.depthPerPassMm;
     if (change.feedRateMmPerMin !== undefined) item.feedRateMmPerMin = change.feedRateMmPerMin;
@@ -280,6 +315,21 @@ export class ArtworkService {
       item.widthMm = change.widthMm;
     }
     const { geometry, analysis, modes } = this.analyze(item, stock, tool);
+    const originals = geometry.regions.filter((r) => r.copyOf === undefined).length;
+    if (change.copies?.some((c) => c >= originals)) {
+      item.copies = previousCopies ?? null;
+      throw new ArtworkError(
+        'SHAPE_UNKNOWN',
+        `A copy needs an existing shape of the drawing (0..${originals - 1})`,
+      );
+    }
+    if (change.copies) {
+      // Placements of copies that no longer exist go away.
+      const last = originals + change.copies.length;
+      item.layout = Object.fromEntries(
+        Object.entries(item.layout ?? {}).filter(([k]) => Number(k) < last),
+      );
+    }
     let next = [...modes];
     if (change.allModes) next = next.map(() => change.allModes!);
     if (change.useSuggestions) next = this.suggested(item, analysis, tool);
@@ -345,6 +395,8 @@ export class ArtworkService {
       arcs: item.arcs ?? false,
       partOrder: this.partOrder(item, modes),
       tabPoints: item.tabPoints ?? {},
+      copies: item.copies ?? [],
+      layout: item.layout ?? {},
       /** Job overrides; null = the tool and material setting. */
       depthPerPassMm: item.depthPerPassMm ?? null,
       feedRateMmPerMin: item.feedRateMmPerMin ?? null,
@@ -432,6 +484,8 @@ export class ArtworkService {
           overcutMm: item.overcutMm ?? DEFAULT_OVERCUT_MM,
           partOrder: this.partOrder(item, modes),
           tabPoints: item.tabPoints ?? {},
+          copies: item.copies ?? [],
+          layout: item.layout ?? {},
         },
       ],
     };

@@ -6,7 +6,7 @@ import {
   type Operation,
   type Shape,
 } from './spec.ts';
-import { artworkGeometry, artworkToolpaths } from './artwork.ts';
+import { artworkGeometry, artworkToolpaths, layoutGeometry } from './artwork.ts';
 import { svgToPolylines } from './svg.ts';
 
 export interface CamDiagnostic {
@@ -269,7 +269,7 @@ function operationPaths(
     case 'engrave-artwork': {
       let geometry;
       try {
-        geometry = artworkGeometry(op.svg, op.widthMm);
+        geometry = layoutGeometry(artworkGeometry(op.svg, op.widthMm), op.copies, op.layout);
       } catch (err) {
         diags.push({
           severity: 'error',

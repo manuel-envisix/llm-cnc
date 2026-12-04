@@ -1,6 +1,7 @@
 import { hasErrors, interpret } from '@envisix/gcode';
 import { describe, expect, it } from 'vitest';
 import { JONAS_DEMO_SPEC } from './demo.ts';
+import { artworkGeometry, layoutGeometry } from './artwork.ts';
 import { generateJob } from './generate.ts';
 import type { MachiningSpecInput } from './spec.ts';
 import { layoutText, unsupportedCharacters } from './stroke-font.ts';
@@ -361,5 +362,55 @@ describe('CAM-03 tabs by hand', () => {
     expect(Math.max(...ys)).toBeLessThan(60);
     // The raised segment ends where the tab ends: half the tab span (9 mm) right of the point.
     expect(raised[0]![0]).toBeCloseTo(117.5 + 4.5, 1);
+  });
+});
+
+describe('CAM-09 placing shapes', () => {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><rect x="0" y="0" width="20" height="20"/></svg>';
+  const geometry = artworkGeometry(svg, 40);
+
+  it('moves, turns and copies shapes', () => {
+    const moved = layoutGeometry(geometry, [], { '0': { dxMm: 10, dyMm: 5, rotateDeg: 0 } });
+    expect(moved.regions[0]!.minX).toBeCloseTo(geometry.regions[0]!.minX + 10);
+    expect(moved.regions[0]!.minY).toBeCloseTo(geometry.regions[0]!.minY + 5);
+    const turned = layoutGeometry(geometry, [], { '0': { dxMm: 0, dyMm: 0, rotateDeg: 45 } });
+    const w = turned.regions[0]!.maxX - turned.regions[0]!.minX;
+    expect(w).toBeCloseTo(40 * Math.SQRT2, 1);
+    const copied = layoutGeometry(geometry, [0], { '1': { dxMm: 30, dyMm: 0, rotateDeg: 0 } });
+    expect(copied.regions).toHaveLength(2);
+    expect(copied.regions[1]).toMatchObject({ index: 1, copyOf: 0 });
+    expect(copied.regions[1]!.minX).toBeCloseTo(copied.regions[0]!.minX + 30);
+  });
+
+  it('cuts both the original and the copy', () => {
+    const r = generateJob({
+      ...JONAS_DEMO_SPEC,
+      stock: {
+        ...JONAS_DEMO_SPEC.stock,
+        spoilboard: { thicknessMm: 10, cutThroughAllowanceMm: 1 },
+      },
+      operations: [
+        {
+          type: 'engrave-artwork',
+          svg,
+          widthMm: 40,
+          depthMm: 1,
+          regionModes: ['part', 'part'],
+          defaultMode: 'part',
+          copies: [0],
+          layout: { '1': { dxMm: 40, dyMm: 0, rotateDeg: 0 } },
+          stepoverPercent: 40,
+          overcutMm: 0.5,
+          tabs: { count: 2, widthMm: 6, heightMm: 2 },
+        },
+      ],
+    } as never);
+    expect(r.ok).toBe(true);
+    const xs = r.gcode.flatMap((l) => {
+      const m = /^G1 X([\d.]+)/.exec(l);
+      return m ? [Number(m[1])] : [];
+    });
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(70);
   });
 });

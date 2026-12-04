@@ -104,6 +104,8 @@ export function ShapePath({
   onClick(): void;
   onHover(on: boolean): void;
 }) {
+  // A copy has no outlines until the full geometry is fetched again.
+  if (!shape.loops[0]) return null;
   const d = shape.loops.map((loop) => `M${loop.map(([x, y]) => `${x},${y}`).join('L')}Z`).join('');
   // Transparent fill still catches clicks inside outline and skipped shapes.
   const fill =

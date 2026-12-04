@@ -50,6 +50,8 @@ export interface Artwork {
   rampMm: number;
   arcs: boolean;
   partOrder: number[];
+  copies: number[];
+  layout: Record<string, { dxMm: number; dyMm: number; rotateDeg: number }>;
   tabPoints: Record<string, [number, number][]>;
   depthRequired: boolean;
   /** Job overrides; null = the tool and material setting. */

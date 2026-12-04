@@ -133,6 +133,34 @@ it('keeps the cutting order and hand placed tabs of an artwork and rejects unkno
   expect(bad.json.error).toBe('SHAPE_UNKNOWN');
 });
 
+it('copies and moves shapes of an artwork', async () => {
+  const h = harness();
+  const png = new pngjs.PNG({ width: 200, height: 100 });
+  for (let i = 0; i < 200 * 100; i++) png.data.set([255, 255, 255, 255], i * 4);
+  for (let y = 20; y < 80; y++)
+    for (let x = 20; x < 100; x++) png.data.set([0, 0, 0, 255], (y * 200 + x) * 4);
+  await h.act('stage_engraving_artwork', {
+    name: 'Block',
+    image: pngjs.PNG.sync.write(png).toString('base64'),
+  });
+  const first = (await h.act('update_artwork', { allModes: 'outline', depthMm: 1, widthMm: 30 }))
+    .json;
+  const count = first.shapes.length;
+  const view = (
+    await h.act('update_artwork', {
+      copies: [0],
+      layout: { [String(count)]: { dxMm: 40, dyMm: 0, rotateDeg: 90 } },
+    })
+  ).json;
+  expect(view.shapes).toHaveLength(count + 1);
+  expect(view.shapes[count].mode).toBe('outline');
+  expect(view.copies).toEqual([0]);
+  expect(view.layout[String(count)].dxMm).toBe(40);
+  const bad = await h.act('update_artwork', { copies: [99] });
+  expect(bad.json.error).toBe('SHAPE_UNKNOWN');
+  expect((await h.act('update_artwork', { copies: [] })).json.shapes).toHaveLength(count);
+});
+
 it('sets the mode of all shapes on a DXF layer', async () => {
   const h = harness();
   const square = (layer: string, x: number) =>

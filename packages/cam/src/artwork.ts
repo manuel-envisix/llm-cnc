@@ -66,6 +66,60 @@ export interface ArtworkRegion {
   areaMm2: number;
   /** DXF layer of the outer outline (null for drawings without layers). */
   layer: string | null;
+  /** Index of the shape this one is a copy of (CAM-09). */
+  copyOf?: number;
+}
+
+/** Where a shape sits: moved by `dxMm`, `dyMm` and turned by `rotateDeg` about its own centre. */
+export interface ShapePlacement {
+  dxMm: number;
+  dyMm: number;
+  rotateDeg: number;
+}
+
+/**
+ * Applies hand placement to the geometry: appends `copies` (each a copy of the shape with the
+ * given index, getting the next free index), then moves and turns every shape by its placement.
+ */
+export function layoutGeometry(
+  geometry: ArtworkGeometry,
+  copies: readonly number[],
+  layout: Readonly<Record<string, ShapePlacement>>,
+): ArtworkGeometry {
+  if (copies.length === 0 && Object.keys(layout).length === 0) return geometry;
+  const source = geometry.regions;
+  const all: ArtworkRegion[] = [...source];
+  for (const src of copies) {
+    const base = source[src];
+    if (base) all.push({ ...base, index: all.length, copyOf: src });
+  }
+  const regions = all.map((region) => {
+    const p = layout[String(region.index)];
+    if (!p || (p.dxMm === 0 && p.dyMm === 0 && p.rotateDeg === 0)) return region;
+    const cx = (region.minX + region.maxX) / 2;
+    const cy = (region.minY + region.maxY) / 2;
+    const a = (p.rotateDeg * Math.PI) / 180;
+    const cos = Math.cos(a);
+    const sin = Math.sin(a);
+    const loops = region.loops.map((loop) =>
+      loop.map(([x, y]): Pt => [
+        cx + (x - cx) * cos - (y - cy) * sin + p.dxMm,
+        cy + (x - cx) * sin + (y - cy) * cos + p.dyMm,
+      ]),
+    );
+    const outer = loops[0] ?? [];
+    const xs = outer.map((q) => q[0]);
+    const ys = outer.map((q) => q[1]);
+    return {
+      ...region,
+      loops,
+      minX: Math.min(...xs),
+      maxX: Math.max(...xs),
+      minY: Math.min(...ys),
+      maxY: Math.max(...ys),
+    };
+  });
+  return { ...geometry, regions };
 }
 
 export interface ArtworkGeometry {

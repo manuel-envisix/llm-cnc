@@ -111,6 +111,19 @@ export const OperationSchema = z.discriminatedUnion('type', [
     defaultMode: RegionModeSchema.default('outline'),
     /** Shape indexes in the order their parts and cut-outs are cut; others follow by index. */
     partOrder: z.array(z.number().int().min(0)).max(2000).default([]),
+    /** Copies of shapes: source shape index; the k-th copy gets index shapes + k (CAM-09). */
+    copies: z.array(z.number().int().min(0)).max(100).default([]),
+    /** Move and rotation per shape index, about the shape's own centre (CAM-09). */
+    layout: z
+      .record(
+        z.string(),
+        z.object({
+          dxMm: z.number().min(-1000).max(1000),
+          dyMm: z.number().min(-1000).max(1000),
+          rotateDeg: z.number().min(-360).max(360),
+        }),
+      )
+      .default({}),
     /** Tab centres placed by hand, by shape index: points in drawing coordinates (mm, Y up). */
     tabPoints: z.record(z.string(), z.array(z.tuple([z.number(), z.number()])).max(50)).default({}),
     stepoverPercent: z.number().min(10).max(90).default(40),
