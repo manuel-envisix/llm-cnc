@@ -71,6 +71,9 @@ apps/server  POST /api/actions/:name  ── handlers call application services 
 
 ## Conventions
 
+- Writing: follow `.claude/skills/unslop/SKILL.md` for everything you write here, in English
+  and German (replies, docs, commit messages, comments, UI and agent texts). Rule 13 (no dashes
+  or parentheses as connectors) applies to new and changed text only.
 - TypeScript strict, ESM only. Internal packages are consumed as TypeScript source
   (`"exports": "./src/index.ts"`); the server is bundled for production.
 - Package names: `@envisix/<name>`. Do not create a package until it has a real responsibility.

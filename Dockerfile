@@ -15,6 +15,10 @@ COPY . .
 RUN pnpm install --frozen-lockfile
 RUN pnpm --filter @envisix/server build && pnpm --filter @envisix/web build
 RUN pnpm --filter @envisix/agent build
+# The agent's server build still loads some packages (react and others) from node_modules at
+# runtime, so it ships with its production dependencies, like the server.
+RUN pnpm --filter @envisix/agent deploy --prod --legacy /agent \
+ && cp -r apps/agent/.output /agent/.output
 # Self-contained production folder for the server (bundled code + production dependencies).
 RUN pnpm --filter @envisix/server deploy --prod --legacy /out \
  && cp -r apps/server/dist /out/dist \
@@ -28,7 +32,7 @@ ENV NODE_ENV=production \
     ENVISIX_UPLOAD_DIR=/data/uploads
 # DATABASE_URL must point at Postgres (see compose.yaml); the production build refuses PGlite.
 WORKDIR /app
-COPY --from=build --chown=node:node /repo/apps/agent/.output /app/.output
+COPY --from=build --chown=node:node /agent /app
 COPY --chown=node:node docker/agent-entrypoint.sh /app/entrypoint.sh
 RUN mkdir -p /data && chown node:node /data && chmod +x /app/entrypoint.sh
 USER node

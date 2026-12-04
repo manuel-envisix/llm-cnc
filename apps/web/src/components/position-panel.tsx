@@ -105,6 +105,10 @@ export function PositionPanel() {
  * both). Applies to the jog buttons and, with keyboard jogging on, to the keys.
  */
 const HOLD_AFTER_MS = 300;
+/** A hold timer this late means the page was blocked (a release may still be queued). */
+const HOLD_LATE_MS = 40;
+/** Wait before checking again after a late timer. */
+const HOLD_RECHECK_MS = 60;
 
 type JogAxis = 'X' | 'Y' | 'Z';
 /** Direction per moving axis; two or three axes jog together along their diagonal. */
@@ -273,22 +277,26 @@ function JogPad({
         return;
       }
       const p: JogPress = { dirs: { ...dirs }, holding: null, timer: null, downAt: at };
-      // On a busy page the release may already be queued when the timer fires. Yielding to the
-      // event loop twice lets pending input run first (it has priority over timers), so only a
-      // press that is still held then becomes a continuous jog.
-      const decide = (yields: number) => {
+      // A timer that fires late means the page was blocked, and a release may still be queued.
+      // Then check again a little later. Only when the page answers on time has a release that
+      // already happened been handled, so only a press that is still held becomes a continuous
+      // jog.
+      const decide = (due: number, tries: number) => {
         if (press.current !== p) return;
-        if (yields > 0) {
-          p.timer = window.setTimeout(() => decide(yields - 1), 0);
+        const now = performance.now();
+        if (now - due > HOLD_LATE_MS && tries > 0) {
+          p.timer = window.setTimeout(
+            () => decide(now + HOLD_RECHECK_MS, tries - 1),
+            HOLD_RECHECK_MS,
+          );
           return;
         }
         p.timer = null;
         holdAlong(p, current());
       };
-      p.timer = window.setTimeout(
-        () => decide(2),
-        Math.max(0, HOLD_AFTER_MS - (performance.now() - at)),
-      );
+      const wait = Math.max(0, HOLD_AFTER_MS - (performance.now() - at));
+      const due = performance.now() + wait;
+      p.timer = window.setTimeout(() => decide(due, 20), wait);
       press.current = p;
     },
     [holdAlong],
