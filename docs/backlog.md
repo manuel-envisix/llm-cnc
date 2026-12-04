@@ -191,8 +191,9 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Panel sizes and choices persisted; shortcut overview. The light and dark switch is dropped: the
   new design is light only (decided 2026-12-04, `docs/design-migration.md`).
 
-### UI-01 to UI-12, CAM-01 to CAM-10 New design
-- Plan, phases and acceptance criteria: [design-migration.md](design-migration.md). Move the items
+### UI-00 to UI-12, CAM-01 to CAM-10 New design in the Agent-Native app
+- Plan, phases and acceptance criteria: [design-migration.md](design-migration.md), architecture in
+  [ADR-0011](adr/0011-workspace-inside-the-agent-native-app.md). Move the items
   here once the plan is accepted.
 
 ### B-15 Storybook for complex components

@@ -1,8 +1,9 @@
 # New design: review and migration plan
 
-Status 2026-12-04, second pass. Source: the Paper file "Envisix CNC Design". Compared with
-`apps/web` at `b16dbc8`. The decisions in section 2 come from the operator. When work starts, copy
-them into an ADR (next number: 0011) and the work items into `docs/backlog.md`.
+Status 2026-12-04, third pass. Source: the Paper file "Envisix CNC Design". Compared with
+`apps/web` at `b16dbc8`. The decisions in section 2 come from the operator. The workspace moves into
+the Agent-Native app: [ADR-0011](adr/0011-workspace-inside-the-agent-native-app.md), proposed until
+the spike UI-00 passes. Copy the work items into `docs/backlog.md` when work starts.
 
 ## 1. What the design contains
 
@@ -31,6 +32,7 @@ All artboards 01 to 08 are 1440 × 900.
 | 5 | Font | Nothing licensed: Inter and JetBrains Mono, both SIL OFL, self-hosted. |
 | 6 | Missing artboards | Build them in Paper. Prepare at laptop size is done; see section 9 for the rest. |
 | 7 | Chat | Match the design as far as the chat allows. See section 6. |
+| 8 | One app instead of iframe and several ports | Move the workspace into `apps/agent`, keep the machine server separate, one URL for the operator. ADR-0011, after spike UI-00. |
 
 ## 3. Target screen: 16 inch ThinkPad
 
@@ -147,46 +149,60 @@ chat and MCP can do the same as the page.
 
 ## 6. Chat
 
-The chat stays Agent-Native's own UI in an iframe (ADR-0009). Its look is defined in this repository:
-`apps/agent/app/global.css` holds the colour variables (HSL triples such as `--primary`, `--muted`,
-`--border`, `--radius`) and already loads Inter. Plan:
+With ADR-0011 the chat is no longer an iframe. It is `AgentSidebar` from
+`@agent-native/toolkit/app/chat` in the same React tree as the pages. Plan:
 
-1. Map the tokens to those variables: teal for `--primary` with the dark label, ink for
-   `--foreground`, the line colours for `--border` and `--input`, 8 px for `--radius`.
-2. Style the user bubble mint and the approval card amber through the AgentKit class names that
-   `global.css` already uses (`.agentkit-*`). Check each name in the installed AgentKit version first.
+1. Put the Paper tokens into `apps/agent/app/global.css` and map the framework's semantic variables
+   to them (HSL triples such as `--primary`, `--muted`, `--border`, `--radius`). Inter is already
+   loaded there; add JetBrains Mono.
+2. Style the user bubble mint, the send button teal and the approval card amber through those
+   variables and the AgentKit class names (`.agentkit-*`). Check each name in the pinned version.
    Do not patch `node_modules` and do not copy AgentKit components.
-3. Send the light theme in the embed message (`agent-chat-panel.tsx` sends `dark` today) and remove
-   the dark variables from the agent too.
-4. What the variables and classes cannot reach stays as AgentKit draws it. Record what is left in the
-   ADR.
+3. Remove the dark variables and the theme switch from the agent app.
+4. Whatever the variables and classes cannot reach stays as AgentKit draws it. Record what is left in
+   ADR-0011.
+
+If the spike UI-00 keeps the iframe, the same CSS applies inside the iframe, and the embed message
+sends the light theme instead of dark.
 
 ## 7. Target structure
 
 ```
-apps/web/src
-  app/        shell.tsx (header, outlet, execution bar), router.ts, pages/
-    pages/    prepare  operate  manual  jobs  cam  tools
-  design/     tokens.css, fonts.css; ui/ primitives (button, chip, panel, field, segmented, stat)
-  features/   setup, position (dro, jog-pad), workspace-3d, execution, jobs, cam, tools, probes,
-              camera, assistant, console, simulation, alarm
+apps/server   machine server, unchanged role: actions, WebSocket hub, approvals, audit,
+              plus a small emergency page (state, Feed hold, Software stop, Reset)
+apps/agent
+  app/routes/           prepare  operate  manual  jobs  cam  tools  (React Router file routes)
+  app/envisix/shell/    header, navigation, execution bar, machine menu, drawers
+  app/envisix/design/   tokens (in global.css), fonts, ui primitives
+  app/envisix/features/ setup, position, workspace-3d, execution, jobs, cam, tools, probes,
+                        camera, console, simulation, alarm, store (WebSocket state)
+  server/envisix/       actions bridge, client, prompt (as today) and the pass-through proxy
+apps/web      removed after UI-12
 ```
 
-- **Router.** Six routes on `location.hash`: `#/prepare`, `#/operate`, `#/manual`, `#/jobs`,
-  `#/cam`, `#/tools`. About 40 lines, no dependency. A reload keeps the page and the agent can
-  navigate.
-- **Contract.** `set_ui_context` and `navigate_ui` carry `tab` today
-  (`packages/actions/src/contract.ts:137`, `RightTab` in the store). Replace it with `page` using the six
-  routes, keep `jobId`. Map the old `tab` values for one release: `jobs` to Jobs, `artwork` to CAM,
-  `setup` to Tools, `assistant` and `camera` to the current page. Update the agent prompt and the
-  offline planner in the same change. This is the only server and agent change of the redesign.
-- **Chat stays mounted.** The iframe keeps its conversation across page changes. The shell renders
-  it once and places it in the right column on Prepare and Operate, and in a drawer elsewhere.
-- **Tokens.** One `tokens.css` with the values from the Paper tokens, mapped in Tailwind `@theme`.
-  Keep the shadcn names where they exist (`--background`, `--primary`, `--border`) so `components/ui`
-  works during the migration.
-- **Machine state chips** come from one table in `lib/health.ts` (state, label, tone, icon), checked
-  against the 13 states in `machine-state-model.md`.
+- **Routes.** File routes `/prepare`, `/operate`, `/manual`, `/jobs`, `/cam`, `/tools`. `app.homePath`
+  is `/prepare`. The framework's `/chat`, `/home` and settings pages stay reachable from the gear
+  menu. React Router replaces the hash router of the first plan.
+- **Proxy.** `/api/*` and the WebSocket go to the machine server. The proxy strips `Authorization` and
+  `x-envisix-human-approved` from browser requests (ADR-0011 decision 3). Agent tool calls keep their
+  own client with the token.
+- **Machine code boundary.** A unit test fails when `apps/agent` depends on or imports
+  `packages/grbl-adapter`, `packages/simulator`, `packages/machine-core` or a transport. Pages may use
+  `@envisix/actions` and `@envisix/shared`, which depends only on `zod`.
+- **Client-only parts.** The Three.js view, the CAM canvas and the camera render on the client only.
+  The routes render a placeholder on the server.
+- **Contract.** The framework's navigation state and `view-screen` describe the screen. The spike
+  decides whether `navigate_ui` and `set_ui_context` leave the contract. If they stay, `tab` becomes
+  `page` with the six routes, and the old `tab` values map for one release: `jobs` to Jobs, `artwork`
+  to CAM, `setup` to Tools, `assistant` and `camera` to the current page. The agent prompt and the
+  offline planner change in the same step.
+- **Chat stays mounted.** `AgentSidebar` wraps the routes once in the layout, so the conversation
+  survives page changes. On Prepare and Operate it is open in the right column; on the other pages it
+  starts collapsed.
+- **Store.** The workspace store (`apps/web/src/state/store.tsx`) moves as it is: WebSocket state,
+  toasts, selected job. It does not copy framework state.
+- **Machine state chips** come from one table (state, label, tone, icon), checked against the 13
+  states in `machine-state-model.md`.
 - **Execution bar** keeps its logic. Only layout and sizes change, so the safety behaviour in
   `docs/safety.md` is untouched.
 - **3D view.** `workspace-3d.tsx` keeps its Three.js scene. Overlays, view buttons and gizmo colours
@@ -198,9 +214,10 @@ Each phase is one reviewable change, ends green on `pnpm check` and leaves the a
 
 | ID | Phase | Work | Done when |
 |---|---|---|---|
-| UI-01 | Tokens and fonts | `design/tokens.css`, self-hosted Inter and JetBrains Mono, restyle `components/ui` with 40 and 48 px sizes, remove dark mode | App uses the token values; contrast test passes for every text and background pair |
-| UI-02 | Chat theme | Section 6, steps 1 to 3 | Chat in light theme with teal send button and mint user bubble, or the gap recorded |
-| UI-03 | Shell and routing | Header, five-entry navigation with approval badge, mode menu, router, execution bar, `page` in the contract, chat mounted once | Six routes load; reload keeps the page; agent `navigate_ui` changes the page |
+| UI-00 | Spike: Prepare inside `apps/agent` | Proxy, one route with `AgentSidebar`, tokens, 3D view, emergency page on the machine server; the six checks of ADR-0011 | ADR-0011 accepted, or the result recorded and the plan falls back to `apps/web` |
+| UI-01 | Tokens and fonts | Tokens in `apps/agent/app/global.css`, self-hosted JetBrains Mono, ui primitives with 40 and 48 px sizes, dark mode removed from the agent app | Pages and chat use the token values; contrast test passes for every text and background pair |
+| UI-02 | Chat theme | Section 6, steps 1 to 3 | Teal send button, mint user bubble, amber approval card, or the gap recorded |
+| UI-03 | Shell and routing | Header, five-entry navigation with approval badge, machine menu, execution bar, drawers, six routes, `AgentSidebar` in the layout, boundary test, contract change from section 7 | Six routes load; reload keeps the page; the agent can navigate; the boundary test passes |
 | UI-04 | Prepare | Collapsing setup card, compact position and jog, 3D overlays, assistant, workpiece summary and editor | JONAS E2E passes at 1280 × 680 |
 | UI-05 | Operate | Job card with progress and remaining time, camera, compact assistant, locked jog, leave-while-running banner | A running simulated job shows progress; jog shows why it is locked |
 | UI-06 | Alarm and states | Alarm takeover with next step per code, disconnected and unknown states, console drawer, simulation panel | Injected alarm shows the banner with Unlock and Home; the console works in ALARM |
@@ -209,11 +226,14 @@ Each phase is one reviewable change, ends green on `pnpm check` and leaves the a
 | UI-09 | Tools | Tool library, per-material table, tool setter, probe library | Tool and probe E2E pass; B-20 behaviour unchanged |
 | UI-10 | CAM page | Split `artwork-panel.tsx` (1014 lines) into rail, canvas, properties and table drawer without behaviour change, then restyle | Open DXF, change the mode of a shape, create a job, all as today |
 | UI-11 | Polish | 1536 × 830 layout, focus rings, keyboard-only pass, reduced motion | Screenshots at 1280 × 680, 1536 × 830 and 1920 × 1080 reviewed; JONAS flow by keyboard only |
-| UI-12 | Cleanup | Delete old panels and dead tokens, README screenshots, `docs/architecture.md`, roadmap, B-14 | No imports of removed files; docs match |
+| UI-12 | Cleanup | Delete `apps/web`, the iframe and dead tokens; update `pnpm dev`, Dockerfile, compose, AGENTS.md, README, `docs/architecture.md`, roadmap, B-14, B-17 | One URL in dev and Docker; no reference to `apps/web` or port 5173 left |
+
+UI-04 to UI-10 move one page each from `apps/web` into `apps/agent`. Until UI-12, `apps/web` keeps
+working for the pages that have not moved, so the app stays usable after every phase.
 
 Then CAM-01 to CAM-10 from section 5.
 
-Order: UI-01 to UI-04 carry the main flow and the JONAS E2E. UI-05 and UI-06 change safety-relevant
+Order: UI-00 decides where the pages live. UI-01 to UI-04 carry the main flow and the JONAS E2E. UI-05 and UI-06 change safety-relevant
 display, so they come before the other pages. UI-10 comes last among the pages because it is the
 largest file and independent of the others.
 
@@ -258,7 +278,13 @@ into the machine menu (artboard 12); Setup step 1 "Connect controller" calls the
   phase that moves the element.
 - A Playwright project at 1280 × 680 runs one smoke test per page: no console errors, page heading
   visible, execution bar visible without scrolling.
-- A unit test over `tokens.css` checks the contrast of the text and background pairs.
+- A unit test over the token CSS checks the contrast of the text and background pairs.
+- A unit test checks the machine code boundary of `apps/agent` (section 7).
+- A server test sends `Authorization` and `x-envisix-human-approved` through the proxy and asserts
+  that the machine server records the local operator, not an agent actor.
+- An E2E stops the agent app during a simulated job and uses the emergency page of the machine
+  server to hold and stop it.
+- The JONAS E2E runs against the agent app URL. Its chat step no longer waits for an iframe.
 - Safety regression: start a simulated job, visit every page, and check that Feed hold and Software
   stop are visible and enabled on each.
 
@@ -266,8 +292,16 @@ into the machine menu (artboard 12); Setup step 1 "Connect controller" calls the
 
 - AgentKit may not expose class names for the bubbles or the approval card. The chat then keeps
   parts of its own look.
-- 1280 × 680 is tight for Operate: job card, camera, chat and jog all want the side columns. Draw it
-  in Paper before building UI-05.
+- The operator UI now depends on the Agent-Native framework and its pinned versions (B-11a). An
+  upgrade can break pages, not only the chat. Pin the versions and run the page smoke tests on every
+  upgrade. The emergency page covers a framework failure during a job.
+- Agent-Native expects its own layout (sidebar, header). Replacing it with the Envisix shell may
+  touch framework seams; follow `customizing-agent-native` in `apps/agent/.agents/skills` and change no
+  framework code.
+- Hot reload and the ChatGPT sign-in may not work together (ADR-0011 check 4). Page work would
+  then need a provider key or the offline model during development.
+- 1280 × 680 is tight for Operate. The draft in `docs/design/laptop/operate.png` fits by leaving out
+  the jog pad, which is locked during a job anyway.
 - `artwork-panel.tsx` has canvas hit testing in 1014 lines. Split first, restyle second.
 - Keyboard jogging listens on `window` (`position-panel.tsx:402`) once Keys is on. The CAM page will
   want arrow keys to move shapes (CAM-09). UI-03 switches Keys off when the operator leaves Prepare
