@@ -10,6 +10,8 @@ export default tseslint.config(
       '**/dist/**',
       // Agent session worktrees and local settings, not part of this checkout.
       '.claude/**',
+      // Design drafts (HTML generators for Paper), not application code.
+      'docs/design/**',
       '**/coverage/**',
       'playwright-report/**',
       'test-results/**',

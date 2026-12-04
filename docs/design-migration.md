@@ -228,12 +228,28 @@ Done in this pass:
 - Artboard 09: Prepare at 1280 × 680 with the five-entry navigation, mode menu, collapsing setup,
   compact jog, assistant with approval card, workpiece summary and the 64 px execution bar.
 
-Open, because Paper's weekly MCP limit stopped the work:
+Drafted as HTML while Paper's weekly MCP limit was reached, and checked by screenshot at
+1280 × 680 (`docs/design/laptop/`). They go into Paper once the limit resets:
 
-- A copy of artboard 09 sits below it with the same name. It was going to become the CAM page at
-  laptop size. Delete it or finish it.
-- Artboards still to draw: CAM at 1280 × 680, Operate at 1280 × 680, the mode menu with the Switch
-  mode dialog, the console and simulation drawer.
+- **10 Operate.** Job card with progress, remaining time, lines, elapsed and Z min; read-only
+  position with the reason jog is locked; 3D with the RUNNING chip; camera above a compact assistant.
+  Feed hold and Software stop active in the bar. It fits at 1280 × 680 without the jog pad, which is
+  locked during a job anyway.
+- **11 CAM.** Tool rail, DXF canvas with the toolpath preview (outside, holes, tabs, start point),
+  properties of the selected shape (mode, cut through, cutting data, start and direction, tool), the
+  object table as a drawer under the canvas with the operation order. Items from section 5 carry their
+  ID on the artboard.
+- **12 Machine menu.** The mode chip opens a menu: Simulation or Live, serial port with
+  discovery, and the steps after the switch (disarmed and disconnected, arm, connect). The switch is
+  allowed only while disconnected and with no job running, as `ModeSwitch` checks today.
+- **13 Console and simulation drawer.** Opens from the `>_` button above the execution bar. Console
+  on the left with the note that the assistant cannot use it; simulation speed, step, stock reset,
+  failure injection and warnings on the right, shown in simulation only.
+
+Also open: a copy of artboard 09 sits below it with the same name. It becomes the base for 12 and 13.
+
+The design shows no Connect, Disconnect or Arm button. Today they sit in the status bar. They move
+into the machine menu (artboard 12); Setup step 1 "Connect controller" calls the same action.
 
 ## 10. Tests
 
