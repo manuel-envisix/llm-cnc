@@ -187,8 +187,13 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   exclusive control session; rate limiting on the action endpoint; authenticated MCP.
 - Acceptance: non-loopback bind refuses to start without auth configured; tests for role checks.
 
-### B-14 Light theme, preferences, shortcuts help
-- Light/dark switch persisted; panel sizes and choices persisted; shortcut overview.
+### B-14 Preferences, shortcuts help
+- Panel sizes and choices persisted; shortcut overview. The light and dark switch is dropped: the
+  new design is light only (decided 2026-12-04, `docs/design-migration.md`).
+
+### UI-01 to UI-12, CAM-01 to CAM-10 New design
+- Plan, phases and acceptance criteria: [design-migration.md](design-migration.md). Move the items
+  here once the plan is accepted.
 
 ### B-15 Storybook for complex components
 - Stories for jog pad, artwork panel, approval card, probe editor.

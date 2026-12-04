@@ -1,18 +1,14 @@
 # New design: review and migration plan
 
-Status 2026-12-04. Source: the Paper file "Envisix CNC Design" (8 artboards, 1440 × 900). The
-file has no Paper tokens yet, so the values below come from the colours, radii and type sizes used
-on the artboards. Compared with `apps/web` at `b16dbc8`.
-
-This is a plan, not a decision record. Section 3 lists what the operator must decide before work
-starts. Once those are answered, write the result into an ADR (next number: 0011) and the work
-items into `docs/backlog.md`.
+Status 2026-12-04, second pass. Source: the Paper file "Envisix CNC Design". Compared with
+`apps/web` at `b16dbc8`. The decisions in section 2 come from the operator. When work starts, copy
+them into an ADR (next number: 0011) and the work items into `docs/backlog.md`.
 
 ## 1. What the design contains
 
 | Artboard | Content | Today |
 |---|---|---|
-| 01 Tokens and components | Ink and teal palette, axis colours, machine state chips, mode chips, DRO type, 56 px buttons, jog pad, panels, approval card in chat | `index.css` with blue primary, dark mode, system fonts |
+| 01 Tokens and components | Ink and teal palette, axis colours, machine state chips, mode chips, DRO type, buttons, jog pad, panels, approval card in chat | `index.css` with blue primary, dark mode, system fonts |
 | 02 Prepare | Setup checklist, position and jog, 3D view, assistant, workpiece form | Three columns, right panel with tabs |
 | 03 Operate | Running job card, camera, compact assistant, locked jog | Same layout as Prepare |
 | 04 Artwork | Full-screen workspace: tool rail, DXF canvas, properties, object table | `artwork-panel.tsx` as a right-hand tab |
@@ -20,167 +16,243 @@ items into `docs/backlog.md`.
 | 06 Job library | Job list, details, four-step approval flow | `jobs-panel.tsx` as a right-hand tab |
 | 07 Alarm | Red banner with Unlock and Home, alarm details, console | A state chip only |
 | 08 Tools | Tool library, per-material cutting data, probe library | `tool-library.tsx` inside Workpiece and tools |
+| 09 Prepare, laptop 1280 × 680 | Added in this pass: the Prepare page at the target size | |
 
-## 2. Review
+All artboards 01 to 08 are 1440 × 900.
+
+## 2. Decisions
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | Dark mode | Drop it. Light only. B-14 loses its light and dark switch. |
+| 2 | Target screen | 16 inch ThinkPad laptop. See section 3. |
+| 3 | Jobs tab and Workpiece and tools tab in the right panel | Remove them. Jobs, CAM and Tools become pages in the main navigation. |
+| 4 | Open Operate when a job starts | Yes, with a banner when the operator leaves Operate during a job. |
+| 5 | Font | Nothing licensed: Inter and JetBrains Mono, both SIL OFL, self-hosted. |
+| 6 | Missing artboards | Build them in Paper. Prepare at laptop size is done; see section 9 for the rest. |
+| 7 | Chat | Match the design as far as the chat allows. See section 6. |
+
+## 3. Target screen: 16 inch ThinkPad
+
+The 16 inch ThinkPads ship with 1920 × 1200 panels, some with 2560 × 1600. Windows recommends
+125 % or 150 % scaling for these panels; check the setting on the machine. At 150 % on 1920 × 1200
+the browser reports 1280 × 800 CSS pixels for the whole screen. The
+Windows taskbar and the Chrome tab and address bars take about 120 of them. The page gets about
+**1280 × 680**. At 125 % scaling it gets about 1536 × 830.
+
+Consequences:
+
+- Design and test at 1280 × 680 as the minimum, 1536 × 830 as the common case. The artboards at
+  1440 × 900 are larger than the minimum in both directions.
+- Header 52 px and execution bar 64 px leave 564 px for content. The 1440 × 900 artboards spend
+  72 + 88 px on them.
+- The laptop is used with a touchpad, mouse and keyboard, not gloves on a touchscreen. Controls are
+  40 px high (`--spacing-control`). Buttons that move or stop the machine stay larger: jog, Feed hold,
+  Resume, Software stop, Start job at 48 px (`--spacing-motion`).
+- Keyboard use matters more. Keyboard jogging stays opt-in with the Keys button and already ignores
+  keys typed into fields (`typingTarget` in `position-panel.tsx`).
+- Recommend running the app full screen (F11) or as an installed browser app window. That gives back
+  about 80 px of height.
+- Playwright runs at 1600 × 950 today (`playwright.config.ts`). Add a project at 1280 × 680 and run
+  the page smoke tests there.
+- Artboard 09 shows that Prepare fits at 1280 × 680 with three columns of 300, flexible and 360 px.
+  This needs two changes against artboard 02: done setup steps collapse into "Show done steps", and
+  the workpiece form becomes a one-line summary with an Edit button.
+
+## 4. Review of the design, second pass
 
 ### Keep as designed
 
-- Light only, flat surfaces, no gradients. Ink `#0E1A1C`, teal `#00C2B8` for the primary action and
-  focus only. This fits a shop floor with a bright screen better than the current blue and dark theme.
-- Axis colours are separate from machine state colours. X `#C2410C`, Y `#6D28D9`, Z `#1D4ED8` appear
-  only on the axis letter and a 4 px edge, so an axis is never mistaken for ALARM or RUNNING.
-- 56 px controls for everything that moves or stops the machine.
-- The execution bar is always visible. Feed hold, Resume, Software stop and Reset stay available in
-  every state, and the note "Physical E-stop is hardware only" stays (AGENTS rule 8).
-- Simulation and Live are visibly different at all times: dashed teal outline against filled ink.
-- Jog pad with eight directions and Cancel in the centre, step chips, feed field.
-- Prepare, Operate and Job library as the three top-level places.
-- The approval flow as a stepper (validate, request, approve, start) with the binding text and the
-  two checkboxes. It shows the safety model instead of hiding it.
-- The alarm takeover: what happened, what is lost, the two next actions.
+- Ink `#0E1A1C`, teal `#00C2B8` only for the primary action and focus, flat surfaces.
+- Axis colours separate from machine state colours. X `#C2410C`, Y `#6D28D9`, Z `#1D4ED8` appear on
+  the axis letter and a 3 to 4 px edge only.
+- The execution bar is visible on every page. Feed hold, Resume, Software stop and Reset keep their
+  place, and the note "Physical E-stop is hardware only" stays (AGENTS rule 8).
+- Simulation and Live stay visibly different: dashed teal outline against filled ink.
+- Jog pad with eight directions and Cancel in the centre.
+- The approval flow as a stepper with the binding text and the two checkboxes.
+- The alarm takeover with the two next actions.
+
+### Corrected in this pass
+
+The first pass claimed two problems that do not hold:
+
+- **Contrast.** `#7F8E94` (3.4 : 1 on white) appears on 58 nodes. All of them are disabled buttons, the
+  unknown position placeholder in the alarm, and the delete icons in the tools table. Readable text
+  uses `#56656A` (6.1 : 1). The palette is fine. The tokens now say so: `--color-muted` for text,
+  `--color-disabled` for disabled controls only.
+- **Text size.** 11 px appears on 30 nodes: the PROPOSAL chips and the labels on the Artwork
+  artboard. Paper now has the Artwork labels at 12 px. 12 px is the floor.
 
 ### Change
 
-1. **Contrast.** Muted text `#7F8E94` on white is 3.4 : 1 and is used for 11 to 13 px labels (units,
-   hints, table heads). That fails WCAG AA and is hard to read at arm's length. Use `#56656A`
-   (6.1 : 1) for every text role. Keep `#7F8E94` for disabled controls and hairline icons only. White
-   on teal is 2.2 : 1, so primary buttons keep the dark `#062F2C` label as designed (6.5 : 1).
-2. **Text size.** The artboards use 11 to 13 px in about 100 places. Set the floor to 12 px for
-   labels in caps and 14 px for everything else. Numbers the operator reads while the spindle runs
-   keep the large sizes in the design.
-3. **No duplicate homes.** Jobs and tools each appear twice in the design: a Jobs tab and the Job
-   library page, a Workpiece and tools tab and the Tools page. Keep one of each. Jobs live on the Job
-   library page only. The right panel on Prepare becomes Assistant and Workpiece. Tools live on the
-   Tools page, reached from a link in the workpiece card and from the gear menu.
-4. **Missing places.** The design has no home for the simulation panel (speed, single step, failure
-   injection), the settings behind the gear, the Switch mode dialog with serial port and arming, the
-   probe operations (Z, X, Y, XYZ), and the empty, disconnected and tool change states. Section 4
-   places them. Console becomes a drawer opened from the `>_` button.
-5. **Mode switch.** The segmented Simulation and Live control suggests one click. Today, switching to
-   Live needs a serial port, the server must allow it, and the machine must be armed afterwards. The
-   control opens the existing dialog; it never switches on click.
-6. **Feed override label.** "Feed override" wraps to "OVERRID / E" in the bar. Give the label a fixed
-   width. The slider needs 10 % steps and a 56 px hit area on touch; the server action
-   `set_feed_override` takes 10 to 200 %, the design only shows 100 %.
-7. **Alarm text.** "ALARM:1 [TBD]" and "cause [TBD]" need real content. Add a lookup table for the
-   GRBL alarm codes 1 to 10 in `packages/shared`, with a cause and the recovery step each. Code
-   stays the source of truth, not the design copy. Verify the GRBL version first
+1. **Navigation.** Five places: Prepare, Operate, Jobs, CAM, Tools. Jobs carries a badge with the
+   number of pending approvals, so an approval requested from the chat is visible on every page.
+   Manual control opens from the enlarge button of the position panel and has its own route.
+2. **Mode switch.** The Simulation and Live control is a menu, not a toggle. Choosing Live opens the
+   existing dialog with serial port, server permission and the arming step. It never switches on click.
+3. **Feed override.** The label wrapped to "OVERRID / E". Fixed in Paper. At laptop size the slider
+   becomes a minus and plus stepper in 10 % steps with the value between them (artboard 09). The
+   server action `set_feed_override` takes 10 to 200 %.
+4. **Alarm text.** The server already sends `alarm.code` and `alarm.message` from `GRBL_ALARMS`
+   (`packages/grbl-adapter/src/protocol.ts`, codes 1 to 9). Only the next step per code is new, for
+   example "Hard limit: jog away from the switch at reduced speed, then unlock and home". Put it next
+   to the messages and send it with the state. Check the GRBL version for code 10 first
    (`docs/open-questions.md`).
-8. **Alarm layout.** The position card is clipped on the alarm artboard and "Console disabled in this
-   state" is an unverified claim. Check `docs/machine-state-model.md` before copying it.
-9. **Vertical space.** Header 72 px plus bar 88 px leave 740 px at 900 px height and 608 px on a
-   1366 × 768 laptop. Add a compact density below 820 px height: header 56 px, bar 72 px, controls
-   still 56 px.
-10. **No responsive spec.** Only 1440 × 900 exists. The current app has `md` and `xl` breakpoints.
-    Proposal: three widths. At 1280 and above, the layout of the artboards. From 900 to 1279, the right
-    panel becomes a drawer. Below 900, one column with the execution bar fixed at the bottom. Needs
-    one more Paper artboard (see section 3).
-11. **Proposal markers.** "PROPOSAL", "IDEA" and "TBD" chips on the artboards mark things that are
-    not decided. Do not build the IDEA items: Layers, Start point, Drill, per-part tool. Remove the
-    chips from the implementation.
-12. **Commands ⌘K.** A command palette needs a list of actions. AGENTS forbids a client-side tool
-    list, so a palette may only be generated from `packages/actions`. Defer; it adds no capability the
-    chat does not have.
-13. **Navigation state.** The design shows Operate as a peer of Prepare. Treat it as a view, not a
-    mode: the app opens Operate when a job starts and shows a banner when the operator leaves it while
-    a job runs. It never blocks navigation, and Stop and Hold work on every page.
-14. **Agent chat styling.** The chat is Agent-Native's own UI in an iframe. The mint user bubble, grey
-    reply bubble and amber approval card in the design are not ours to restyle by CSS. Spike first (UI-02):
-    which theme variables the `agent-native-theme-update` message accepts. If it takes only light and
-    dark, ship the default look and match the page around it, instead of forking the chat (ADR-0009).
-15. **Fonts.** The design names Inter and JetBrains Mono, and the sheet says "Aptos substitute".
-    Aptos is not freely redistributable and the app runs offline in Docker. Ship Inter and JetBrains
-    Mono, self-hosted with `@fontsource`, no CDN.
+5. **Alarm console.** The artboard said "Console disabled in this state". `docs/machine-state-model.md`
+   allows console commands in `ALARM`. Fixed in Paper. Unlock must keep the operator
+   acknowledgement the state model asks for.
+6. **Proposal markers.** Remove the PROPOSAL chips and "Example values" notes in the implementation.
+   The IDEA items on the Artwork artboard are no longer dropped: they move to the CAM backlog in
+   section 5.
+7. **Commands ⌘K.** Deferred. If it comes, it lists the actions from `packages/actions`, never a
+   second list in the client.
+8. **Operate is a view.** The app opens Operate when a job starts. It never blocks navigation, and Hold
+   and Stop work on every page because they sit in the execution bar.
+9. **Logo.** The mark is an SVG with a gradient. It did not render in the screenshots. Export it from
+   Paper as a file and check it in the browser.
 
 ### Not covered by the design, kept from today
 
-Toasts, the stale-connection state, artwork drop zone, job bundle import and export dialogs, the
-camera capture dialog, the probe type forms. They get the new tokens and primitives and no new layout.
+Toasts, the stale-connection state, the artwork drop zone, job bundle import and export, the camera
+capture dialog, the probe type forms. They get the new tokens and primitives, no new layout.
 
-## 3. Decisions needed
+## 5. CAM page: Artwork, DXF import and Estlcam-style planning
 
-1. Drop dark mode? Recommended: yes. The design is light only, and removing it halves the token and
-   test surface. The iframe theme message changes to light.
-2. Target screens. A shop touch screen at 1280 × 800 or 1920 × 1080, or a laptop at 1366 × 768? This
-   sets the compact density and the breakpoints.
-3. Remove the Jobs tab and the Workpiece and tools tab from the right panel (change 3)? Recommended: yes.
-4. Open Operate automatically when a job starts (change 13)? Recommended: yes, with the banner.
-5. Font: Inter as shipped (change 15), or a licensed Aptos?
-6. Should I add the missing artboards in Paper first: settings, Switch mode dialog, simulation panel,
-   tool change, disconnected, 1024 px width? Recommended: three of them (Switch mode, simulation and
-   console drawer, 1024 px), the rest while building.
+The Artwork tab becomes the CAM page. It keeps everything the tab does today: image and SVG import,
+DXF import (B-19), shape modes outline, pocket, V-carve, part, part with holes as contour, cut-out
+and skip, tabs, overcut, depth, and the job override of feed and depth per pass (B-20). It adds the
+layout of artboard 04: tool rail on the left, canvas in the middle, properties of the selection on the
+right, object table below.
 
-## 4. Target structure
+At 1280 × 680 the object table and the canvas compete for height. The table becomes a drawer that
+opens from the bottom edge of the canvas. The properties column stays at 320 px.
+
+Estlcam-style planning goes beyond today. These items follow the redesign, one reviewable change
+each. Every item starts as a contract change in `packages/actions` (mostly `update_artwork`), so the
+chat and MCP can do the same as the page.
+
+| ID | Item | Depends on |
+|---|---|---|
+| CAM-01 | Toolpath preview on the 2D canvas: tool centre lines, direction, rapids, tabs, from the server preview | UI-10 |
+| CAM-02 | Order of operations editable, today fixed: engraving, then per part holes before outside | CAM-01 |
+| CAM-03 | Tabs placed by hand on the contour (B-19 open item) | CAM-01 |
+| CAM-04 | Start point and cut direction per contour, climb or conventional | CAM-01 |
+| CAM-05 | Drilling as an operation for holes, with peck depth | |
+| CAM-06 | DXF layers: show them and assign a mode per layer | |
+| CAM-07 | Ramped plunge and lead-in (B-19 open item) | |
+| CAM-08 | Arc output as G2 and G3 instead of short lines (B-19 open item) | validation of arcs |
+| CAM-09 | Move, rotate and copy parts on the stock by hand | |
+| CAM-10 | More than one tool per job | guided tool change, ADR-0005 |
+
+## 6. Chat
+
+The chat stays Agent-Native's own UI in an iframe (ADR-0009). Its look is defined in this repository:
+`apps/agent/app/global.css` holds the colour variables (HSL triples such as `--primary`, `--muted`,
+`--border`, `--radius`) and already loads Inter. Plan:
+
+1. Map the tokens to those variables: teal for `--primary` with the dark label, ink for
+   `--foreground`, the line colours for `--border` and `--input`, 8 px for `--radius`.
+2. Style the user bubble mint and the approval card amber through the AgentKit class names that
+   `global.css` already uses (`.agentkit-*`). Check each name in the installed AgentKit version first.
+   Do not patch `node_modules` and do not copy AgentKit components.
+3. Send the light theme in the embed message (`agent-chat-panel.tsx` sends `dark` today) and remove
+   the dark variables from the agent too.
+4. What the variables and classes cannot reach stays as AgentKit draws it. Record what is left in the
+   ADR.
+
+## 7. Target structure
 
 ```
 apps/web/src
-  app/            shell.tsx (header, outlet, execution bar), router.ts, pages/
-    pages/        prepare.tsx  operate.tsx  manual.tsx  jobs.tsx  artwork.tsx  tools.tsx
-  design/         tokens.css, fonts.css; ui/ primitives (button, chip, panel, field, segmented, stat)
-  features/       setup, position (dro, jog-pad), workspace-3d, execution, jobs, artwork, tools,
-                  probes, camera, assistant, console, simulation, alarm
+  app/        shell.tsx (header, outlet, execution bar), router.ts, pages/
+    pages/    prepare  operate  manual  jobs  cam  tools
+  design/     tokens.css, fonts.css; ui/ primitives (button, chip, panel, field, segmented, stat)
+  features/   setup, position (dro, jog-pad), workspace-3d, execution, jobs, cam, tools, probes,
+              camera, assistant, console, simulation, alarm
 ```
 
-- **Router.** Six routes on `location.hash` (`#/prepare`, `#/operate`, `#/manual`, `#/jobs`,
-  `#/artwork`, `#/tools`), about 40 lines, no dependency. A reload keeps the page and the
-  agent can navigate.
+- **Router.** Six routes on `location.hash`: `#/prepare`, `#/operate`, `#/manual`, `#/jobs`,
+  `#/cam`, `#/tools`. About 40 lines, no dependency. A reload keeps the page and the agent can
+  navigate.
 - **Contract.** `set_ui_context` and `navigate_ui` carry `tab` today
-  (`packages/actions/src/contract.ts:137`, store `RightTab`). Replace it with `page` using the six
-  routes, keep `jobId`, and keep `tab` accepted for one release so the agent prompt and the offline
-  planner keep working. `view_screen` reports the page. This is the only server and agent change.
-- **Tokens.** One `tokens.css` with the design values as CSS variables and the Tailwind `@theme`
-  mapping. Same names as the shadcn variables where they exist (`--background`, `--primary`,
-  `--border`), so `components/ui` keeps working during the migration. Add `--axis-x|y|z`,
-  `--state-*`, `--teal-ink`, `--mint`, `--on-teal`. Radii 8 px controls, 12 px panels, 999 px chips.
-- **Machine state chips** come from one table in `lib/health.ts` (state, label, tone, icon), used
-  by the header, the 3D overlay and the alarm banner. The design shows 13 states; the table is
-  checked against `machine-state-model.md`.
-- **Execution bar** stays one component. Only its layout, sizes and the fixed-width label change. No
-  logic changes, so the safety behaviour in `docs/safety.md` is untouched.
-- **3D view.** `workspace-3d.tsx` keeps its Three.js scene. The design changes the overlay chips, the
-  view buttons (3D, Top, Fit), the stock label and the axis colours of the gizmo.
+  (`packages/actions/src/contract.ts:137`, `RightTab` in the store). Replace it with `page` using the six
+  routes, keep `jobId`. Map the old `tab` values for one release: `jobs` to Jobs, `artwork` to CAM,
+  `setup` to Tools, `assistant` and `camera` to the current page. Update the agent prompt and the
+  offline planner in the same change. This is the only server and agent change of the redesign.
+- **Chat stays mounted.** The iframe keeps its conversation across page changes. The shell renders
+  it once and places it in the right column on Prepare and Operate, and in a drawer elsewhere.
+- **Tokens.** One `tokens.css` with the values from the Paper tokens, mapped in Tailwind `@theme`.
+  Keep the shadcn names where they exist (`--background`, `--primary`, `--border`) so `components/ui`
+  works during the migration.
+- **Machine state chips** come from one table in `lib/health.ts` (state, label, tone, icon), checked
+  against the 13 states in `machine-state-model.md`.
+- **Execution bar** keeps its logic. Only layout and sizes change, so the safety behaviour in
+  `docs/safety.md` is untouched.
+- **3D view.** `workspace-3d.tsx` keeps its Three.js scene. Overlays, view buttons and gizmo colours
+  change.
 
-## 5. Phases
+## 8. Phases
 
-Each phase is one reviewable change, ends green on `pnpm check`, and leaves the app usable. Screens
-are built behind the existing layout until phase 2 swaps the shell.
+Each phase is one reviewable change, ends green on `pnpm check` and leaves the app usable.
 
 | ID | Phase | Work | Done when |
 |---|---|---|---|
-| UI-01 | Tokens and fonts | `design/tokens.css`, self-hosted fonts, restyle `components/ui` (button 56 px variant, chip, segmented, field), remove dark mode | App looks like the token artboard, contrast check script passes for every text and background pair |
-| UI-02 | Chat spike | Find what the embedded chat accepts for theming; document in the ADR | Result written down, no code in `apps/agent` forked |
-| UI-03 | Shell and routing | Header (logo, nav, mode chip, server, state, ready, gear), router, bottom execution bar, `page` in the contract, chat stays mounted across pages | Six routes load, reload keeps the page, agent `navigate_ui` changes the page |
-| UI-04 | Prepare | Setup card, compact position and jog, 3D with overlays, assistant and workpiece panel | JONAS E2E passes on the new page |
-| UI-05 | Operate | Job card with progress and remaining time, camera, compact assistant, locked jog, leave-while-running banner | A running simulated job shows 64 % style header, jog is disabled with the reason |
-| UI-06 | Manual control | Large DRO with work and machine columns, large jog pad, step, feed, keys, go to X0 Y0, home | Jog E2E passes; keyboard jogging unchanged |
-| UI-07 | Job library | List, details, stepper, approvals card; remove the Jobs tab | Validate, request, approve, start works as before; approval invalidation tests unchanged |
-| UI-08 | Alarm and states | Alarm takeover, GRBL alarm table, disconnected and unknown states, console drawer, simulation panel | Injected alarm in simulation shows the banner with Unlock and Home; no motion control other than Unlock and Home is offered |
-| UI-09 | Tools page | Tool library, per-material table, tool setter, probe library, link from workpiece card | Tool and probe E2E pass; B-20 behaviour unchanged |
-| UI-10 | Artwork workspace | Full-screen page, split `artwork-panel.tsx` (1014 lines) into rail, canvas, properties, table; no IDEA items | Open DXF, change mode of a shape, create a job, all as today |
-| UI-11 | Responsive and polish | Compact density, drawer layouts at 900 to 1279 px, below 900 px, focus rings, touch targets, reduced motion | Screenshots at 1920, 1440, 1366 × 768, 1024 and 800 px reviewed; keyboard-only run of the JONAS flow |
-| UI-12 | Cleanup | Delete old panels and dead tokens, update README screenshots, `docs/architecture.md`, roadmap | No imports of removed files, docs match |
+| UI-01 | Tokens and fonts | `design/tokens.css`, self-hosted Inter and JetBrains Mono, restyle `components/ui` with 40 and 48 px sizes, remove dark mode | App uses the token values; contrast test passes for every text and background pair |
+| UI-02 | Chat theme | Section 6, steps 1 to 3 | Chat in light theme with teal send button and mint user bubble, or the gap recorded |
+| UI-03 | Shell and routing | Header, five-entry navigation with approval badge, mode menu, router, execution bar, `page` in the contract, chat mounted once | Six routes load; reload keeps the page; agent `navigate_ui` changes the page |
+| UI-04 | Prepare | Collapsing setup card, compact position and jog, 3D overlays, assistant, workpiece summary and editor | JONAS E2E passes at 1280 × 680 |
+| UI-05 | Operate | Job card with progress and remaining time, camera, compact assistant, locked jog, leave-while-running banner | A running simulated job shows progress; jog shows why it is locked |
+| UI-06 | Alarm and states | Alarm takeover with next step per code, disconnected and unknown states, console drawer, simulation panel | Injected alarm shows the banner with Unlock and Home; the console works in ALARM |
+| UI-07 | Jobs | List, details, stepper, approvals card; Jobs tab removed | Validate, request, approve, start work as before; approval invalidation tests unchanged |
+| UI-08 | Manual control | Large DRO with work and machine columns, large jog pad, step, feed, keys, go to X0 Y0, home | Jog E2E passes; keyboard jogging unchanged |
+| UI-09 | Tools | Tool library, per-material table, tool setter, probe library | Tool and probe E2E pass; B-20 behaviour unchanged |
+| UI-10 | CAM page | Split `artwork-panel.tsx` (1014 lines) into rail, canvas, properties and table drawer without behaviour change, then restyle | Open DXF, change the mode of a shape, create a job, all as today |
+| UI-11 | Polish | 1536 × 830 layout, focus rings, keyboard-only pass, reduced motion | Screenshots at 1280 × 680, 1536 × 830 and 1920 × 1080 reviewed; JONAS flow by keyboard only |
+| UI-12 | Cleanup | Delete old panels and dead tokens, README screenshots, `docs/architecture.md`, roadmap, B-14 | No imports of removed files; docs match |
 
-Order rationale: UI-01 to UI-04 deliver the main flow and carry the JONAS E2E. UI-05 and UI-08 touch
-safety-relevant display, so they go before the secondary pages. UI-10 is last among screens because it
-is the largest file and independent.
+Then CAM-01 to CAM-10 from section 5.
 
-## 6. Tests
+Order: UI-01 to UI-04 carry the main flow and the JONAS E2E. UI-05 and UI-06 change safety-relevant
+display, so they come before the other pages. UI-10 comes last among the pages because it is the
+largest file and independent of the others.
 
-- Playwright selectors use roles and names. These change: `tab Jobs` in `jonas.spec.ts`,
-  `tab Workpiece & tools` in `probe.spec.ts`, and the tab list in `workspace.spec.ts`. Update them in
-  the phase that moves the element, not at the end.
-- Add one visual smoke per page (screenshot at 1440 × 900, no pixel diff, only "renders without
-  console errors and shows the page heading").
-- A unit test over `tokens.css` checks the contrast ratio of the listed text and background pairs, so
-  the numbers in change 1 cannot regress.
-- Safety regression: an E2E that starts a job, navigates to every page, and checks Feed hold and
-  Software stop are visible and enabled on each.
+## 9. Paper status
 
-## 7. Risks
+Done in this pass:
 
-- The chat iframe may not follow the new look (change 14). The page around it still matches.
-- Moving jobs to a page changes where approvals appear. The header badge for pending approvals must
-  stay, otherwise an approval request from the agent can go unnoticed.
-- `artwork-panel.tsx` is 1014 lines with canvas hit testing. Split it without behaviour changes first,
-  restyle second.
-- The design is a single viewport. Phase UI-11 may find layouts that need a Paper revision.
+- 34 tokens in the file: colours with roles, fonts, text sizes, radii, control heights.
+- Feed override label fixed on all seven page artboards.
+- Alarm artboard: console text corrected.
+- Artwork and Tools artboards: 11 px labels raised to 12 px.
+- Artboard 09: Prepare at 1280 × 680 with the five-entry navigation, mode menu, collapsing setup,
+  compact jog, assistant with approval card, workpiece summary and the 64 px execution bar.
+
+Open, because Paper's weekly MCP limit stopped the work:
+
+- A copy of artboard 09 sits below it with the same name. It was going to become the CAM page at
+  laptop size. Delete it or finish it.
+- Artboards still to draw: CAM at 1280 × 680, Operate at 1280 × 680, the mode menu with the Switch
+  mode dialog, the console and simulation drawer.
+
+## 10. Tests
+
+- Playwright selectors use roles and names. These change: the `Jobs` tab in `jonas.spec.ts`,
+  `Workpiece & tools` in `probe.spec.ts`, the tab list in `workspace.spec.ts`. Update them in the
+  phase that moves the element.
+- A Playwright project at 1280 × 680 runs one smoke test per page: no console errors, page heading
+  visible, execution bar visible without scrolling.
+- A unit test over `tokens.css` checks the contrast of the text and background pairs.
+- Safety regression: start a simulated job, visit every page, and check that Feed hold and Software
+  stop are visible and enabled on each.
+
+## 11. Risks
+
+- AgentKit may not expose class names for the bubbles or the approval card. The chat then keeps
+  parts of its own look.
+- 1280 × 680 is tight for Operate: job card, camera, chat and jog all want the side columns. Draw it
+  in Paper before building UI-05.
+- `artwork-panel.tsx` has canvas hit testing in 1014 lines. Split first, restyle second.
+- Keyboard jogging listens on `window` (`position-panel.tsx:402`) once Keys is on. The CAM page will
+  want arrow keys to move shapes (CAM-09). UI-03 switches Keys off when the operator leaves Prepare
+  or Manual control, so a CAM arrow key never jogs.
