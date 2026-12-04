@@ -57,6 +57,8 @@ export interface Artwork {
   direction: 'as-drawn' | 'climb' | 'conventional';
   rampMm: number;
   arcs: boolean;
+  leadInMm: number;
+  startPoints: Record<string, [number, number][]>;
   partOrder: number[];
   copies: number[];
   toolPlan: {

@@ -294,6 +294,9 @@ function operationPaths(
         stockThicknessMm: spec.stock.thicknessMm,
         tabs: op.tabs,
         partOrder: op.partOrder,
+        startPoints: Object.fromEntries(
+          Object.entries(op.startPoints).map(([k, v]) => [Number(k), v as Point2[]]),
+        ),
         tabPoints: Object.fromEntries(
           Object.entries(op.tabPoints).map(([k, v]) => [Number(k), v as Point2[]]),
         ),
@@ -386,6 +389,24 @@ function applyDirection(path: CutPath, direction: 'as-drawn' | 'climb' | 'conven
     length += dist(path.points[i]!, path.points[i + 1]!);
   const tabs = path.tabs.map(([a, b]) => [length - b, length - a] as [number, number]).reverse();
   return { ...path, points, tabs };
+}
+
+/** Where the lead-in starts: `lead` mm from the contour start, on the waste side. */
+function leadInPoint(path: CutPath, lead: number): Point2 | null {
+  const pts = path.points;
+  if (lead <= 0 || !path.closed || !path.cutSide || path.drill || pts.length < 4) return null;
+  const a = pts[0]!;
+  const b = pts[1]!;
+  const len = dist(a, b);
+  if (len < 1e-9) return null;
+  const tx = (b[0] - a[0]) / len;
+  const ty = (b[1] - a[1]) / len;
+  const ccw = signedArea(pts) > 0;
+  // Counter-clockwise: the inside is on the left of the travel direction.
+  const wasteLeft = (path.cutSide === 'inside') === ccw;
+  const nx = wasteLeft ? -ty : ty;
+  const ny = wasteLeft ? tx : -tx;
+  return [a[0] + nx * lead, a[1] + ny * lead];
 }
 
 function orderPaths(paths: CutPath[]): CutPath[] {
@@ -560,6 +581,7 @@ export function generateJob(input: MachiningSpecInput): CamResult {
     let previousDepth = 0;
     const canRamp =
       cutting.rampMm > 0 && path.closed && !path.tabs && !path.drill && !path.singlePass;
+    const leadPoint = canRamp ? null : leadInPoint(path, cutting.leadInMm);
     for (const level of levels) {
       passes++;
       const here = pts[0];
@@ -614,6 +636,17 @@ export function generateJob(input: MachiningSpecInput): CamResult {
         rapidLength += 2 * previousDepth;
         lines.push(`G1 Z${fmt(-level)} F${fmt(cutting.plungeRateMmPerMin)}`);
         plungeLength += level - previousDepth + 0.5;
+      } else if (leadPoint) {
+        // Approach from the waste side: plunge away from the contour, then cut onto it.
+        if (previousDepth > 0) {
+          lines.push(`G0 Z${fmt(Math.min(1, safe))}`);
+          rapidLength += 2 * previousDepth;
+        }
+        lines.push(`G0 X${fmt(leadPoint[0])} Y${fmt(leadPoint[1])}`);
+        lines.push(`G1 Z${fmt(-level)} F${fmt(cutting.plungeRateMmPerMin)}`);
+        lines.push(`G1 X${fmt(here[0])} Y${fmt(here[1])} F${fmt(cutting.feedRateMmPerMin)}`);
+        cutLength += cutting.leadInMm;
+        plungeLength += level - previousDepth + (previousDepth === 0 ? Math.min(1, safe) : 0);
       } else {
         lines.push(`G1 Z${fmt(-level)} F${fmt(cutting.plungeRateMmPerMin)}`);
         plungeLength += level - previousDepth + (previousDepth === 0 ? Math.min(1, safe) : 0);

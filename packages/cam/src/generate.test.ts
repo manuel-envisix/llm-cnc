@@ -447,3 +447,59 @@ describe('CAM-05 drilling shapes', () => {
     expect(r.gcode.length).toBeLessThan(run('outline').gcode.length);
   });
 });
+
+describe('start point and lead-in', () => {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect x="5" y="5" width="30" height="30"/></svg>';
+  const run = (extra: { leadInMm?: number; startPoints?: Record<string, [number, number][]> }) =>
+    generateJob({
+      ...JONAS_DEMO_SPEC,
+      cutting: { ...JONAS_DEMO_SPEC.cutting, depthPerPassMm: 20, leadInMm: extra.leadInMm ?? 0 },
+      stock: {
+        ...JONAS_DEMO_SPEC.stock,
+        spoilboard: { thicknessMm: 10, cutThroughAllowanceMm: 1 },
+      },
+      operations: [
+        {
+          type: 'engrave-artwork',
+          svg,
+          widthMm: 40,
+          depthMm: 1,
+          regionModes: ['part'],
+          defaultMode: 'part',
+          startPoints: extra.startPoints ?? {},
+          stepoverPercent: 40,
+          overcutMm: 0.5,
+          tabs: { count: 0, widthMm: 6, heightMm: 2 },
+        },
+      ],
+    } as never);
+  const plungeIndex = (r: ReturnType<typeof run>) => r.gcode.findIndex((l) => /^G1 Z-/.test(l));
+
+  it('starts the contour at the vertex nearest to the chosen point', () => {
+    // Top right corner of the part is drawing (35, 35): work (132.5, 87.5) plus the tool radius.
+    const r = run({ startPoints: { '0': [[35, 35]] } });
+    const move = r.gcode.slice(plungeIndex(r)).find((l) => /^G1 X/.test(l))!;
+    const [, x, y] = /X([\d.]+) Y([\d.]+)/.exec(move)!;
+    expect(Number(x)).toBeGreaterThan(125);
+    expect(Number(y)).toBeGreaterThan(80);
+  });
+
+  it('plunges away from the part and cuts onto the contour with a lead-in', () => {
+    const plain = run({});
+    const lead = run({ leadInMm: 5 });
+    expect(lead.ok).toBe(true);
+    const at = plungeIndex(lead);
+    const approach = lead.gcode.slice(at - 1, at + 2);
+    expect(approach[0]).toMatch(/^G0 X/);
+    expect(approach[2]).toMatch(/^G1 X.* F800/);
+    // The plunge point lies 5 mm outside the contour start.
+    const [, px, py] = /X([\d.]+) Y([\d.]+)/.exec(approach[0]!)!;
+    const [, cx, cy] = /X([\d.]+) Y([\d.]+)/.exec(approach[2]!)!;
+    expect(Math.hypot(Number(px) - Number(cx), Number(py) - Number(cy))).toBeCloseTo(5, 1);
+    const away = (x: string, y: string) => Math.hypot(Number(x) - 117.5, Number(y) - 72.5);
+    expect(away(px!, py!)).toBeGreaterThan(away(cx!, cy!));
+    expect(hasErrors(interpret(lead.gcode))).toBe(false);
+    expect(plain.gcode.some((l) => l === approach[0])).toBe(false);
+  });
+});

@@ -42,6 +42,10 @@ export interface StagedArtwork {
   rampMm?: number | null;
   /** Circles as G2/G3 arcs (CAM-08). */
   arcs?: boolean | null;
+  /** Straight approach before a closed contour (mm); 0 or null plunges on the line. */
+  leadInMm?: number | null;
+  /** Start of the contours of a shape (shape index to one drawing point). */
+  startPoints?: Record<string, [number, number][]> | null;
   /** Cutting order of parts and cut-outs, as shape indexes (CAM-02). */
   partOrder?: number[] | null;
   /** Tabs placed by hand: shape index to drawing points (CAM-03). */
@@ -261,6 +265,8 @@ export class ArtworkService {
       direction?: 'as-drawn' | 'climb' | 'conventional' | undefined;
       rampMm?: number | undefined;
       arcs?: boolean | undefined;
+      leadInMm?: number | undefined;
+      startPoints?: Record<string, [number, number][]> | undefined;
       partOrder?: number[] | undefined;
       tabPoints?: Record<string, [number, number][]> | undefined;
       copies?: number[] | undefined;
@@ -280,6 +286,15 @@ export class ArtworkService {
     if (change.direction !== undefined) item.direction = change.direction;
     if (change.rampMm !== undefined) item.rampMm = change.rampMm;
     if (change.arcs !== undefined) item.arcs = change.arcs;
+    if (change.leadInMm !== undefined) item.leadInMm = change.leadInMm;
+    if (change.startPoints !== undefined) {
+      const next = { ...(item.startPoints ?? {}) };
+      for (const [shape, points] of Object.entries(change.startPoints)) {
+        if (points.length === 0) delete next[shape];
+        else next[shape] = points;
+      }
+      item.startPoints = next;
+    }
     if (change.tabPoints !== undefined) {
       const next = { ...(item.tabPoints ?? {}) };
       for (const [shape, points] of Object.entries(change.tabPoints)) {
@@ -312,6 +327,8 @@ export class ArtworkService {
       }
       // Tab points belong to the old size.
       if (item.widthMm !== change.widthMm && change.tabPoints === undefined) item.tabPoints = {};
+      if (item.widthMm !== change.widthMm && change.startPoints === undefined)
+        item.startPoints = {};
       item.widthMm = change.widthMm;
     }
     const { geometry, analysis, modes } = this.analyze(item, stock, tool);
@@ -409,6 +426,8 @@ export class ArtworkService {
       direction: item.direction ?? 'as-drawn',
       rampMm: item.rampMm ?? 0,
       arcs: item.arcs ?? false,
+      leadInMm: item.leadInMm ?? 0,
+      startPoints: item.startPoints ?? {},
       partOrder: this.partOrder(item, modes),
       tabPoints: item.tabPoints ?? {},
       copies: item.copies ?? [],
@@ -487,6 +506,7 @@ export class ArtworkService {
         direction: item.direction ?? 'as-drawn',
         rampMm: item.rampMm ?? 0,
         arcs: item.arcs ?? false,
+        leadInMm: item.leadInMm ?? 0,
       },
       operations: [
         {
@@ -501,6 +521,7 @@ export class ArtworkService {
           overcutMm: item.overcutMm ?? DEFAULT_OVERCUT_MM,
           partOrder: this.partOrder(item, modes),
           tabPoints: item.tabPoints ?? {},
+          startPoints: item.startPoints ?? {},
           copies: item.copies ?? [],
           layout: item.layout ?? {},
         },

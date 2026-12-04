@@ -430,6 +430,23 @@ export interface ArtworkCutOptions {
   partOrder?: readonly number[];
   /** Tab centres by hand: shape index to points in drawing coordinates (CAM-03). */
   tabPoints?: Readonly<Record<number, readonly Pt[]>>;
+  /** Where a shape's contours start: shape index to a point in drawing coordinates. */
+  startPoints?: Readonly<Record<number, readonly Pt[]>>;
+}
+
+/** Turns a closed loop so it starts at the vertex nearest to `at` (no change without a point). */
+export function startLoopAt(loop: Pt[], at: Pt | undefined): Pt[] {
+  if (!at || loop.length < 4) return loop;
+  const ring = loop.slice(0, -1);
+  let best = 0;
+  let bestDist = Infinity;
+  ring.forEach(([x, y], i) => {
+    const d = Math.hypot(x - at[0], y - at[1]);
+    if (d < bestDist) [best, bestDist] = [i, d];
+  });
+  if (best === 0) return loop;
+  const turned = [...ring.slice(best), ...ring.slice(0, best)];
+  return [...turned, turned[0]!];
 }
 
 export function artworkToolpaths(
@@ -486,7 +503,13 @@ export function artworkToolpaths(
     }
     if (mode === 'outline') {
       for (const loop of region.loops) {
-        paths.push({ points: loop, closed: true, depthMm, stage: base, singlePass: false });
+        paths.push({
+          points: startLoopAt(loop, options.startPoints?.[region.index]?.[0]),
+          closed: true,
+          depthMm,
+          stage: base,
+          singlePass: false,
+        });
       }
       continue;
     }
@@ -661,7 +684,8 @@ function cutOut(
     }
     return { tabs: intervals, tabTopDepthMm: tabTop };
   };
-  const contour = (loop: Pt[], order: number, held: boolean, cutSide: 'outside' | 'inside') =>
+  const contour = (raw: Pt[], order: number, held: boolean, cutSide: 'outside' | 'inside') => {
+    const loop = startLoopAt(raw, options.startPoints?.[region.index]?.[0]);
     paths.push({
       cutSide,
       points: loop,
@@ -672,6 +696,7 @@ function cutOut(
       through: true,
       ...(held ? withTabs(loop) : {}),
     });
+  };
 
   const [outer, ...holes] = region.loops;
   if (!outer) return;

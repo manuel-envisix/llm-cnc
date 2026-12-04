@@ -212,17 +212,20 @@ const DIRECTIONS = [
 export function PathOptions({
   direction,
   rampMm,
+  leadInMm,
   arcs,
   busy,
   onChange,
 }: {
   direction: Artwork['direction'];
   rampMm: number;
+  leadInMm: number;
   arcs: boolean;
   busy: boolean;
   onChange(change: Record<string, unknown>): void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
+  const [leadDraft, setLeadDraft] = useState<string | null>(null);
   return (
     <fieldset className="grid grid-cols-2 gap-2 rounded border p-2" aria-label="Path options">
       <legend className="px-1 text-[11px] font-semibold text-muted-foreground">Path</legend>
@@ -261,6 +264,26 @@ export function PathOptions({
             setDraft(null);
             if (raw !== null && Number.isFinite(v) && v >= 0 && v <= 100 && v !== rampMm)
               onChange({ rampMm: v });
+          }}
+        />
+      </label>
+      <label
+        className="space-y-0.5"
+        title="Straight approach on the waste side before a closed contour is cut, instead of plunging on the line. 0 plunges on the line. Check the toolpath preview: the approach does not look at neighbouring shapes."
+      >
+        <span className="text-[11px] text-muted-foreground">Lead-in (mm)</span>
+        <Input
+          className="font-mono"
+          inputMode="decimal"
+          disabled={busy}
+          value={leadDraft ?? String(leadInMm)}
+          onChange={(e) => setLeadDraft(e.target.value)}
+          onBlur={() => {
+            const v = Number(leadDraft);
+            const raw = leadDraft;
+            setLeadDraft(null);
+            if (raw !== null && Number.isFinite(v) && v >= 0 && v <= 50 && v !== leadInMm)
+              onChange({ leadInMm: v });
           }}
         />
       </label>

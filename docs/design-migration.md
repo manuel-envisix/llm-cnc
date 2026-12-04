@@ -139,10 +139,10 @@ chat and MCP can do the same as the page.
 | CAM-01 | Toolpath preview on the 2D canvas: tool centre lines, direction arrows, rapids, from the server preview | UI-10 | Done. The Toolpath button shows the preview of the linked job. Tabs are not drawn. |
 | CAM-02 | Order of operations editable, today fixed: engraving, then per part holes before outside | CAM-01 | Done for parts and cut-outs (`partOrder`). Engraving still comes first and the holes of a part still come before its outside. |
 | CAM-03 | Tabs placed by hand on the contour (B-19 open item) | CAM-01 | Done (`tabPoints`, Place tabs on the canvas). |
-| CAM-04 | Start point and cut direction per contour, climb or conventional | CAM-01 | Cut direction done (`direction`). The start point is not editable. |
+| CAM-04 | Start point and cut direction per contour, climb or conventional | CAM-01 | Done: cut direction (`direction`) and start point per shape (`startPoints`, Set start on the canvas). |
 | CAM-05 | Drilling as an operation for holes, with peck depth | | Done: operation in the spec and the Drill mode for shapes. |
 | CAM-06 | DXF layers: show them and assign a mode per layer | | Done (`layerModes`). |
-| CAM-07 | Ramped plunge and lead-in (B-19 open item) | | Ramp done (`rampMm`). No lead-in. |
+| CAM-07 | Ramped plunge and lead-in (B-19 open item) | | Done: ramp (`rampMm`) and straight lead-in from the waste side (`leadInMm`). |
 | CAM-08 | Arc output as G2 and G3 instead of short lines (B-19 open item) | validation of arcs | Done for circles (`arcs`). Other contours stay short lines. |
 | CAM-09 | Move, rotate and copy parts on the stock by hand | | Done with number fields (`layout`, `copies`). No dragging on the canvas. |
 | CAM-10 | More than one tool per job | guided tool change, ADR-0005 | Open. The page tells the operator when a drawing needs two tools and how to cut it as two jobs. A single job with a tool change needs the guided tool change workflow. |

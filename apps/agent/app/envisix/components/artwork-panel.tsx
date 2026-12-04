@@ -22,7 +22,7 @@ export function ArtworkPanel() {
   const [widthDraft, setWidthDraft] = useState<string | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   const [showPath, setShowPath] = useState(false);
-  const [placing, setPlacing] = useState(false);
+  const [placing, setPlacing] = useState<'tabs' | 'start' | null>(null);
   /** Earlier mode sets of this artwork (GUI changes), newest last — for Undo. */
   const [history, setHistory] = useState<{ artworkId: string; modes: Mode[] }[]>([]);
   const tool = state?.workspace.installedTool ?? null;
@@ -139,6 +139,7 @@ export function ArtworkPanel() {
   /** Click on the canvas while placing tabs: the click becomes a tab centre of the part under it. */
   const placeTab = (e: ReactMouseEvent<SVGSVGElement>) => {
     if (!placing) return;
+    const starting = placing === 'start';
     const svg = e.currentTarget;
     const m = svg.getScreenCTM();
     if (!m) return;
@@ -148,7 +149,7 @@ export function ArtworkPanel() {
     const hit = data.shapes
       .filter(
         (s) =>
-          THROUGH.includes(s.mode) &&
+          (starting ? s.mode !== 'skip' && s.mode !== 'vcarve' : THROUGH.includes(s.mode)) &&
           x >= s.bounds[0] &&
           x <= s.bounds[2] &&
           y >= s.bounds[1] &&
@@ -160,7 +161,8 @@ export function ArtworkPanel() {
           (b.bounds[2] - b.bounds[0]) * (b.bounds[3] - b.bounds[1]),
       )[0];
     if (!hit) return;
-    void update({ tabPoints: { [hit.index]: [...(data.tabPoints[hit.index] ?? []), [x, y]] } });
+    if (starting) void update({ startPoints: { [hit.index]: [[x, y]] } });
+    else void update({ tabPoints: { [hit.index]: [...(data.tabPoints[hit.index] ?? []), [x, y]] } });
   };
   const clearTabs = () =>
     void update({ tabPoints: Object.fromEntries(Object.keys(data.tabPoints).map((k) => [k, []])) });
@@ -222,15 +224,24 @@ export function ArtworkPanel() {
         </span>
         <Button
           size="sm"
-          variant={placing ? 'secondary' : 'ghost'}
+          variant={placing === 'tabs' ? 'secondary' : 'ghost'}
           disabled={data.tabs.count <= 0 || !data.shapes.some((s) => THROUGH.includes(s.mode))}
-          aria-pressed={placing}
-          onClick={() => setPlacing((v) => !v)}
+          aria-pressed={placing === 'tabs'}
+          onClick={() => setPlacing((v) => (v === 'tabs' ? null : 'tabs'))}
           title="Click on a part to put a tab there. Without a tab the tabs sit evenly spaced."
         >
           Place tabs
         </Button>
-        {placing && Object.keys(data.tabPoints).length > 0 && (
+        <Button
+          size="sm"
+          variant={placing === 'start' ? 'secondary' : 'ghost'}
+          aria-pressed={placing === 'start'}
+          onClick={() => setPlacing((v) => (v === 'start' ? null : 'start'))}
+          title="Click on a shape to make its contours start at the corner nearest to the click."
+        >
+          Set start
+        </Button>
+        {placing === 'tabs' && Object.keys(data.tabPoints).length > 0 && (
           <Button size="sm" variant="ghost" onClick={clearTabs} title="Back to evenly spaced tabs">
             Clear tabs
           </Button>
@@ -295,6 +306,21 @@ export function ArtworkPanel() {
                   cy={y}
                   r={Math.max(1, groove * 0.6)}
                   fill="oklch(0.62 0.17 250)"
+                  stroke="white"
+                  strokeWidth={0.4}
+                  pointerEvents="none"
+                />
+              ))}
+            {Object.values(data.startPoints)
+              .flat()
+              .map(([x, y], i) => (
+                <rect
+                  key={`start-${i}`}
+                  x={x - Math.max(1, groove * 0.5)}
+                  y={y - Math.max(1, groove * 0.5)}
+                  width={Math.max(2, groove)}
+                  height={Math.max(2, groove)}
+                  fill="var(--env-hold, #f59e0b)"
                   stroke="white"
                   strokeWidth={0.4}
                   pointerEvents="none"
@@ -547,6 +573,7 @@ export function ArtworkPanel() {
       <PathOptions
         direction={data.direction}
         rampMm={data.rampMm}
+        leadInMm={data.leadInMm}
         arcs={data.arcs}
         busy={busy}
         onChange={(change) => void update(change)}

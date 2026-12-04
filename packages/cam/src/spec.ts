@@ -125,6 +125,10 @@ export const OperationSchema = z.discriminatedUnion('type', [
         }),
       )
       .default({}),
+    /** Start of the contours of a shape, by shape index: one point in drawing coordinates. */
+    startPoints: z
+      .record(z.string(), z.array(z.tuple([z.number(), z.number()])).max(1))
+      .default({}),
     /** Tab centres placed by hand, by shape index: points in drawing coordinates (mm, Y up). */
     tabPoints: z.record(z.string(), z.array(z.tuple([z.number(), z.number()])).max(50)).default({}),
     stepoverPercent: z.number().min(10).max(90).default(40),
@@ -188,6 +192,8 @@ export const MachiningSpecSchema = z.object({
      * plunging straight. 0 plunges straight. Open paths, tabs and drilling always plunge.
      */
     rampMm: z.number().min(0).max(100).default(0),
+    /** Straight approach on the waste side before cutting a closed contour; 0 plunges on the line. */
+    leadInMm: z.number().min(0).max(50).default(0),
     /** Full circles (contours of circles) as one G2 or G3 arc instead of short lines. */
     arcs: z.boolean().default(false),
   }),
