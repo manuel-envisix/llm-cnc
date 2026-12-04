@@ -64,6 +64,8 @@ export interface ArtworkRegion {
   maxX: number;
   maxY: number;
   areaMm2: number;
+  /** DXF layer of the outer outline (null for drawings without layers). */
+  layer: string | null;
 }
 
 export interface ArtworkGeometry {
@@ -106,13 +108,16 @@ export function artworkGeometry(svg: string, widthMm: number): ArtworkGeometry {
   const scale = w > 0 ? widthMm / w : 1;
   const loops: Pt[][] = [];
   const lines: Pt[][] = [];
-  for (const pl of parsed.polylines) {
+  const loopLayers: (string | null)[] = [];
+  for (const [pi, pl] of parsed.polylines.entries()) {
     const pts = pl.map(([x, y]): Pt => [(x - parsed.minX) * scale, (y - parsed.minY) * scale]);
     const first = pts[0]!;
     const last = pts[pts.length - 1]!;
     const closed = pts.length > 3 && Math.hypot(first[0] - last[0], first[1] - last[1]) < 1e-6;
-    if (closed && Math.abs(signedArea(pts)) > 1e-6) loops.push(close(pts));
-    else lines.push(pts);
+    if (closed && Math.abs(signedArea(pts)) > 1e-6) {
+      loops.push(close(pts));
+      loopLayers.push(parsed.layers[pi] ?? null);
+    } else lines.push(pts);
   }
 
   // Nesting depth: even = outer outline of a region, odd = hole of its smallest container.
@@ -145,7 +150,12 @@ export function artworkGeometry(svg: string, widthMm: number): ArtworkGeometry {
       const regionLoops = [loops[i]!, ...(holesOf.get(i) ?? []).map((h) => loops[h]!)];
       const b = boxes[i]!;
       const holeArea = (holesOf.get(i) ?? []).reduce((a, h) => a + areas[h]!, 0);
-      return { loops: regionLoops, ...b, areaMm2: areas[i]! - holeArea };
+      return {
+        loops: regionLoops,
+        ...b,
+        areaMm2: areas[i]! - holeArea,
+        layer: loopLayers[i] ?? null,
+      };
     })
     // Reading order: left to right, then top to bottom.
     .sort((a, b) => Math.round(a.minX) - Math.round(b.minX) || b.maxY - a.maxY)

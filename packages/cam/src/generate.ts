@@ -33,6 +33,8 @@ export interface CutPath {
   tabTopDepthMm?: number;
   /** Where the tool runs relative to the closed loop it follows; used for the cut direction. */
   cutSide?: 'outside' | 'inside';
+  /** The path is a full circle; with `cutting.arcs` it is cut as one G2 or G3 arc. */
+  circle?: { cx: number; cy: number; r: number };
   /** A drilled hole: one point, pecked, retracting between pecks. */
   drill?: boolean;
   /** Depth of one peck (drill paths); the job's depth per pass when omitted. */
@@ -202,6 +204,9 @@ function operationPaths(
           depthMm: op.depthMm,
           operation: index,
           ...(op.side === 'on' ? {} : { cutSide: op.side }),
+          ...(op.shape.kind === 'circle'
+            ? { circle: { cx: op.shape.cxMm, cy: op.shape.cyMm, r: op.shape.radiusMm + offset } }
+            : {}),
         },
       ];
     }
@@ -372,7 +377,8 @@ function applyDirection(path: CutPath, direction: 'as-drawn' | 'climb' | 'conven
   if (!path.tabs) return { ...path, points };
   // Tab intervals are arc lengths from the start; the reversed loop starts at the same point.
   let length = 0;
-  for (let i = 0; i + 1 < path.points.length; i++) length += dist(path.points[i]!, path.points[i + 1]!);
+  for (let i = 0; i + 1 < path.points.length; i++)
+    length += dist(path.points[i]!, path.points[i + 1]!);
   const tabs = path.tabs.map(([a, b]) => [length - b, length - a] as [number, number]).reverse();
   return { ...path, points, tabs };
 }
@@ -577,7 +583,6 @@ export function generateJob(input: MachiningSpecInput): CamResult {
               pts[i]![1] + (pts[i + 1]![1] - pts[i]![1]) * t,
             ];
             k = i;
-            acc = rampLen;
             lines.push(
               `G1 X${fmt(end[0])} Y${fmt(end[1])} Z${fmt(-level)} F${fmt(cutting.plungeRateMmPerMin)}`,
             );
@@ -616,7 +621,22 @@ export function generateJob(input: MachiningSpecInput): CamResult {
           ? path.tabTopDepthMm
           : null;
       let z = level;
-      const cutMoves = ramped ? moves : lift === null ? plainMoves(pts) : tabMoves(pts, path.tabs!);
+      const arcCircle = cutting.arcs && !ramped && !path.tabs ? path.circle : undefined;
+      if (arcCircle) {
+        // One full-circle arc from the start point (angle 0). Counter-clockwise is G3.
+        const ccw = signedArea(pts) > 0;
+        lines.push(
+          `${ccw ? 'G3' : 'G2'} X${fmt(pts[0]![0])} Y${fmt(pts[0]![1])} I${fmt(-arcCircle.r)} J0 F${fmt(cutting.feedRateMmPerMin)}`,
+        );
+        cutLength += 2 * Math.PI * arcCircle.r;
+      }
+      const cutMoves = arcCircle
+        ? []
+        : ramped
+          ? moves
+          : lift === null
+            ? plainMoves(pts)
+            : tabMoves(pts, path.tabs!);
       for (const move of cutMoves) {
         const want = move.onTab && lift !== null ? lift : level;
         if (Math.abs(want - z) > 1e-9) {

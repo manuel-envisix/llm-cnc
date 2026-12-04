@@ -170,6 +170,8 @@ export const MachiningSpecSchema = z.object({
      * plunging straight. 0 plunges straight. Open paths, tabs and drilling always plunge.
      */
     rampMm: z.number().min(0).max(100).default(0),
+    /** Full circles (contours of circles) as one G2 or G3 arc instead of short lines. */
+    arcs: z.boolean().default(false),
   }),
   operations: z.array(OperationSchema).min(1).max(20),
 });

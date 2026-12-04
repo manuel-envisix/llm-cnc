@@ -7,7 +7,7 @@ import { api } from '@/envisix/lib/api';
 import { cn } from '@/envisix/lib/utils';
 import { useStore } from '@/envisix/state/store';
 import { ALL_MODES, MODE_HINT, MODE_LABEL, THROUGH, type Artwork, type Mode, type Shape } from '@/envisix/components/artwork/model';
-import { CutThrough, CuttingOverrides, PathOptions, fmt, mergeGeometry } from '@/envisix/components/artwork/cutting-controls';
+import { CutThrough, CuttingOverrides, LayerModes, PathOptions, fmt, mergeGeometry } from '@/envisix/components/artwork/cutting-controls';
 import { ModePatterns, ShapePath, Swatch } from '@/envisix/components/artwork/shape-view';
 import { useImageOpen } from '@/envisix/components/artwork/use-image-open';
 
@@ -445,9 +445,12 @@ export function ArtworkPanel() {
         />
       )}
 
+      <LayerModes artwork={data} busy={busy} onChange={(change) => void update(change)} />
+
       <PathOptions
         direction={data.direction}
         rampMm={data.rampMm}
+        arcs={data.arcs}
         busy={busy}
         onChange={(change) => void update(change)}
       />

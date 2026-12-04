@@ -538,7 +538,7 @@ export const ACTIONS = {
     name: 'update_artwork',
     title: 'Set artwork shape modes',
     description:
-      'Choose how each shape of the artwork is cut: outline (tool follows the line), pocket (inside cleared, exact outer edge), vcarve (V-bit; depth follows the shape width, sharp corners), skip, or cut through the stock (needs a spoilboard): part (cut out along the outside with tabs; its holes are milled out completely first so no waste comes loose), part-open (holes only cut along their edge; the waste falls out) or cutout (remove the shape from the stock, with tabs). tabs {count, widthMm, heightMm} and overcutMm (how far into the spoilboard) apply to cutting through. direction (as-drawn, climb or conventional, for a clockwise spindle) sets the cut direction of part, cut-out and hole contours. rampMm lets the tool ramp down along closed contours instead of plunging straight (0 = plunge). Set all shapes at once with allModes, apply the suggestions with useSuggestions, or set single shapes with modes {"<shape index>": mode} (indexes from get_artwork, 0-based). Also sets the depth (max depth for V-carving) and width. Does not create the job: call create_engraving_job afterwards.',
+      'Choose how each shape of the artwork is cut: outline (tool follows the line), pocket (inside cleared, exact outer edge), vcarve (V-bit; depth follows the shape width, sharp corners), skip, or cut through the stock (needs a spoilboard): part (cut out along the outside with tabs; its holes are milled out completely first so no waste comes loose), part-open (holes only cut along their edge; the waste falls out) or cutout (remove the shape from the stock, with tabs). tabs {count, widthMm, heightMm} and overcutMm (how far into the spoilboard) apply to cutting through. direction (as-drawn, climb or conventional, for a clockwise spindle) sets the cut direction of part, cut-out and hole contours. rampMm lets the tool ramp down along closed contours instead of plunging straight (0 = plunge). arcs cuts circles as one G2 or G3 arc instead of short lines. Set all shapes at once with allModes, all shapes of a DXF layer with layerModes {"<layer>": mode} (layers are listed by get_artwork), apply the suggestions with useSuggestions, or set single shapes with modes {"<shape index>": mode} (indexes from get_artwork, 0-based). Also sets the depth (max depth for V-carving) and width. Does not create the job: call create_engraving_job afterwards.',
     safety: 'write',
     schema: z.object({
       tabs: z
@@ -548,9 +548,11 @@ export const ACTIONS = {
           heightMm: z.number().positive().max(50).optional(),
         })
         .optional(),
+      layerModes: z.record(z.string().min(1).max(255), regionMode).optional(),
       overcutMm: z.number().min(0).max(3).optional(),
       direction: z.enum(['as-drawn', 'climb', 'conventional']).optional(),
       rampMm: z.number().min(0).max(100).optional(),
+      arcs: z.boolean().optional(),
       depthPerPassMm: z
         .number()
         .positive()

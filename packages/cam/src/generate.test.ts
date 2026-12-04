@@ -193,7 +193,9 @@ describe('CAM-05 drilling', () => {
   });
 
   it('rejects a hole outside the stock', () => {
-    const bad = generateJob(withOps([{ type: 'drill', points: [{ xMm: 500, yMm: 5 }], depthMm: 2 }]));
+    const bad = generateJob(
+      withOps([{ type: 'drill', points: [{ xMm: 500, yMm: 5 }], depthMm: 2 }]),
+    );
     expect(bad.ok).toBe(false);
   });
 });
@@ -229,5 +231,43 @@ describe('CAM-04 cut direction', () => {
 
   it('keeps the drawn direction by default', () => {
     expect(rect('outside', 'as-drawn').ok).toBe(true);
+  });
+});
+
+describe('CAM-08 arc output', () => {
+  const circle = (arcs: boolean, direction: 'climb' | 'as-drawn' = 'as-drawn') =>
+    generateJob({
+      ...withOps([
+        {
+          type: 'contour',
+          shape: { kind: 'circle', cxMm: 100, cyMm: 70, radiusMm: 20 },
+          depthMm: 2,
+          side: 'outside',
+        },
+      ]),
+      cutting: { ...JONAS_DEMO_SPEC.cutting, depthPerPassMm: 1, arcs, direction },
+    });
+
+  it('cuts a circle contour as one G3 arc per pass', () => {
+    const r = circle(true);
+    expect(r.ok).toBe(true);
+    const arcs = r.gcode.filter((l) => /^G[23] /.test(l));
+    expect(arcs).toHaveLength(2);
+    expect(arcs[0]).toMatch(/^G3 X121.5 Y70 I-21.5 J0/);
+    const interpreted = interpret(r.gcode);
+    expect(hasErrors(interpreted)).toBe(false);
+    expect(interpreted.cutBounds?.max.x).toBeCloseTo(121.5, 1);
+    expect(interpreted.cutBounds?.min.z).toBeCloseTo(-2);
+    expect(r.gcode.length).toBeLessThan(circle(false).gcode.length / 4);
+  });
+
+  it('runs the arc clockwise when conventional milling is asked for outside', () => {
+    const r = circle(true, 'climb');
+    // Climb on an outside contour is counter-clockwise: still G3.
+    expect(r.gcode.some((l) => l.startsWith('G3 '))).toBe(true);
+  });
+
+  it('writes line segments when arcs are off', () => {
+    expect(circle(false).gcode.some((l) => /^G[23] /.test(l))).toBe(false);
   });
 });

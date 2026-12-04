@@ -2,7 +2,7 @@ import { AlertTriangle } from 'lucide-react';
 import { cuttingData } from '@envisix/shared';
 import { useState } from 'react';
 import { Input } from '@/envisix/components/ui/input';
-import type { Artwork, Shape, Tabs } from '@/envisix/components/artwork/model';
+import { ALL_MODES, MODE_LABEL, type Artwork, type Shape, type Tabs } from '@/envisix/components/artwork/model';
 
 /** update_artwork returns no geometry; keep the outlines already loaded. */
 export function mergeGeometry(next: Shape[], previous: Shape[]): Shape[] {
@@ -212,11 +212,13 @@ const DIRECTIONS = [
 export function PathOptions({
   direction,
   rampMm,
+  arcs,
   busy,
   onChange,
 }: {
   direction: Artwork['direction'];
   rampMm: number;
+  arcs: boolean;
   busy: boolean;
   onChange(change: Record<string, unknown>): void;
 }) {
@@ -262,6 +264,63 @@ export function PathOptions({
           }}
         />
       </label>
+      <label
+        className="col-span-2 flex items-center gap-2 text-sm"
+        title="Circles are cut as one G2 or G3 arc per pass instead of many short lines."
+      >
+        <input
+          type="checkbox"
+          disabled={busy}
+          checked={arcs}
+          onChange={(e) => onChange({ arcs: e.target.checked })}
+        />
+        Circles as arcs (G2/G3)
+      </label>
+    </fieldset>
+  );
+}
+
+/** One mode for every shape of a DXF layer (CAM-06). Only shown for drawings with layers. */
+export function LayerModes({
+  artwork,
+  busy,
+  onChange,
+}: {
+  artwork: Artwork;
+  busy: boolean;
+  onChange(change: Record<string, unknown>): void;
+}) {
+  if (artwork.layers.length === 0) return null;
+  return (
+    <fieldset className="space-y-1 rounded border p-2" aria-label="DXF layers">
+      <legend className="px-1 text-[11px] font-semibold text-muted-foreground">Layers</legend>
+      {artwork.layers.map((layer) => {
+        const modes = new Set(
+          artwork.shapes.filter((s) => s.layer === layer.name).map((s) => s.mode),
+        );
+        const current = modes.size === 1 ? [...modes][0]! : '';
+        return (
+          <label key={layer.name} className="flex items-center gap-2 text-xs">
+            <span className="min-w-0 flex-1 truncate" title={layer.name}>
+              {layer.name} <span className="font-mono text-muted-foreground">{layer.shapes}</span>
+            </span>
+            <select
+              aria-label={`Mode of layer ${layer.name}`}
+              className="h-8 rounded-md border bg-background px-2 text-xs"
+              disabled={busy}
+              value={current}
+              onChange={(e) => onChange({ layerModes: { [layer.name]: e.target.value } })}
+            >
+              {current === '' && <option value="">Mixed</option>}
+              {ALL_MODES.map((mode) => (
+                <option key={mode} value={mode}>
+                  {MODE_LABEL[mode]}
+                </option>
+              ))}
+            </select>
+          </label>
+        );
+      })}
     </fieldset>
   );
 }

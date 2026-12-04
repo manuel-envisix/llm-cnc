@@ -8,6 +8,8 @@ import type { Point2 } from './stroke-font.ts';
  */
 export interface SvgPolylines {
   polylines: Point2[][];
+  /** `data-layer` of the element each polyline came from (null when it has none). */
+  layers: (string | null)[];
   minX: number;
   minY: number;
   maxX: number;
@@ -176,8 +178,11 @@ export function parsePathData(d: string): Point2[][] {
 
 export function svgToPolylines(svg: string): SvgPolylines {
   const polylines: Point2[][] = [];
+  const layers: (string | null)[] = [];
   const tags = svg.match(/<(path|line|polyline|polygon|rect|circle|ellipse)\b[^>]*>/gi) ?? [];
   for (const tag of tags) {
+    const before = polylines.length;
+    const layer = attrText(tag, 'data-layer');
     const name = /^<(\w+)/.exec(tag)?.[1]?.toLowerCase();
     if (name === 'path') {
       const d = attrText(tag, 'd');
@@ -216,6 +221,7 @@ export function svgToPolylines(svg: string): SvgPolylines {
       if (rx > 0 && ry > 0)
         polylines.push(ellipse(attr(tag, 'cx') ?? 0, attr(tag, 'cy') ?? 0, rx, ry));
     }
+    while (layers.length < polylines.length) layers.push(polylines.length > before ? layer : null);
   }
   if (polylines.length === 0) throw new Error('SVG contains no supported geometry');
   // Flip Y (SVG Y points down).
@@ -232,5 +238,5 @@ export function svgToPolylines(svg: string): SvgPolylines {
       maxY = Math.max(maxY, y);
     }
   }
-  return { polylines: flipped, minX, minY, maxX, maxY };
+  return { polylines: flipped, layers, minX, minY, maxX, maxY };
 }

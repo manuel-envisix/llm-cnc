@@ -107,6 +107,52 @@ it('passes cut direction and ramp from the artwork to the G-code and validates i
   expect(errors).toEqual(['WORK_OFFSET_UNKNOWN']);
 });
 
+it('sets the mode of all shapes on a DXF layer', async () => {
+  const h = harness();
+  const square = (layer: string, x: number) =>
+    ['0', 'LWPOLYLINE', '8', layer, '90', '4', '70', '1']
+      .concat(
+        [
+          [x, 0],
+          [x + 20, 0],
+          [x + 20, 20],
+          [x, 20],
+        ].flatMap(([px, py]) => ['10', String(px), '20', String(py)]),
+      )
+      .join('\n');
+  const dxf = [
+    '0',
+    'SECTION',
+    '2',
+    'ENTITIES',
+    square('PARTS', 0),
+    square('MARKS', 40),
+    square('MARKS', 80),
+    '0',
+    'ENDSEC',
+    '0',
+    'EOF',
+  ].join('\n');
+  const staged = await h.act('stage_engraving_artwork', { name: 'Layers', dxf });
+  expect(staged.status).toBe(200);
+  const view = (
+    await h.act('update_artwork', {
+      allModes: 'outline',
+      layerModes: { PARTS: 'skip' },
+    })
+  ).json;
+  expect(view.layers).toEqual([
+    { name: 'PARTS', shapes: 1 },
+    { name: 'MARKS', shapes: 2 },
+  ]);
+  const byLayer = Object.fromEntries(
+    view.shapes.map((x: { layer: string; mode: string }) => [x.layer, x.mode]),
+  );
+  expect(byLayer).toEqual({ PARTS: 'skip', MARKS: 'outline' });
+  const bad = await h.act('update_artwork', { layerModes: { NOPE: 'skip' } });
+  expect(bad.json.error).toBe('LAYER_UNKNOWN');
+});
+
 it('lets GUI and agent choose modes per shape, update the job and guard the V-bit angle', async () => {
   const h = harness();
   // A wide bar (pocketable with 3 mm) and a thin bar (too narrow for a pocket).

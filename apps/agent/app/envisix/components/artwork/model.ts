@@ -15,6 +15,7 @@ export interface Shape {
   label: string;
   mode: Mode;
   suggestedMode: Mode;
+  layer: string | null;
   strokeWidthMm: number;
   maxWidthMm: number;
   minGapMm: number | null;
@@ -43,8 +44,10 @@ export interface Artwork {
   source: 'image' | 'dxf';
   tabs: Tabs;
   overcutMm: number;
+  layers: { name: string; shapes: number }[];
   direction: 'as-drawn' | 'climb' | 'conventional';
   rampMm: number;
+  arcs: boolean;
   depthRequired: boolean;
   /** Job overrides; null = the tool and material setting. */
   depthPerPassMm?: number | null;

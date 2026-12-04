@@ -38,6 +38,8 @@ export interface StagedArtwork {
   direction?: 'as-drawn' | 'climb' | 'conventional' | null;
   /** Ramp length for plunging along closed contours (CAM-07); null = plunge straight. */
   rampMm?: number | null;
+  /** Circles as G2/G3 arcs (CAM-08). */
+  arcs?: boolean | null;
   /** Depth per pass for this job; null = the tool and material setting. */
   depthPerPassMm?: number | null;
   /** Cutting feed for this job; null = the tool and material setting. */
@@ -217,6 +219,7 @@ export class ArtworkService {
       allModes?: RegionMode | undefined;
       useSuggestions?: boolean | undefined;
       modes?: Record<string, RegionMode> | undefined;
+      layerModes?: Record<string, RegionMode> | undefined;
       depthMm?: number | undefined;
       widthMm?: number | undefined;
       name?: string | undefined;
@@ -230,6 +233,7 @@ export class ArtworkService {
       overcutMm?: number | undefined;
       direction?: 'as-drawn' | 'climb' | 'conventional' | undefined;
       rampMm?: number | undefined;
+      arcs?: boolean | undefined;
       depthPerPassMm?: number | null | undefined;
       feedRateMmPerMin?: number | null | undefined;
     },
@@ -244,6 +248,7 @@ export class ArtworkService {
     if (change.overcutMm !== undefined) item.overcutMm = change.overcutMm;
     if (change.direction !== undefined) item.direction = change.direction;
     if (change.rampMm !== undefined) item.rampMm = change.rampMm;
+    if (change.arcs !== undefined) item.arcs = change.arcs;
     if (change.depthPerPassMm !== undefined) item.depthPerPassMm = change.depthPerPassMm;
     if (change.feedRateMmPerMin !== undefined) item.feedRateMmPerMin = change.feedRateMmPerMin;
     if (change.depthMm !== undefined) item.depthMm = change.depthMm;
@@ -271,6 +276,18 @@ export class ArtworkService {
       }
       next[i] = mode;
     }
+    const known = new Set(geometry.regions.map((r) => r.layer).filter((l) => l !== null));
+    for (const [layer, mode] of Object.entries(change.layerModes ?? {})) {
+      if (!known.has(layer)) {
+        throw new ArtworkError(
+          'LAYER_UNKNOWN',
+          `Layer "${layer}" does not exist (${[...known].join(', ') || 'the drawing has no layers'})`,
+        );
+      }
+      geometry.regions.forEach((r) => {
+        if (r.layer === layer) next[r.index] = mode;
+      });
+    }
     item.modes = next;
     this.save();
   }
@@ -290,6 +307,7 @@ export class ArtworkService {
       overcutMm: item.overcutMm ?? DEFAULT_OVERCUT_MM,
       direction: item.direction ?? 'as-drawn',
       rampMm: item.rampMm ?? 0,
+      arcs: item.arcs ?? false,
       /** Job overrides; null = the tool and material setting. */
       depthPerPassMm: item.depthPerPassMm ?? null,
       feedRateMmPerMin: item.feedRateMmPerMin ?? null,
@@ -303,6 +321,13 @@ export class ArtworkService {
       tool,
       defaultMode: this.defaultMode(tool, item),
       recommendations: analysis.recommendations,
+      /** DXF layers with their shape counts (empty without layers). */
+      layers: [
+        ...geometry.regions.reduce((m, r) => {
+          if (r.layer !== null) m.set(r.layer, (m.get(r.layer) ?? 0) + 1);
+          return m;
+        }, new Map<string, number>()),
+      ].map(([name, shapes]) => ({ name, shapes })),
       shapes: analysis.regions.map((r) => ({
         index: r.index,
         label: r.label,
@@ -315,6 +340,7 @@ export class ArtworkService {
         vcarveFullDepthMm: r.vcarveFullDepthMm === null ? null : r2(r.vcarveFullDepthMm),
         holes: r.holes,
         notes: r.notes,
+        layer: geometry.regions[r.index]!.layer,
         ...(includeGeometry
           ? {
               bounds: [r2(r.minX), r2(r.minY), r2(r.maxX), r2(r.maxY)],
@@ -354,6 +380,7 @@ export class ArtworkService {
         ...cutting,
         direction: item.direction ?? 'as-drawn',
         rampMm: item.rampMm ?? 0,
+        arcs: item.arcs ?? false,
       },
       operations: [
         {
