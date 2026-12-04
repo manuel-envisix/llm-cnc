@@ -20,7 +20,7 @@ export const SOURCE_LABEL = {
 
 /**
  * Depth per pass and feed for this job. Empty fields use the installed tool's values for the
- * workpiece material (Workpiece & tools).
+ * workpiece material (Tools).
  */
 export function CuttingOverrides({
   artwork,
@@ -161,7 +161,7 @@ export function CutThrough({
               className="text-primary hover:underline"
               onClick={onOpenWorkpiece}
             >
-              Set it in Workpiece & tools
+              Set it in Tools
             </button>
           </span>
         </p>

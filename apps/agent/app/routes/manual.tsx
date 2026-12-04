@@ -9,8 +9,8 @@ export function meta() {
 /** Jogging, spindle, references and the camera. */
 export default function Manual() {
   return (
-    <div className="grid h-full min-h-0 grid-cols-[340px_1fr] gap-2 p-2">
-      <div className="flex min-h-0 flex-col gap-2">
+    <div className="grid h-full min-h-0 grid-cols-[380px_1fr] gap-2 p-2">
+      <div className="manual-large flex min-h-0 flex-col gap-2 overflow-y-auto">
         <PositionPanel />
       </div>
       <div className="grid min-h-0 grid-rows-[1fr_auto] gap-2">

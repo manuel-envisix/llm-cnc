@@ -194,10 +194,8 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   [ADR-0011](adr/0011-workspace-inside-the-agent-native-app.md).
 - Done: UI-00 (spike), UI-03 (shell, routes, drawer), `apps/web` removed, one URL. Status of each
   phase in section 8 of the plan.
-- Open from UI-04 to UI-11: collapsing setup card, large DRO and jog pad on Manual control, CAM
-  rail and table drawer layout, screenshots at 1536 × 830 and 1920 × 1080, keyboard-only JONAS
-  pass, amber approval card (the framework has no variable for it), the artboards 10 to 13 in
-  Paper (scheduled transfer). CAM-01 to CAM-10 follow.
+- Open: amber approval card (the framework has no variable for it), the artboards 10 to 13 in
+  Paper (scheduled transfer), CAM-01 to CAM-10.
 
 ### B-15 Storybook for complex components
 - Stories for jog pad, artwork panel, approval card, probe editor.

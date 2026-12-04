@@ -165,7 +165,7 @@ export function ArtworkPanel() {
 
   return (
     <div
-      className="flex min-h-full flex-col gap-3 p-3 text-sm outline-none *:shrink-0"
+      className="grid min-h-full gap-3 p-3 text-sm outline-none xl:grid-cols-[minmax(0,1fr)_320px]"
       aria-label="Artwork"
       tabIndex={-1}
       {...image.dropProps}
@@ -176,6 +176,7 @@ export function ArtworkPanel() {
         }
       }}
     >
+      <div className="flex min-w-0 flex-col gap-3 *:shrink-0">
       <div className="flex items-center gap-2">
         <h3 className="flex-1 truncate font-semibold" title={data.name}>
           {data.name}
@@ -270,6 +271,66 @@ export function ArtworkPanel() {
         )}
       </p>
 
+      <details open className="rounded border" data-testid="shape-table">
+        <summary className="cursor-pointer px-2 py-1 text-xs font-semibold">
+          Shapes ({data.shapes.length})
+        </summary>
+        <div className="max-h-56 overflow-auto px-2 pb-2">
+      <table className="w-full text-xs">
+        <thead className="text-left text-muted-foreground">
+          <tr>
+            <th className="font-medium">Shape</th>
+            <th className="font-medium">Stroke</th>
+            <th className="font-medium">Mode</th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.shapes.map((s) => (
+            <tr
+              key={s.index}
+              className={cn('border-t align-top', hover === s.index && 'bg-muted')}
+              onMouseEnter={() => setHover(s.index)}
+              onMouseLeave={() => setHover(null)}
+            >
+              <td className="py-1 pr-1">
+                {s.label}
+                {s.notes.map((n) => (
+                  <div key={n} className="flex gap-1 text-warn">
+                    <AlertTriangle className="mt-0.5 size-3 shrink-0" />
+                    {n}
+                  </div>
+                ))}
+              </td>
+              <td className="py-1 pr-1 font-mono">{fmt(s.strokeWidthMm)}</td>
+              <td className="py-1">
+                <select
+                  aria-label={`Mode of ${s.label}`}
+                  className="rounded border bg-background px-1 py-0.5"
+                  value={s.mode}
+                  disabled={busy}
+                  onChange={(e) => changeModes({ modes: { [s.index]: e.target.value } })}
+                >
+                  {ALL_MODES.filter((m) => dxf || !THROUGH.includes(m) || m === s.mode).map((m) => (
+                    <option
+                      key={m}
+                      value={m}
+                      disabled={(m === 'vcarve' && !vbit) || (THROUGH.includes(m) && vbit)}
+                      title={MODE_HINT[m]}
+                    >
+                      {MODE_LABEL[m]}
+                      {m === s.suggestedMode ? ' ★' : ''}
+                    </option>
+                  ))}
+                </select>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+        </div>
+      </details>
+      </div>
+      <div className="flex min-w-0 flex-col gap-3 *:shrink-0">
       <div className="flex flex-wrap gap-1.5">
         {dxf && !vbit && (
           <Button
@@ -302,7 +363,7 @@ export function ArtworkPanel() {
           size="sm"
           variant="outline"
           disabled={busy || !vbit}
-          title={vbit ? undefined : 'Install a V-bit (Workpiece & tools) to V-carve'}
+          title={vbit ? undefined : 'Install a V-bit (Tools) to V-carve'}
           onClick={() => changeModes({ allModes: 'vcarve' })}
         >
           All V-carve
@@ -410,57 +471,6 @@ export function ArtworkPanel() {
         </ul>
       )}
 
-      <table className="w-full text-xs">
-        <thead className="text-left text-muted-foreground">
-          <tr>
-            <th className="font-medium">Shape</th>
-            <th className="font-medium">Stroke</th>
-            <th className="font-medium">Mode</th>
-          </tr>
-        </thead>
-        <tbody>
-          {data.shapes.map((s) => (
-            <tr
-              key={s.index}
-              className={cn('border-t align-top', hover === s.index && 'bg-muted')}
-              onMouseEnter={() => setHover(s.index)}
-              onMouseLeave={() => setHover(null)}
-            >
-              <td className="py-1 pr-1">
-                {s.label}
-                {s.notes.map((n) => (
-                  <div key={n} className="flex gap-1 text-warn">
-                    <AlertTriangle className="mt-0.5 size-3 shrink-0" />
-                    {n}
-                  </div>
-                ))}
-              </td>
-              <td className="py-1 pr-1 font-mono">{fmt(s.strokeWidthMm)}</td>
-              <td className="py-1">
-                <select
-                  aria-label={`Mode of ${s.label}`}
-                  className="rounded border bg-background px-1 py-0.5"
-                  value={s.mode}
-                  disabled={busy}
-                  onChange={(e) => changeModes({ modes: { [s.index]: e.target.value } })}
-                >
-                  {ALL_MODES.filter((m) => dxf || !THROUGH.includes(m) || m === s.mode).map((m) => (
-                    <option
-                      key={m}
-                      value={m}
-                      disabled={(m === 'vcarve' && !vbit) || (THROUGH.includes(m) && vbit)}
-                      title={MODE_HINT[m]}
-                    >
-                      {MODE_LABEL[m]}
-                      {m === s.suggestedMode ? ' ★' : ''}
-                    </option>
-                  ))}
-                </select>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
 
       <div className="sticky bottom-0 mt-auto flex items-center gap-2 border-t bg-panel pt-2">
         <span className="flex-1 text-xs text-muted-foreground">
@@ -476,13 +486,14 @@ export function ArtworkPanel() {
           }
           title={
             through && !spoilboard
-              ? 'Cutting through needs a spoilboard (Workpiece & tools)'
+              ? 'Cutting through needs a spoilboard (Tools)'
               : undefined
           }
           onClick={() => void createJob()}
         >
           {data.jobId ? 'Update job' : 'Create job'}
         </Button>
+      </div>
       </div>
     </div>
   );

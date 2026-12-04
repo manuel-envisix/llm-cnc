@@ -75,3 +75,14 @@
 .envisix-workspace .agent-sidebar-shell {
   height: 100%;
 }
+
+/* Manual control: large position readout and 48 px motion buttons. */
+.manual-large [data-testid="dro"] {
+  font-size: 1.5rem;
+  line-height: 2rem;
+}
+.manual-large button[aria-label^="Jog"],
+.manual-large button[aria-label="Cancel jog"] {
+  min-width: 48px;
+  min-height: 48px;
+}

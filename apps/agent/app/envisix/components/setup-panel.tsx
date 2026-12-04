@@ -34,7 +34,10 @@ function Step({
 export function SetupPanel() {
   const { state, act } = useStore();
   const m = state?.machine;
+  // Ready collapses the steps to one line. The operator can open them again.
+  const [manual, setManual] = useState<boolean | null>(null);
   if (!state || !m) return <Panel title="Setup">Loading…</Panel>;
+  const expanded = manual ?? !m.ready;
   const connected = !['DISCONNECTED', 'CONNECTION_LOST', 'CONNECTING'].includes(m.state);
   const idle = m.state === 'IDLE';
 
@@ -42,15 +45,32 @@ export function SetupPanel() {
     <Panel
       title="Setup"
       actions={
-        <span
-          data-testid="setup-ready"
-          className={cn('text-xs font-semibold', m.ready ? 'text-ok' : 'text-muted-foreground')}
-        >
-          {m.ready ? 'READY' : 'not ready'}
-        </span>
+        <>
+          <span
+            data-testid="setup-ready"
+            className={cn('text-xs font-semibold', m.ready ? 'text-ok' : 'text-muted-foreground')}
+          >
+            {m.ready ? 'READY' : 'not ready'}
+          </span>
+          {m.ready && (
+            <button
+              type="button"
+              aria-expanded={expanded}
+              className="text-xs font-medium text-teal-ink underline"
+              onClick={() => setManual(!expanded)}
+            >
+              {expanded ? 'Hide steps' : 'Show steps'}
+            </button>
+          )}
+        </>
       }
     >
-      <ol className="space-y-0.5">
+      {!expanded && (
+        <p className="text-sm text-muted-text">
+          Connected, referenced and work zero set. The machine is ready for a job.
+        </p>
+      )}
+      <ol className={cn('space-y-0.5', !expanded && 'hidden')}>
         <Step done={connected} label="Connect controller">
           {!connected && (
             <Button
@@ -198,7 +218,7 @@ function ZReference({ state }: { state: ServerState }) {
         <div className="space-y-1.5">
           <label
             className="flex items-center justify-end gap-1.5 text-xs text-muted-foreground"
-            title="The probe on the machine. Edit, add or calibrate probes under Workpiece & tools → Probe library."
+            title="The probe on the machine. Edit, add or calibrate probes under Tools → Probe library."
           >
             Probe
             <Select
