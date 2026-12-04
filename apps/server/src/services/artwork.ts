@@ -40,6 +40,10 @@ export interface StagedArtwork {
   rampMm?: number | null;
   /** Circles as G2/G3 arcs (CAM-08). */
   arcs?: boolean | null;
+  /** Cutting order of parts and cut-outs, as shape indexes (CAM-02). */
+  partOrder?: number[] | null;
+  /** Tabs placed by hand: shape index to drawing points (CAM-03). */
+  tabPoints?: Record<string, [number, number][]> | null;
   /** Depth per pass for this job; null = the tool and material setting. */
   depthPerPassMm?: number | null;
   /** Cutting feed for this job; null = the tool and material setting. */
@@ -234,6 +238,8 @@ export class ArtworkService {
       direction?: 'as-drawn' | 'climb' | 'conventional' | undefined;
       rampMm?: number | undefined;
       arcs?: boolean | undefined;
+      partOrder?: number[] | undefined;
+      tabPoints?: Record<string, [number, number][]> | undefined;
       depthPerPassMm?: number | null | undefined;
       feedRateMmPerMin?: number | null | undefined;
     },
@@ -249,6 +255,15 @@ export class ArtworkService {
     if (change.direction !== undefined) item.direction = change.direction;
     if (change.rampMm !== undefined) item.rampMm = change.rampMm;
     if (change.arcs !== undefined) item.arcs = change.arcs;
+    if (change.tabPoints !== undefined) {
+      const next = { ...(item.tabPoints ?? {}) };
+      for (const [shape, points] of Object.entries(change.tabPoints)) {
+        if (points.length === 0) delete next[shape];
+        else next[shape] = points;
+      }
+      item.tabPoints = next;
+    }
+    if (change.partOrder !== undefined) item.partOrder = [...new Set(change.partOrder)];
     if (change.depthPerPassMm !== undefined) item.depthPerPassMm = change.depthPerPassMm;
     if (change.feedRateMmPerMin !== undefined) item.feedRateMmPerMin = change.feedRateMmPerMin;
     if (change.depthMm !== undefined) item.depthMm = change.depthMm;
@@ -260,6 +275,8 @@ export class ArtworkService {
           `At most ${Math.floor(max)} mm wide fits the workpiece with tool clearance`,
         );
       }
+      // Tab points belong to the old size.
+      if (item.widthMm !== change.widthMm && change.tabPoints === undefined) item.tabPoints = {};
       item.widthMm = change.widthMm;
     }
     const { geometry, analysis, modes } = this.analyze(item, stock, tool);
@@ -288,8 +305,24 @@ export class ArtworkService {
         if (r.layer === layer) next[r.index] = mode;
       });
     }
+    for (const i of change.partOrder ?? []) {
+      if (i >= geometry.regions.length) {
+        throw new ArtworkError(
+          'SHAPE_UNKNOWN',
+          `Shape ${i} does not exist (0..${geometry.regions.length - 1})`,
+        );
+      }
+    }
     item.modes = next;
     this.save();
+  }
+
+  /** Shapes cut through the stock, in cutting order (the chosen order first, then by index). */
+  partOrder(item: StagedArtwork, modes: readonly RegionMode[]): number[] {
+    const through = (i: number) => ['part', 'part-open', 'cutout'].includes(modes[i] ?? '');
+    const listed = (item.partOrder ?? []).filter(through);
+    const rest = modes.map((_, i) => i).filter((i) => through(i) && !listed.includes(i));
+    return [...listed, ...rest];
   }
 
   /** Public view of an artwork for the workspace and the agent. */
@@ -310,6 +343,8 @@ export class ArtworkService {
       direction: item.direction ?? 'as-drawn',
       rampMm: item.rampMm ?? 0,
       arcs: item.arcs ?? false,
+      partOrder: this.partOrder(item, modes),
+      tabPoints: item.tabPoints ?? {},
       /** Job overrides; null = the tool and material setting. */
       depthPerPassMm: item.depthPerPassMm ?? null,
       feedRateMmPerMin: item.feedRateMmPerMin ?? null,
@@ -395,6 +430,8 @@ export class ArtworkService {
           tabs: this.tabs(item),
           ...(stepoverPercent ? { stepoverPercent } : {}),
           overcutMm: item.overcutMm ?? DEFAULT_OVERCUT_MM,
+          partOrder: this.partOrder(item, modes),
+          tabPoints: item.tabPoints ?? {},
         },
       ],
     };

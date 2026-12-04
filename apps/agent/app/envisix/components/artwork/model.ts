@@ -49,6 +49,8 @@ export interface Artwork {
   direction: 'as-drawn' | 'climb' | 'conventional';
   rampMm: number;
   arcs: boolean;
+  partOrder: number[];
+  tabPoints: Record<string, [number, number][]>;
   depthRequired: boolean;
   /** Job overrides; null = the tool and material setting. */
   depthPerPassMm?: number | null;

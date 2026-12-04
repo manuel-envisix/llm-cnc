@@ -1,5 +1,5 @@
 import { isoContoursMulti, signedArea, simplifyClosed, type Pt } from './contour.ts';
-import { asCircle, offsetLoop, pathLength } from './offset.ts';
+import { arcPositionOf, asCircle, offsetLoop, pathLength } from './offset.ts';
 import { svgToPolylines } from './svg.ts';
 
 /**
@@ -368,6 +368,10 @@ export interface ArtworkCutOptions {
   throughDepthMm?: number | null;
   stockThicknessMm?: number;
   tabs?: TabSettings;
+  /** Shape indexes in cutting order for parts and cut-outs; others follow by index. */
+  partOrder?: readonly number[];
+  /** Tab centres by hand: shape index to points in drawing coordinates (CAM-03). */
+  tabPoints?: Readonly<Record<number, readonly Pt[]>>;
 }
 
 export function artworkToolpaths(
@@ -525,7 +529,9 @@ function cutOut(
     return;
   }
   const r = tool.diameterMm / 2;
-  const stage = PART_STAGE + (region.index + 1) * 1e7;
+  const listed = options.partOrder?.indexOf(region.index) ?? -1;
+  const rank = listed >= 0 ? listed : (options.partOrder?.length ?? 0) + region.index;
+  const stage = PART_STAGE + (rank + 1) * 1e7;
   const thickness = options.stockThicknessMm ?? through;
   const tabs = options.tabs ?? { count: 0, widthMm: 0, heightMm: 0 };
   const tabTop = thickness - tabs.heightMm;
@@ -546,6 +552,20 @@ function cutOut(
     const count = Math.min(tabs.count, Math.floor((0.6 * length) / span));
     if (count <= 0) return {};
     const intervals: [number, number][] = [];
+    const chosen = options.tabPoints?.[region.index];
+    if (chosen?.length) {
+      // Tabs where the operator put them, kept inside the contour and apart from each other.
+      const centres = chosen
+        .map((p) => arcPositionOf(loop, p))
+        .map((c) => Math.min(Math.max(c, span / 2), length - span / 2))
+        .sort((a, b) => a - b);
+      for (const c of centres) {
+        const last = intervals[intervals.length - 1];
+        if (last && c - span / 2 < last[1]) continue;
+        intervals.push([c - span / 2, c + span / 2]);
+      }
+      return { tabs: intervals, tabTopDepthMm: tabTop };
+    }
     for (let i = 0; i < count; i++) {
       const c = ((i + 0.5) / count) * length;
       intervals.push([c - span / 2, c + span / 2]);

@@ -1,5 +1,5 @@
 import { AlertTriangle, ImagePlus, ImageIcon, Lightbulb, RefreshCw, RotateCcw, Undo2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { Button } from '@/envisix/components/ui/button';
 import { Input, Label } from '@/envisix/components/ui/input';
@@ -7,7 +7,7 @@ import { api } from '@/envisix/lib/api';
 import { cn } from '@/envisix/lib/utils';
 import { useStore } from '@/envisix/state/store';
 import { ALL_MODES, MODE_HINT, MODE_LABEL, THROUGH, type Artwork, type Mode, type Shape } from '@/envisix/components/artwork/model';
-import { CutThrough, CuttingOverrides, LayerModes, PathOptions, fmt, mergeGeometry } from '@/envisix/components/artwork/cutting-controls';
+import { CutOrder, CutThrough, CuttingOverrides, LayerModes, PathOptions, fmt, mergeGeometry } from '@/envisix/components/artwork/cutting-controls';
 import { ToolpathLayer, useToolpath } from '@/envisix/components/artwork/toolpath-view';
 import { ModePatterns, ShapePath, Swatch } from '@/envisix/components/artwork/shape-view';
 import { useImageOpen } from '@/envisix/components/artwork/use-image-open';
@@ -22,6 +22,7 @@ export function ArtworkPanel() {
   const [widthDraft, setWidthDraft] = useState<string | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   const [showPath, setShowPath] = useState(false);
+  const [placing, setPlacing] = useState(false);
   /** Earlier mode sets of this artwork (GUI changes), newest last — for Undo. */
   const [history, setHistory] = useState<{ artworkId: string; modes: Mode[] }[]>([]);
   const tool = state?.workspace.installedTool ?? null;
@@ -133,6 +134,34 @@ export function ArtworkPanel() {
     setHistory((h) => [...h.slice(-49), { artworkId: data.artworkId, modes: before }]);
     void update(change);
   };
+  /** Click on the canvas while placing tabs: the click becomes a tab centre of the part under it. */
+  const placeTab = (e: ReactMouseEvent<SVGSVGElement>) => {
+    if (!placing) return;
+    const svg = e.currentTarget;
+    const m = svg.getScreenCTM();
+    if (!m) return;
+    const at = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+    const x = Math.round(at.x * 100) / 100;
+    const y = Math.round((data.heightMm - at.y) * 100) / 100;
+    const hit = data.shapes
+      .filter(
+        (s) =>
+          THROUGH.includes(s.mode) &&
+          x >= s.bounds[0] &&
+          x <= s.bounds[2] &&
+          y >= s.bounds[1] &&
+          y <= s.bounds[3],
+      )
+      .sort(
+        (a, b) =>
+          (a.bounds[2] - a.bounds[0]) * (a.bounds[3] - a.bounds[1]) -
+          (b.bounds[2] - b.bounds[0]) * (b.bounds[3] - b.bounds[1]),
+      )[0];
+    if (!hit) return;
+    void update({ tabPoints: { [hit.index]: [...(data.tabPoints[hit.index] ?? []), [x, y]] } });
+  };
+  const clearTabs = () =>
+    void update({ tabPoints: Object.fromEntries(Object.keys(data.tabPoints).map((k) => [k, []])) });
   const cycle = (shape: Shape) => changeModes({ modes: { [shape.index]: nextMode(shape.mode) } });
   const undo = () => {
     const last = undoable[undoable.length - 1];
@@ -191,6 +220,21 @@ export function ArtworkPanel() {
         </span>
         <Button
           size="sm"
+          variant={placing ? 'secondary' : 'ghost'}
+          disabled={data.tabs.count <= 0 || !data.shapes.some((s) => THROUGH.includes(s.mode))}
+          aria-pressed={placing}
+          onClick={() => setPlacing((v) => !v)}
+          title="Click on a part to put a tab there. Without a tab the tabs sit evenly spaced."
+        >
+          Place tabs
+        </Button>
+        {placing && Object.keys(data.tabPoints).length > 0 && (
+          <Button size="sm" variant="ghost" onClick={clearTabs} title="Back to evenly spaced tabs">
+            Clear tabs
+          </Button>
+        )}
+        <Button
+          size="sm"
           variant={showPath ? 'secondary' : 'ghost'}
           disabled={!revisionId}
           aria-pressed={showPath}
@@ -222,7 +266,8 @@ export function ArtworkPanel() {
       <div className="rounded border bg-[oklch(0.86_0.06_75)] p-1">
         <svg
           viewBox={viewBox}
-          className="block max-h-56 w-full"
+          className={cn('block max-h-56 w-full', placing && 'cursor-crosshair')}
+          onClick={placeTab}
           role="img"
           aria-label="Artwork shapes and cutting modes"
         >
@@ -235,10 +280,24 @@ export function ArtworkPanel() {
                 shape={s}
                 groove={groove}
                 highlighted={hover === s.index}
-                onClick={() => cycle(s)}
+                onClick={() => !placing && cycle(s)}
                 onHover={(h) => setHover(h ? s.index : null)}
               />
             ))}
+            {Object.values(data.tabPoints)
+              .flat()
+              .map(([x, y], i) => (
+                <circle
+                  key={i}
+                  cx={x}
+                  cy={y}
+                  r={Math.max(1, groove * 0.6)}
+                  fill="oklch(0.62 0.17 250)"
+                  stroke="white"
+                  strokeWidth={0.4}
+                  pointerEvents="none"
+                />
+              ))}
             {showPath && toolpath && (
               <ToolpathLayer preview={toolpath} origin={data.originMm} groove={groove} />
             )}
@@ -469,6 +528,7 @@ export function ArtworkPanel() {
 
       <LayerModes artwork={data} busy={busy} onChange={(change) => void update(change)} />
 
+      <CutOrder artwork={data} busy={busy} onChange={(c) => void update(c)} />
       <PathOptions
         direction={data.direction}
         rampMm={data.rampMm}

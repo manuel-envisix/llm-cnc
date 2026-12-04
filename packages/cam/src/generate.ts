@@ -293,6 +293,10 @@ function operationPaths(
           : null,
         stockThicknessMm: spec.stock.thicknessMm,
         tabs: op.tabs,
+        partOrder: op.partOrder,
+        tabPoints: Object.fromEntries(
+          Object.entries(op.tabPoints).map(([k, v]) => [Number(k), v as Point2[]]),
+        ),
       });
       for (const d of result.diagnostics) {
         diags.push({ severity: d.severity, code: d.code, message: d.message, operation: index });

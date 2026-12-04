@@ -107,6 +107,32 @@ it('passes cut direction and ramp from the artwork to the G-code and validates i
   expect(errors).toEqual(['WORK_OFFSET_UNKNOWN']);
 });
 
+it('keeps the cutting order and hand placed tabs of an artwork and rejects unknown shapes', async () => {
+  const h = harness();
+  const png = new pngjs.PNG({ width: 200, height: 100 });
+  for (let i = 0; i < 200 * 100; i++) png.data.set([255, 255, 255, 255], i * 4);
+  for (let y = 20; y < 80; y++)
+    for (let x = 20; x < 180; x++) png.data.set([0, 0, 0, 255], (y * 200 + x) * 4);
+  await h.act('stage_engraving_artwork', {
+    name: 'Block',
+    image: pngjs.PNG.sync.write(png).toString('base64'),
+  });
+  const view = (
+    await h.act('update_artwork', {
+      allModes: 'part',
+      widthMm: 60,
+      tabPoints: { '0': [[10, 5]] },
+      partOrder: [0],
+    })
+  ).json;
+  expect(view.partOrder).toEqual([0]);
+  expect(view.tabPoints).toEqual({ '0': [[10, 5]] });
+  const cleared = (await h.act('update_artwork', { tabPoints: { '0': [] } })).json;
+  expect(cleared.tabPoints).toEqual({});
+  const bad = await h.act('update_artwork', { partOrder: [99] });
+  expect(bad.json.error).toBe('SHAPE_UNKNOWN');
+});
+
 it('sets the mode of all shapes on a DXF layer', async () => {
   const h = harness();
   const square = (layer: string, x: number) =>

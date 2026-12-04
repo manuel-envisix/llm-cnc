@@ -271,3 +271,95 @@ describe('CAM-08 arc output', () => {
     expect(circle(false).gcode.some((l) => /^G[23] /.test(l))).toBe(false);
   });
 });
+
+describe('CAM-02 part order', () => {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40"><rect x="5" y="5" width="30" height="30"/><rect x="60" y="5" width="30" height="30"/></svg>';
+  const run = (partOrder: number[]) =>
+    generateJob({
+      ...JONAS_DEMO_SPEC,
+      stock: {
+        ...JONAS_DEMO_SPEC.stock,
+        spoilboard: { thicknessMm: 10, cutThroughAllowanceMm: 1 },
+      },
+      operations: [
+        {
+          type: 'engrave-artwork',
+          svg,
+          widthMm: 100,
+          depthMm: 1,
+          regionModes: ['part', 'part'],
+          defaultMode: 'part',
+          partOrder,
+          stepoverPercent: 40,
+          overcutMm: 0.5,
+          tabs: { count: 0, widthMm: 6, heightMm: 2 },
+        },
+      ],
+    } as never);
+  const firstX = (r: ReturnType<typeof run>) => {
+    const line = r.gcode.find((l) => /^G1 X[\d.]+ Y[\d.]+/.test(l)) ?? '';
+    return Number(/X([\d.]+)/.exec(line)?.[1]);
+  };
+  it('cuts the parts in the chosen order', () => {
+    const a = run([0, 1]);
+    const b = run([1, 0]);
+    expect(a.ok).toBe(true);
+    expect(firstX(a)).toBeLessThan(firstX(b));
+  });
+});
+
+describe('CAM-03 tabs by hand', () => {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect x="5" y="5" width="30" height="30"/></svg>';
+  const run = (tabPoints: Record<string, [number, number][]>) =>
+    generateJob({
+      ...JONAS_DEMO_SPEC,
+      cutting: { ...JONAS_DEMO_SPEC.cutting, depthPerPassMm: 20 },
+      stock: {
+        ...JONAS_DEMO_SPEC.stock,
+        spoilboard: { thicknessMm: 10, cutThroughAllowanceMm: 1 },
+      },
+      operations: [
+        {
+          type: 'engrave-artwork',
+          svg,
+          widthMm: 40,
+          depthMm: 1,
+          regionModes: ['part'],
+          defaultMode: 'part',
+          tabPoints,
+          stepoverPercent: 40,
+          overcutMm: 0.5,
+          tabs: { count: 2, widthMm: 6, heightMm: 2 },
+        },
+      ],
+    } as never);
+  /** Centre of the stretches cut above the final depth, i.e. where the tabs are. */
+  const tabCentres = (r: ReturnType<typeof run>) => {
+    let z = 0;
+    let min = 0;
+    const raised: [number, number][] = [];
+    const moves: { z: number; x: number; y: number }[] = [];
+    for (const l of r.gcode) {
+      const m = /Z(-?[\d.]+)/.exec(l);
+      if (m) z = Number(m[1]);
+      min = Math.min(min, z);
+      const p = /^G1 X([\d.]+) Y([\d.]+)/.exec(l);
+      if (p) moves.push({ z, x: Number(p[1]), y: Number(p[2]) });
+    }
+    for (const m of moves) if (m.z > min + 0.5 && m.z < 0) raised.push([m.x, m.y]);
+    return raised;
+  };
+  it('puts the tab where the operator placed it', () => {
+    // Drawing point (20, 5) is the middle of the lower edge; the part is centred at (117.5, 72.5).
+    const r = run({ '0': [[20, 5]] });
+    expect(r.ok).toBe(true);
+    const raised = tabCentres(r);
+    expect(raised.length).toBeGreaterThan(0);
+    const ys = raised.map(([, y]) => y);
+    expect(Math.max(...ys)).toBeLessThan(60);
+    // The raised segment ends where the tab ends: half the tab span (9 mm) right of the point.
+    expect(raised[0]![0]).toBeCloseTo(117.5 + 4.5, 1);
+  });
+});

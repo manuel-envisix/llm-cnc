@@ -324,3 +324,56 @@ export function LayerModes({
     </fieldset>
   );
 }
+
+/** Cutting order of parts and cut-outs (CAM-02). A part's holes are always cut before its outside. */
+export function CutOrder({
+  artwork,
+  busy,
+  onChange,
+}: {
+  artwork: Artwork;
+  busy: boolean;
+  onChange(change: Record<string, unknown>): void;
+}) {
+  const order = artwork.partOrder;
+  if (order.length < 2) return null;
+  const move = (at: number, by: -1 | 1) => {
+    const next = [...order];
+    const other = at + by;
+    [next[at], next[other]] = [next[other]!, next[at]!];
+    onChange({ partOrder: next });
+  };
+  return (
+    <fieldset className="rounded border p-2" aria-label="Cutting order">
+      <legend className="px-1 text-[11px] font-semibold text-muted-foreground">Cutting order</legend>
+      <ol className="max-h-32 space-y-0.5 overflow-auto text-xs">
+        {order.map((index, at) => (
+          <li key={index} className="flex items-center gap-1">
+            <span className="w-5 text-right font-mono text-muted-foreground">{at + 1}</span>
+            <span className="flex-1 truncate">
+              {artwork.shapes.find((s) => s.index === index)?.label ?? `Shape ${index + 1}`}
+            </span>
+            <button
+              type="button"
+              className="rounded border px-1.5 disabled:opacity-30"
+              disabled={busy || at === 0}
+              aria-label={`Cut shape ${index + 1} earlier`}
+              onClick={() => move(at, -1)}
+            >
+              ↑
+            </button>
+            <button
+              type="button"
+              className="rounded border px-1.5 disabled:opacity-30"
+              disabled={busy || at === order.length - 1}
+              aria-label={`Cut shape ${index + 1} later`}
+              onClick={() => move(at, 1)}
+            >
+              ↓
+            </button>
+          </li>
+        ))}
+      </ol>
+    </fieldset>
+  );
+}

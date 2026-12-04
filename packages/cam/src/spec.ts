@@ -109,6 +109,10 @@ export const OperationSchema = z.discriminatedUnion('type', [
     /** Mode per shape (index in reading order); missing entries use `defaultMode`. */
     regionModes: z.array(RegionModeSchema).max(2000).default([]),
     defaultMode: RegionModeSchema.default('outline'),
+    /** Shape indexes in the order their parts and cut-outs are cut; others follow by index. */
+    partOrder: z.array(z.number().int().min(0)).max(2000).default([]),
+    /** Tab centres placed by hand, by shape index: points in drawing coordinates (mm, Y up). */
+    tabPoints: z.record(z.string(), z.array(z.tuple([z.number(), z.number()])).max(50)).default({}),
     stepoverPercent: z.number().min(10).max(90).default(40),
     /** Tabs on part and cut-out contours (cutting through needs a spoilboard on the stock). */
     tabs: z
