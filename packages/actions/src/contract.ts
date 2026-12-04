@@ -610,13 +610,14 @@ export const ACTIONS = {
     name: 'create_engraving_job',
     title: 'Generate G-code from artwork',
     description:
-      'Create (or update with a new revision) the engraving job of an artwork with its shape modes, the workspace stock and the installed tool, centred on the stock, and select it. depthMm/widthMm override the artwork settings; without a depth set anywhere, ask the operator. Omit widthMm to fit the stock. Returns validation and the shape analysis; does not run the job.',
+      'Create (or update with a new revision) the engraving job of an artwork with its shape modes, the workspace stock and the installed tool, centred on the stock, and select it. depthMm/widthMm override the artwork settings; without a depth set anywhere, ask the operator. Omit widthMm to fit the stock. Returns validation and the shape analysis; does not run the job. group (vcarve or through) creates the job for one tool only when the drawing needs two (get_artwork toolPlan.needsTwoTools): vcarve cuts only the V-carved shapes, through cuts all others; the other shapes are skipped. Create both jobs, run one, change the tool, run the other.',
     safety: 'write',
     schema: z.object({
       artworkId: z.uuid().optional(),
       name: z.string().trim().min(1).max(100).optional(),
       depthMm: z.number().positive().max(20).optional(),
       widthMm: z.number().positive().optional(),
+      group: z.enum(['vcarve', 'through']).optional(),
       request,
     }),
   }),

@@ -145,7 +145,7 @@ chat and MCP can do the same as the page.
 | CAM-07 | Ramped plunge and lead-in (B-19 open item) | | Done: ramp (`rampMm`) and straight lead-in from the waste side (`leadInMm`). |
 | CAM-08 | Arc output as G2 and G3 instead of short lines (B-19 open item) | validation of arcs | Done for circles (`arcs`). Other contours stay short lines. |
 | CAM-09 | Move, rotate and copy parts on the stock by hand | | Done with number fields (`layout`, `copies`). No dragging on the canvas. |
-| CAM-10 | More than one tool per job | guided tool change, ADR-0005 | Open. The page tells the operator when a drawing needs two tools and how to cut it as two jobs. A single job with a tool change needs the guided tool change workflow. |
+| CAM-10 | More than one tool per job | guided tool change, ADR-0005 | Done as one job per tool (`group` on `create_engraving_job`, two buttons on the CAM page). A single job with a tool change stays blocked until the guided tool change workflow exists. |
 
 ## 6. Chat
 

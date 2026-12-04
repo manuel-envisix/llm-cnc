@@ -61,6 +61,7 @@ export interface Artwork {
   startPoints: Record<string, [number, number][]>;
   partOrder: number[];
   copies: number[];
+  groupJobs: Partial<Record<'vcarve' | 'through', string>>;
   toolPlan: {
     installed: 'v-bit' | 'flat';
     vbitShapes: number;

@@ -196,9 +196,9 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   phase in section 8 of the plan.
 - CAM done: CAM-01 (toolpath preview), CAM-02 (cutting order of parts), CAM-03 (tabs by hand),
   CAM-04 (cut direction, start point), CAM-05 (drill mode), CAM-06 (DXF layers), CAM-07 (ramp, lead-in), CAM-08
-  (circles as G2/G3 arcs), CAM-09 (move, rotate, copy by number). Limits are listed in section 5 of
+  (circles as G2/G3 arcs), CAM-09 (move, rotate, copy by number), CAM-10 (one job per tool). Limits are listed in section 5 of
   the plan.
-- Open: CAM-10 (one job with several tools, needs the guided tool change workflow of ADR-0005),
+- Open: one single job with a tool change inside (needs the guided tool change workflow of ADR-0005),
   the artboards 10 to 13 in Paper (Paper's weekly limit was still reached on 2026-12-04, the
   scheduled transfer follows). The chat approval card is amber through CSS.
 

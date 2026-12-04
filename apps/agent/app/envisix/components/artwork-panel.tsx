@@ -179,13 +179,14 @@ export function ArtworkPanel() {
   ) as Record<Mode, number>;
   const hovered = hover === null ? null : (data.shapes[hover] ?? null);
 
-  const createJob = async () => {
+  const createJob = async (group?: 'vcarve' | 'through') => {
     setBusy(true);
     const depthValue = depthDraft !== null ? Number(depthDraft) : depth;
     const r = await act(
       () =>
         api.action<{ validation: { ok: boolean } }>('create_engraving_job', {
           artworkId: data.artworkId,
+          ...(group ? { group } : {}),
           ...(depthValue ? { depthMm: depthValue } : {}),
         }),
       data.jobId ? 'Job updated' : 'Job created',
@@ -563,9 +564,21 @@ export function ArtworkPanel() {
           aria-label="Two tools needed"
         >
           This drawing needs two tools: a V-bit for the {data.toolPlan.vbitShapes} V-carved shapes and
-          a flat end mill for the {data.toolPlan.flatShapes} cut through. One job runs with one tool
-          (guided tool changes are not available yet). Cut it as two jobs: set the other group to Skip,
-          create the job, change the tool, then switch the groups.
+          a flat end mill for the other {data.toolPlan.flatShapes} that are cut. One job runs with one
+          tool. Create one job per tool, run the first, change the tool, then run the second.
+          <span className="mt-1.5 flex gap-2">
+            {(['vcarve', 'through'] as const).map((g) => (
+              <button
+                key={g}
+                type="button"
+                className="rounded border bg-background px-2 py-1 text-xs font-medium disabled:opacity-40"
+                disabled={busy}
+                onClick={() => void createJob(g)}
+              >
+                {data.groupJobs[g] ? 'Update' : 'Create'} {g === 'vcarve' ? 'V-carve' : 'cut-out'} job
+              </button>
+            ))}
+          </span>
         </p>
       )}
       <PlaceShapes artwork={data} busy={busy} onChange={(c) => void update(c)} />

@@ -48,6 +48,8 @@ export interface StagedArtwork {
   startPoints?: Record<string, [number, number][]> | null;
   /** Cutting order of parts and cut-outs, as shape indexes (CAM-02). */
   partOrder?: number[] | null;
+  /** Jobs per tool group when a drawing is cut as several jobs. */
+  groupJobs?: Partial<Record<ToolGroup, string>> | null;
   /** Tabs placed by hand: shape index to drawing points (CAM-03). */
   tabPoints?: Record<string, [number, number][]> | null;
   /** Copies of shapes (source indexes) and per shape placement (CAM-09). */
@@ -61,6 +63,9 @@ export interface StagedArtwork {
 
 export const DEFAULT_TABS: TabSettings = { count: 3, widthMm: 6, heightMm: 3 };
 export const DEFAULT_OVERCUT_MM = 0.5;
+
+export type ToolGroup = 'vcarve' | 'through';
+const GROUP_LABEL: Record<ToolGroup, string> = { vcarve: 'V-carve', through: 'cut-out' };
 
 export class ArtworkError extends Error {
   constructor(
@@ -385,13 +390,21 @@ export class ArtworkService {
   }
 
   /**
+   * Shapes of one tool group; the others are skipped. A drawing that needs a V-bit and a flat end
+   * mill is cut as two jobs (ADR-0005: no tool change inside a job).
+   */
+  groupModes(modes: readonly RegionMode[], group: ToolGroup): RegionMode[] {
+    return modes.map((m) => ((m === 'vcarve') === (group === 'vcarve') ? m : 'skip'));
+  }
+
+  /**
    * Which kinds of tool the shape modes need (CAM-10). One job runs with one tool, because guided
    * tool changes are not available yet (ADR-0005): a drawing that needs both is cut as two jobs,
    * the other group set to skip each time.
    */
   toolPlan(modes: readonly RegionMode[], tool: ArtworkTool) {
     const vbit = modes.filter((m) => m === 'vcarve').length;
-    const flat = modes.filter((m) => ['part', 'part-open', 'cutout'].includes(m)).length;
+    const flat = modes.filter((m) => m !== 'vcarve' && m !== 'skip').length;
     return {
       installed: isVbit(tool) ? ('v-bit' as const) : ('flat' as const),
       vbitShapes: vbit,
@@ -433,6 +446,7 @@ export class ArtworkService {
       copies: item.copies ?? [],
       layout: item.layout ?? {},
       toolPlan: this.toolPlan(modes, tool),
+      groupJobs: item.groupJobs ?? {},
       /** Job overrides; null = the tool and material setting. */
       depthPerPassMm: item.depthPerPassMm ?? null,
       feedRateMmPerMin: item.feedRateMmPerMin ?? null,
@@ -485,9 +499,12 @@ export class ArtworkService {
     tool: ToolRecord,
     cutting: MachiningSpecInput['cutting'],
     stepoverPercent?: number,
+    group?: ToolGroup,
   ): MachiningSpecInput {
     const at = artworkTool(tool);
-    const { width, analysis, modes } = this.analyze(item, stock, at);
+    const analyzed = this.analyze(item, stock, at);
+    const { width, analysis } = analyzed;
+    const modes = group ? this.groupModes(analyzed.modes, group) : analyzed.modes;
     // Parts only: the engraving depth is not used (any positive value).
     const depth = this.needsDepth(modes) ? this.depth(item, analysis, at) : 1;
     if (depth === null) {
@@ -498,7 +515,7 @@ export class ArtworkService {
     }
     return {
       version: 1,
-      name: item.name,
+      name: group ? `${item.name} · ${GROUP_LABEL[group]}` : item.name,
       stock,
       tool: { id: tool.id, name: tool.name, ...at },
       cutting: {
