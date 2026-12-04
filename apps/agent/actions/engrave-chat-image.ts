@@ -24,7 +24,7 @@ export default defineAction({
       name: name ?? image.name,
       image: image.base64,
     })) as { artworkId: string; name: string };
-    await callEnvisix("navigate_ui", { tab: "artwork" });
+    await callEnvisix("navigate_ui", { tab: "cam" });
     if (depthMm === undefined) {
       const artwork = (await callEnvisix("get_artwork", { artworkId: staged.artworkId })) as {
         depthMm: number | null;

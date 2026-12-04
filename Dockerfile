@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Envisix CNC — multi-stage build with two runtime targets:
-#   server (default): Envisix server + web workspace, simulation by default
-#   agent:            Agent-Native sidecar (chat, agent runtime, MCP)
+#   server (default): Envisix machine server, simulation by default
+#   agent:            Agent-Native app (workspace pages, chat, agent runtime, MCP)
 
 FROM node:26-bookworm-slim AS build
 WORKDIR /repo
@@ -13,7 +13,7 @@ RUN apt-get update \
 RUN npm install -g pnpm@12.23.0
 COPY . .
 RUN pnpm install --frozen-lockfile
-RUN pnpm --filter @envisix/server build && pnpm --filter @envisix/web build
+RUN pnpm --filter @envisix/server build
 RUN pnpm --filter @envisix/agent build
 # The agent's server build still loads some packages (react and others) from node_modules at
 # runtime, so it ships with its production dependencies, like the server.
@@ -21,8 +21,7 @@ RUN pnpm --filter @envisix/agent deploy --prod --legacy /agent \
  && cp -r apps/agent/.output /agent/.output
 # Self-contained production folder for the server (bundled code + production dependencies).
 RUN pnpm --filter @envisix/server deploy --prod --legacy /out \
- && cp -r apps/server/dist /out/dist \
- && cp -r apps/web/dist /out/web
+ && cp -r apps/server/dist /out/dist
 
 # ---- agent (Agent-Native sidecar) -------------------------------------------------------------
 FROM node:26-bookworm-slim AS agent
@@ -47,7 +46,6 @@ ENV NODE_ENV=production \
     ENVISIX_HOST=0.0.0.0 \
     ENVISIX_PORT=4100 \
     ENVISIX_DATA_DIR=/data \
-    ENVISIX_WEB_DIST=/app/web \
     ENVISIX_MACHINE_MODE=simulation
 WORKDIR /app
 COPY --from=build --chown=node:node /out /app

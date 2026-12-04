@@ -1,6 +1,8 @@
 import { APP_NAME } from '@envisix/shared';
-import { Plug, PlugZap, ShieldAlert } from 'lucide-react';
+import { ChevronDown, Plug, PlugZap, Settings, ShieldAlert, Terminal } from 'lucide-react';
 import { useState } from 'react';
+import { Link, useLocation } from 'react-router';
+import { WORKSPACE_PAGES } from '@/envisix/shell/workspace-paths';
 import { Button } from '@/envisix/components/ui/button';
 import { Badge, Input, Select } from '@/envisix/components/ui/input';
 import { api } from '@/envisix/lib/api';
@@ -22,7 +24,7 @@ const STATE_TONE: Record<string, 'ok' | 'warn' | 'danger' | 'muted' | 'primary'>
   DISCONNECTED: 'muted',
 };
 
-const SPEEDS = [
+export const SPEEDS = [
   ['paused', 'Paused'],
   ['realtime', '1×'],
   ['x2', '2×'],
@@ -31,48 +33,55 @@ const SPEEDS = [
   ['max', 'Max'],
 ] as const;
 
-export function StatusBar() {
-  const { state, connected, act } = useStore();
+/** Header of the workspace: logo, five pages, state chips, machine menu, console, settings. */
+export function StatusBar({
+  onToggleDrawer,
+  drawerOpen,
+}: {
+  onToggleDrawer(): void;
+  drawerOpen: boolean;
+}) {
+  const { state, connected, approvals, jobs } = useStore();
   const machine = state?.machine;
-  const mode = state?.mode;
-  const isConnected = machine && !['DISCONNECTED', 'CONNECTION_LOST'].includes(machine.state);
+  const pending = approvals.filter((a) => a.status === 'pending' || a.status === 'approved').length;
+  const location = useLocation();
+  void jobs;
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-3 border-b bg-panel px-3">
-      <span className="font-semibold tracking-tight">{APP_NAME}</span>
-      <span
-        data-testid="mode-badge"
-        className={
-          mode === 'hardware'
-            ? 'rounded bg-danger/15 px-2 py-0.5 font-mono text-xs font-bold tracking-wider text-danger ring-1 ring-danger/50'
-            : mode === 'simulation'
-              ? 'rounded bg-sim/15 px-2 py-0.5 font-mono text-xs font-bold tracking-wider text-sim ring-1 ring-sim/40'
-              : 'rounded bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground'
-        }
-      >
-        {mode === 'hardware'
-          ? state?.live.serialPort === 'emulator'
-            ? 'LIVE (EMULATOR)'
-            : 'LIVE'
-          : (mode?.toUpperCase() ?? 'MODE UNKNOWN')}
+    <header className="flex h-[52px] shrink-0 items-center gap-4 border-b bg-panel px-3">
+      <span className="flex items-center gap-2 font-semibold tracking-tight">
+        <span aria-hidden className="size-6 rounded-md bg-teal" />
+        {APP_NAME}
       </span>
-      <ModeSwitch />
+      <nav aria-label="Pages" className="flex items-center gap-1">
+        {WORKSPACE_PAGES.map((p) => {
+          const active = location.pathname.startsWith(p.path);
+          return (
+            <Link
+              key={p.path}
+              to={p.path}
+              aria-current={active ? 'page' : undefined}
+              className={`flex h-9 items-center gap-1.5 rounded-md px-3 text-sm font-medium ${
+                active ? 'bg-mint text-teal-ink' : 'text-muted-text hover:bg-sunken'
+              }`}
+            >
+              {p.label}
+              {p.page === 'jobs' && pending > 0 && (
+                <span
+                  data-testid="approval-badge"
+                  className="rounded-full bg-hold px-1.5 text-[11px] font-semibold text-ink"
+                >
+                  {pending}
+                </span>
+              )}
+            </Link>
+          );
+        })}
+      </nav>
 
-      {mode === 'hardware' && (
-        <Button
-          size="sm"
-          variant={state?.armed ? 'danger' : 'outline'}
-          onClick={() => act(() => api.action('arm_hardware', { armed: !state?.armed }))}
-          title="Hardware mode requires explicit arming before the machine can be connected or moved"
-        >
-          <ShieldAlert /> {state?.armed ? 'Armed — disarm' : 'Arm hardware'}
-        </Button>
-      )}
-
-      <div className="flex items-center gap-2" data-testid="server-status">
-        <span className="text-xs text-muted-foreground">Server</span>
-        <Badge tone={connected ? 'ok' : 'danger'}>{connected ? 'online' : 'offline'}</Badge>
-        <span className="text-xs text-muted-foreground">Machine</span>
+      <div className="ml-auto flex items-center gap-2" data-testid="server-status">
+        <span className="sr-only">Server {connected ? 'online' : 'offline'}</span>
+        {!connected && <Badge tone="danger">server offline</Badge>}
         <Badge
           data-testid="machine-state"
           tone={STATE_TONE[machine?.state ?? 'DISCONNECTED'] ?? 'muted'}
@@ -89,42 +98,25 @@ export function StatusBar() {
             ALARM {machine.alarm.code}: {machine.alarm.message}
           </Badge>
         )}
-      </div>
-
-      <div className="ml-auto flex items-center gap-2">
-        {state?.simulation && (
-          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            Sim speed
-            <Select
-              data-testid="sim-speed"
-              value={state.simulation.speed}
-              onChange={(e) => act(() => api.action('set_sim_speed', { speed: e.target.value }))}
-            >
-              {SPEEDS.map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-            </Select>
-          </label>
-        )}
-        {isConnected ? (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => act(() => api.action('disconnect_machine'))}
-          >
-            <Plug /> Disconnect
-          </Button>
-        ) : (
-          <Button
-            size="sm"
-            onClick={() => act(() => api.action('connect_machine'))}
-            disabled={!state || (mode === 'hardware' && !state.armed)}
-          >
-            <PlugZap /> Connect
-          </Button>
-        )}
+        <MachineMenu />
+        <Button
+          size="icon"
+          variant={drawerOpen ? 'secondary' : 'ghost'}
+          aria-label="Console and simulation"
+          aria-pressed={drawerOpen}
+          title="Console and simulation"
+          onClick={onToggleDrawer}
+        >
+          <Terminal />
+        </Button>
+        <Link
+          to="/settings"
+          aria-label="Settings"
+          title="Settings"
+          className="flex size-10 items-center justify-center rounded-md hover:bg-sunken"
+        >
+          <Settings className="size-4" />
+        </Link>
       </div>
     </header>
   );
@@ -135,7 +127,7 @@ interface SerialDiscovery {
   ports: { path: string; manufacturer?: string; matchesProfile: boolean }[];
 }
 
-function ModeSwitch() {
+function MachineMenu() {
   const { state, connected, act, refresh } = useStore();
   const [open, setOpen] = useState(false);
   const [port, setPort] = useState<string | null>(null);
@@ -145,6 +137,7 @@ function ModeSwitch() {
   const [pending, setPending] = useState(false);
   if (!state) return null;
   const toLive = state.mode === 'simulation';
+  const isConnected = !['DISCONNECTED', 'CONNECTION_LOST'].includes(state.machine.state);
   const canSwitch =
     ['DISCONNECTED', 'CONNECTION_LOST'].includes(state.machine.state) &&
     state.execution?.status !== 'running';
@@ -190,19 +183,34 @@ function ModeSwitch() {
 
   return (
     <div className="relative">
-      <Button
-        size="sm"
-        variant="outline"
+      <button
+        type="button"
+        data-testid="mode-badge"
         aria-expanded={open}
+        aria-haspopup="dialog"
+        className={`flex h-9 items-center gap-1.5 rounded-full px-3 font-mono text-xs font-bold tracking-wider ring-1 ${
+          state.mode === 'hardware'
+            ? 'bg-danger/15 text-danger ring-danger/50'
+            : 'bg-mint text-teal-ink ring-teal-ink/40'
+        }`}
         onClick={() => {
           setOpen(!open);
           if (!open && toLive && connected && state.live.available && !discovering) void discover();
         }}
       >
-        Switch mode
-      </Button>
+        {state.mode === 'hardware'
+          ? state.live.serialPort === 'emulator'
+            ? 'LIVE (EMULATOR)'
+            : 'LIVE'
+          : 'SIMULATION'}
+        <ChevronDown className="size-3.5" />
+      </button>
       {open && (
-        <div className="absolute left-0 top-full z-30 mt-2 w-64 space-y-2 rounded-md border bg-panel p-3 shadow-lg">
+        <div
+          role="dialog"
+          aria-label="Machine"
+          className="absolute right-0 top-full z-30 mt-2 w-72 space-y-2 rounded-xl border bg-panel p-3 shadow-lg"
+        >
           {toLive && (
             <>
               <label className="block space-y-1 text-xs">
@@ -263,6 +271,33 @@ function ModeSwitch() {
                 ? 'Live starts disarmed and disconnected.'
                 : 'Live mode is unavailable on this server.'}
             </p>
+          )}
+          {state.mode === 'hardware' && (
+            <Button
+              size="sm"
+              variant={state.armed ? 'danger' : 'outline'}
+              onClick={() => act(() => api.action('arm_hardware', { armed: !state.armed }))}
+              title="Hardware mode requires explicit arming before the machine can be connected or moved"
+            >
+              <ShieldAlert /> {state.armed ? 'Armed, disarm' : 'Arm hardware'}
+            </Button>
+          )}
+          {isConnected ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => act(() => api.action('disconnect_machine'))}
+            >
+              <Plug /> Disconnect
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              onClick={() => act(() => api.action('connect_machine'))}
+              disabled={state.mode === 'hardware' && !state.armed}
+            >
+              <PlugZap /> Connect
+            </Button>
           )}
           <Button
             size="sm"

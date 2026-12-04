@@ -1,5 +1,6 @@
 import { Button } from '@/envisix/components/ui/button';
-import { Badge } from '@/envisix/components/ui/input';
+import { Badge, Select } from '@/envisix/components/ui/input';
+import { SPEEDS } from '@/envisix/components/status-bar';
 import { api } from '@/envisix/lib/api';
 import { useStore } from '@/envisix/state/store';
 
@@ -17,6 +18,20 @@ export function SimPanel() {
     act(() => api.action('inject_sim_failure', body as object), label);
   return (
     <div className="space-y-3 p-3 text-sm">
+      <label className="flex items-center gap-2 text-xs text-muted-text">
+        Sim speed
+        <Select
+          data-testid="sim-speed"
+          value={sim.speed}
+          onChange={(e) => act(() => api.action('set_sim_speed', { speed: e.target.value }))}
+        >
+          {SPEEDS.map(([v, l]) => (
+            <option key={v} value={v}>
+              {l}
+            </option>
+          ))}
+        </Select>
+      </label>
       <div className="grid grid-cols-2 gap-1 font-mono text-xs">
         <span className="text-muted-foreground">Virtual time</span>
         <span>{(sim.virtualTimeMs / 1000).toFixed(1)} s</span>

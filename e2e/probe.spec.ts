@@ -9,7 +9,7 @@ test.describe('probe in the 3D workspace (B-04)', () => {
     await expect(label).toContainText('50 × 50 × 10 mm', { timeout: 30_000 });
     await expect(page.getByTestId('workspace-probe-offsets')).toContainText('Z 10');
 
-    await page.getByRole('tab', { name: 'Workpiece & tools' }).click();
+    await page.getByRole('link', { name: 'Tools' }).click();
     const library = page.getByRole('region', { name: 'Probe library' });
     const editor = page.locator('[aria-label="Probe editor"]');
     const setHeight = async (value: string) => {

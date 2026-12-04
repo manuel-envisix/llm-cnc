@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { cuttingData } from '@envisix/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
 import { Button } from '@/envisix/components/ui/button';
 import { Input, Label } from '@/envisix/components/ui/input';
 import { api } from '@/envisix/lib/api';
@@ -176,7 +177,8 @@ function useImageOpen() {
 
 /** Pre-processing of a logo: choose per shape how it is cut, then create the job. */
 export function ArtworkPanel() {
-  const { artwork: signal, state, act, setTab } = useStore();
+  const { artwork: signal, state, act } = useStore();
+  const navigate = useNavigate();
   const [data, setData] = useState<Artwork | null>(null);
   const [missing, setMissing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -250,9 +252,6 @@ export function ArtworkPanel() {
         <div className="flex gap-2">
           <Button size="sm" disabled={image.loading} onClick={image.choose}>
             <ImagePlus /> Open image or DXF…
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => setTab('assistant')}>
-            Open chat
           </Button>
         </div>
       </div>
@@ -491,7 +490,7 @@ export function ArtworkPanel() {
           thicknessMm={workpiece?.thicknessMm ?? null}
           busy={busy}
           onChange={(change) => void update(change)}
-          onOpenWorkpiece={() => setTab('setup')}
+          onOpenWorkpiece={() => navigate('/tools')}
         />
       )}
 
@@ -559,7 +558,7 @@ export function ArtworkPanel() {
         <button
           type="button"
           className="ml-2 text-primary hover:underline"
-          onClick={() => setTab('setup')}
+          onClick={() => navigate('/tools')}
         >
           change
         </button>

@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { api, errorMessage } from '@/envisix/lib/api';
+import type { WorkspacePage } from '@/envisix/shell/workspace-paths';
 import type { Approval, Execution, JobSummary, Preview, ServerState } from '@/envisix/lib/types';
 
 export interface ConsoleLine {
@@ -23,8 +24,15 @@ export interface Toast {
   text: string;
 }
 
-export type RightTab = 'assistant' | 'jobs' | 'artwork' | 'setup' | 'camera';
-const RIGHT_TABS: readonly RightTab[] = ['assistant', 'jobs', 'artwork', 'setup', 'camera'];
+export type { WorkspacePage } from '@/envisix/shell/workspace-paths';
+
+/** Old tab names of navigate_ui, mapped to the page that now holds the content. */
+const LEGACY_PAGES: Record<string, WorkspacePage | null> = {
+  artwork: 'cam',
+  setup: 'tools',
+  assistant: null,
+  camera: null,
+};
 
 interface Store {
   connected: boolean;
@@ -38,9 +46,12 @@ interface Store {
   artwork: { id: string | null; revision: number };
   preview: Preview | null;
   toasts: Toast[];
-  /** Open tab of the right-hand panel; shared with the agent (view_screen / navigate_ui). */
-  tab: RightTab;
-  setTab(tab: RightTab): void;
+  /** Open page; shared with the agent (view_screen / navigate_ui). Set by the layout from the route. */
+  page: WorkspacePage;
+  /** The layout registers how the agent opens a page. */
+  registerNavigate(fn: ((page: WorkspacePage) => void) | null): void;
+  /** The layout reports the page the router shows. */
+  reportPage(page: WorkspacePage): void;
   selectJob(id: string | null): void;
   refresh(): Promise<void>;
   /** Runs an API action, reporting failures as a toast. Returns undefined on failure. */
@@ -73,7 +84,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   });
   const [preview, setPreview] = useState<Preview | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [tab, setTabState] = useState<RightTab>('assistant');
+  const [page, setPage] = useState<WorkspacePage>('prepare');
+  const navigateRef = useRef<((page: WorkspacePage) => void) | null>(null);
   const selectedRef = useRef<string | null>(null);
   const jobsRef = useRef<JobSummary[]>([]);
   const knownJobs = useRef(new Set<string>());
@@ -101,7 +113,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /** GUI → agent: report what the operator is looking at. */
-  const reportContext = useCallback((ctx: { tab?: RightTab; jobId?: string | null }) => {
+  const reportContext = useCallback((ctx: { tab?: WorkspacePage; jobId?: string | null }) => {
     void api.action('set_ui_context', ctx).catch(() => undefined);
   }, []);
 
@@ -115,9 +127,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [loadPreview, reportContext],
   );
 
-  const setTab = useCallback(
-    (next: RightTab) => {
-      setTabState(next);
+  const registerNavigate = useCallback((fn: ((page: WorkspacePage) => void) | null) => {
+    navigateRef.current = fn;
+  }, []);
+
+  const reportPage = useCallback(
+    (next: WorkspacePage) => {
+      setPage(next);
       reportContext({ tab: next });
     },
     [reportContext],
@@ -170,7 +186,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       source = new EventSource('/machine/events');
       source.onopen = () => {
         setConnected(true);
-        reportContext({ tab: 'assistant', jobId: selectedRef.current });
+        reportContext({ jobId: selectedRef.current });
         void refresh().catch(() => undefined);
       };
       source.onerror = () => {
@@ -215,9 +231,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           case 'ui': {
             // Agent → GUI: navigate_ui, or a job the agent just created.
             const command = msg.command as { tab?: string; jobId?: string };
-            if (command.tab && (RIGHT_TABS as readonly string[]).includes(command.tab)) {
-              setTabState(command.tab as RightTab);
-              reportContext({ tab: command.tab as RightTab });
+            if (command.tab) {
+              const target =
+                command.tab in LEGACY_PAGES
+                  ? LEGACY_PAGES[command.tab]
+                  : (command.tab as WorkspacePage);
+              if (target) navigateRef.current?.(target);
             }
             if (command.jobId) {
               selectedRef.current = command.jobId;
@@ -264,8 +283,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       artwork,
       preview,
       toasts,
-      tab,
-      setTab,
+      page,
+      registerNavigate,
+      reportPage,
       selectJob,
       refresh,
       async act(fn, success) {
@@ -294,8 +314,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       artwork,
       preview,
       toasts,
-      tab,
-      setTab,
+      page,
+      registerNavigate,
+      reportPage,
       selectJob,
       refresh,
       notify,

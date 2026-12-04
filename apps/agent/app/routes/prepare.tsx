@@ -1,24 +1,28 @@
-import { PositionPanel } from "@/envisix/components/position-panel";
-import { SetupPanel } from "@/envisix/components/setup-panel";
-import { Workspace3D } from "@/envisix/components/workspace-3d";
+import { PositionPanel } from '@/envisix/components/position-panel';
+import { SetupPanel } from '@/envisix/components/setup-panel';
+import { Workspace3D } from '@/envisix/components/workspace-3d';
 
 export function meta() {
-  return [{ title: "Prepare · Envisix CNC" }];
+  return [{ title: 'Prepare · Envisix CNC' }];
 }
 
-/** Spike of ADR-0011: Prepare inside the Agent-Native app. */
+/** Prepare: reference the machine, set the work zero, jog, and check the setup in 3D. */
 export default function Prepare() {
   return (
-    <div className="grid h-full min-h-0 grid-cols-[300px_1fr] gap-2 p-2">
-      <div className="flex min-h-0 flex-col gap-2">
-        <div className="flex min-h-[240px] flex-[11_1_0%] flex-col">
+    <div className="grid h-full min-h-0 grid-cols-[320px_1fr] gap-2 p-2">
+      {/* The column scrolls as a whole, so both panels keep their natural height on a laptop. */}
+      <div className="flex min-h-0 flex-col gap-2 overflow-y-auto [&>div>section]:flex-none [&>div>section>div]:overflow-visible">
+        <div className="flex flex-col">
           <SetupPanel />
         </div>
-        <div className="flex min-h-[240px] flex-[9_1_0%] flex-col">
+        <div className="flex flex-col">
           <PositionPanel />
         </div>
       </div>
-      <section aria-label="Workspace" className="min-h-0 overflow-hidden rounded-md border bg-panel">
+      <section
+        aria-label="Workspace"
+        className="min-h-0 overflow-hidden rounded-xl border bg-panel"
+      >
         <Workspace3D />
       </section>
     </div>

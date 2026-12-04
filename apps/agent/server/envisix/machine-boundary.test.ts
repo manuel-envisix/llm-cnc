@@ -1,34 +1,34 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import path from "node:path";
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from 'vitest';
 
 /**
  * AGENTS.md rule 3 and ADR-0011: the agent app and the workspace pages in it never reach machine,
  * serial, transport or adapter code. They call application services through the action endpoint.
  */
 const FORBIDDEN = [
-  "@envisix/grbl-adapter",
-  "@envisix/simulator",
-  "@envisix/machine-core",
-  "@envisix/server",
-  "serialport",
-  "@serialport",
+  '@envisix/grbl-adapter',
+  '@envisix/simulator',
+  '@envisix/machine-core',
+  '@envisix/server',
+  'serialport',
+  '@serialport',
 ];
-const root = path.resolve(__dirname, "../..");
+const root = path.resolve(__dirname, '../..');
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
-    if (["node_modules", ".react-router", "build", "dist", ".generated"].includes(name)) return [];
+    if (['node_modules', '.react-router', 'build', 'dist', '.generated'].includes(name)) return [];
     const full = path.join(dir, name);
     if (statSync(full).isDirectory()) return sourceFiles(full);
-    return /\.(ts|tsx|mjs|js)$/.test(name) && !name.endsWith("boundary.test.ts") ? [full] : [];
+    return /\.(ts|tsx|mjs|js)$/.test(name) && !name.endsWith('boundary.test.ts') ? [full] : [];
   });
 }
 
-describe("machine code boundary", () => {
-  it("is not a dependency of apps/agent", () => {
-    const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as {
+describe('machine code boundary', () => {
+  it('is not a dependency of apps/agent', () => {
+    const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as {
       dependencies?: Record<string, string>;
       devDependencies?: Record<string, string>;
     };
@@ -38,12 +38,16 @@ describe("machine code boundary", () => {
     }
   });
 
-  it("is not imported by any file under apps/agent", () => {
+  it('is not imported by any file under apps/agent', () => {
     const offenders: string[] = [];
     for (const file of sourceFiles(root)) {
-      const text = readFileSync(file, "utf8");
+      const text = readFileSync(file, 'utf8');
       for (const forbidden of FORBIDDEN) {
-        if (new RegExp(`from\\s+["']${forbidden}|import\\(["']${forbidden}|require\\(["']${forbidden}`).test(text)) {
+        if (
+          new RegExp(
+            `from\\s+["']${forbidden}|import\\(["']${forbidden}|require\\(["']${forbidden}`,
+          ).test(text)
+        ) {
           offenders.push(`${path.relative(root, file)} imports ${forbidden}`);
         }
       }

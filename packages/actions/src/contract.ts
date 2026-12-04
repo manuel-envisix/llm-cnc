@@ -131,10 +131,23 @@ export const ACTIONS = {
     name: 'navigate_ui',
     title: 'Navigate workspace',
     description:
-      'Show something to the operator: switch the right-hand tab and/or select a job in the workspace.',
+      'Show something to the operator: open a workspace page (prepare, operate, manual, jobs, cam, tools) and/or select a job. The old names artwork (cam) and setup (tools) still work; assistant and camera keep the current page.',
     safety: 'write',
     schema: z.object({
-      tab: z.enum(['assistant', 'jobs', 'artwork', 'setup', 'camera']).optional(),
+      tab: z
+        .enum([
+          'prepare',
+          'operate',
+          'manual',
+          'jobs',
+          'cam',
+          'tools',
+          'artwork',
+          'setup',
+          'assistant',
+          'camera',
+        ])
+        .optional(),
       jobId: z.string().optional(),
     }),
   }),

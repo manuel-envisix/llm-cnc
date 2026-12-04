@@ -16,7 +16,6 @@ const ConfigSchema = z.object({
   serialPort: z.string().optional(),
   baudRate: z.coerce.number().int().positive().default(115200),
   /** Directory with the built web app to serve (production / Docker). */
-  webDist: z.string().optional(),
   /**
    * Shared secret of the Agent-Native sidecar (apps/agent). Agent calls without it are refused.
    * Unset = no agent access at all.
@@ -51,7 +50,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     simSpeed: env.ENVISIX_SIM_SPEED,
     serialPort: env.ENVISIX_SERIAL_PORT,
     baudRate: env.ENVISIX_BAUD_RATE,
-    webDist: env.ENVISIX_WEB_DIST,
     agentToken: env.ENVISIX_AGENT_TOKEN || undefined,
     agentUrl: env.ENVISIX_AGENT_URL || undefined,
     demoSeed: env.ENVISIX_DEMO_SEED === '1',

@@ -1,6 +1,3 @@
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
-import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
 import { openApiDocument } from '@envisix/actions';
 import { CommandRejectedError } from '@envisix/machine-core';
@@ -125,17 +122,6 @@ export function buildApp(ctx: AppContext): BuiltApp {
       socket.on('close', unsubscribe);
     });
   });
-
-  // ---- static web app (production / Docker) -----------------------------------------------
-
-  const webDist = config.webDist ? resolve(config.webDist) : null;
-  if (webDist && existsSync(webDist)) {
-    void app.register(fastifyStatic, { root: webDist, wildcard: false });
-    app.setNotFoundHandler((req, reply) => {
-      if (req.url.startsWith('/api/')) return reply.code(404).send({ error: 'NOT_FOUND' });
-      return reply.sendFile('index.html');
-    });
-  }
 
   return app;
 }

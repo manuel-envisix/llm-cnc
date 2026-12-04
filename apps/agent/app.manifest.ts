@@ -16,8 +16,13 @@ export default {
     "negativeDisambiguators": []
   },
   "screens": {
-    "defaultLandingScreen": "home",
+    "defaultLandingScreen": "prepare",
     "definitions": {
+      "prepare": {
+        "show": {
+          "route": "/prepare"
+        }
+      },
       "home": {
         "show": {
           "route": "/home"

@@ -29,8 +29,8 @@
 }
 
 @theme inline {
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Mono', Consolas, monospace;
 
   /* Names used by the workspace components. */
   --color-panel: var(--env-surface);
@@ -69,4 +69,9 @@
 .envisix-workspace :focus-visible {
   outline: 3px solid var(--env-teal-ink);
   outline-offset: 2px;
+}
+
+/* The sidebar shell assumes the full window height. Here it sits between header and execution bar. */
+.envisix-workspace .agent-sidebar-shell {
+  height: 100%;
 }
