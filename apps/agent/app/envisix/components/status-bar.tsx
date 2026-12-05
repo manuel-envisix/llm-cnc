@@ -1,5 +1,14 @@
 import { APP_NAME } from '@envisix/shared';
-import { ChevronDown, Plug, PlugZap, Settings, ShieldAlert, Terminal } from 'lucide-react';
+import { AgentToggleButton } from '@agent-native/toolkit/app/chat';
+import {
+  ChevronDown,
+  MessageSquare,
+  Plug,
+  PlugZap,
+  Settings,
+  ShieldAlert,
+  Terminal,
+} from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { WORKSPACE_PAGES } from '@/envisix/shell/workspace-paths';
@@ -109,6 +118,12 @@ export function StatusBar({
         >
           <Terminal />
         </Button>
+        {/* Opens and closes the agent chat; without it a closed chat could not be reopened. */}
+        <AgentToggleButton
+          showWhenOpen
+          className="size-9"
+          icon={<MessageSquare className="size-4" aria-hidden />}
+        />
         <Link
           to="/settings"
           aria-label="Settings"
