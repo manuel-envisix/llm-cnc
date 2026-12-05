@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { interpret } from '@envisix/gcode';
 import { describe, expect, it } from 'vitest';
-import { artworkGeometry } from './artwork.ts';
+import { artworkGeometry, artworkToolpaths } from './artwork.ts';
 import { dxfToSvg, parseDxf } from './dxf.ts';
 import { generateJob } from './generate.ts';
 
@@ -159,5 +159,64 @@ describe('DXF layers (CAM-06)', () => {
     expect(layered).toContain('data-layer="CUT"');
     const regions = artworkGeometry(layered, w).regions;
     expect(regions.map((r) => r.layer).sort()).toEqual(['CUT', 'ENGRAVE']);
+  });
+});
+
+describe('contours on other layers are shapes of their own', () => {
+  const circle = (layer: string, r: number) =>
+    ['0', 'CIRCLE', '8', layer, '10', '0', '20', '0', '40', String(r)].join('\n');
+  // Like a cam clamp: outer contour, a Ø8.35 counterbore and a Ø5 bore through it.
+  const text = [
+    '0',
+    'SECTION',
+    '2',
+    'ENTITIES',
+    circle('Aussenkontur', 12),
+    circle('Senkung_4mm', 4.175),
+    circle('Bohrung', 2.5),
+    '0',
+    'ENDSEC',
+    '0',
+    'EOF',
+  ].join('\n');
+  const { svg: layered, width: w } = dxfToSvg(parseDxf(text));
+  const geo = artworkGeometry(layered, w);
+  const byLayer = (layer: string) => geo.regions.find((r) => r.layer === layer)!;
+
+  it('keeps the counterbore and the bore apart from the outer contour', () => {
+    expect(geo.regions).toHaveLength(3);
+    expect(geo.regions.every((r) => r.loops.length === 1)).toBe(true);
+    expect(byLayer('Aussenkontur').insideDepth).toBe(0);
+    expect(byLayer('Senkung_4mm').insideDepth).toBe(1);
+    expect(byLayer('Bohrung').insideDepth).toBe(2);
+  });
+
+  it('pockets the counterbore, then cuts the bore and the outside through', () => {
+    const modes = geo.regions.map((r) =>
+      r.layer === 'Aussenkontur' ? 'part' : r.layer === 'Bohrung' ? 'cutout' : 'pocket',
+    );
+    const { paths, diagnostics } = artworkToolpaths(geo, {
+      tool: { type: 'flat-end-mill', diameterMm: 3 },
+      depthMm: 4,
+      depthPerPassMm: 2,
+      stepoverPercent: 40,
+      modes,
+      defaultMode: 'outline',
+      throughDepthMm: 12.2,
+      stockThicknessMm: 12,
+      tabs: { count: 3, widthMm: 6, heightMm: 3 },
+    });
+    expect(diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+    const order = [...paths].sort((a, b) => a.stage - b.stage);
+    const deepest = (p: (typeof paths)[number]) =>
+      Math.max(...p.points.map(([x, y]) => Math.hypot(x - 12, y - 12)));
+    // Counterbore first at 4 mm, then the bore through, the outer contour last.
+    const pocket = order.filter((p) => p.depthMm === 4);
+    const through = order.filter((p) => p.through);
+    expect(pocket.length).toBeGreaterThan(0);
+    expect(order.indexOf(pocket[pocket.length - 1]!)).toBeLessThan(order.indexOf(through[0]!));
+    expect(deepest(through[0]!)).toBeLessThan(2.5);
+    expect(deepest(through[through.length - 1]!)).toBeGreaterThan(12);
+    expect(through.every((p) => p.depthMm === 12.2)).toBe(true);
   });
 });

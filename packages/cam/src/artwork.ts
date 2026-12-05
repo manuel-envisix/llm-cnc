@@ -70,6 +70,11 @@ export interface ArtworkRegion {
   layer: string | null;
   /** Index of the shape this one is a copy of (CAM-09). */
   copyOf?: number;
+  /**
+   * How many other shapes this one lies inside (shapes on other DXF layers count). Through cuts
+   * inside another shape run before it, so the outer piece is still held while they are cut.
+   */
+  insideDepth?: number;
 }
 
 /** Where a shape sits: moved by `dxMm`, `dyMm` and turned by `rotateDeg` about its own centre. */
@@ -179,9 +184,11 @@ export function artworkGeometry(svg: string, widthMm: number): ArtworkGeometry {
   }
 
   // Nesting depth: even = outer outline of a region, odd = hole of its smallest container.
+  // Contours nest only within their own DXF layer: a contour on another layer (a counterbore
+  // inside a part, say) is a shape of its own with its own mode, as in Estlcam.
   const boxes = loops.map(bbox);
   const areas = loops.map((l) => Math.abs(signedArea(l)));
-  const containers = loops.map((loop, i) => {
+  const enclosing = loops.map((loop, i) => {
     const p = loop[0]!;
     const out: number[] = [];
     loops.forEach((other, j) => {
@@ -192,6 +199,7 @@ export function artworkGeometry(svg: string, widthMm: number): ArtworkGeometry {
     });
     return out;
   });
+  const containers = enclosing.map((js, i) => js.filter((j) => loopLayers[j] === loopLayers[i]));
   const roots: number[] = [];
   const holesOf = new Map<number, number[]>();
   loops.forEach((_, i) => {
@@ -203,6 +211,7 @@ export function artworkGeometry(svg: string, widthMm: number): ArtworkGeometry {
     const parent = containers[i]!.reduce((best, j) => (areas[j]! < areas[best]! ? j : best));
     holesOf.set(parent, [...(holesOf.get(parent) ?? []), i]);
   });
+  const rootSet = new Set(roots);
   const regions = roots
     .map((i) => {
       const regionLoops = [loops[i]!, ...(holesOf.get(i) ?? []).map((h) => loops[h]!)];
@@ -213,6 +222,7 @@ export function artworkGeometry(svg: string, widthMm: number): ArtworkGeometry {
         ...b,
         areaMm2: areas[i]! - holeArea,
         layer: loopLayers[i] ?? null,
+        insideDepth: enclosing[i]!.filter((j) => rootSet.has(j)).length,
       };
     })
     // Reading order: left to right, then top to bottom.
@@ -642,7 +652,10 @@ function cutOut(
   }
   const r = tool.diameterMm / 2;
   const listed = options.partOrder?.indexOf(region.index) ?? -1;
-  const rank = listed >= 0 ? listed : (options.partOrder?.length ?? 0) + region.index;
+  // Without a hand-set order, shapes inside other shapes come first (innermost first).
+  const inner = 99 - Math.min(region.insideDepth ?? 0, 99);
+  const rank =
+    listed >= 0 ? listed : (options.partOrder?.length ?? 0) + inner * 2000 + region.index;
   const stage = PART_STAGE + (rank + 1) * 1e7;
   const thickness = options.stockThicknessMm ?? through;
   const tabs = options.tabs ?? { count: 0, widthMm: 0, heightMm: 0 };
