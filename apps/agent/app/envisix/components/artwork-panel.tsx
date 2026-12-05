@@ -22,7 +22,7 @@ export function ArtworkPanel() {
   const [widthDraft, setWidthDraft] = useState<string | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   const [showPath, setShowPath] = useState(false);
-  const [placing, setPlacing] = useState<'tabs' | 'start' | null>(null);
+  const [placing, setPlacing] = useState<'tabs' | 'start' | 'zero' | null>(null);
   /** Earlier mode sets of this artwork (GUI changes), newest last — for Undo. */
   const [history, setHistory] = useState<{ artworkId: string; modes: Mode[] }[]>([]);
   const tool = state?.workspace.installedTool ?? null;
@@ -146,6 +146,12 @@ export function ArtworkPanel() {
     const at = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
     const x = Math.round(at.x * 100) / 100;
     const y = Math.round((data.heightMm - at.y) * 100) / 100;
+    if (placing === 'zero') {
+      // X0 Y0 anywhere in the drawing (Estlcam "Nullpunkt").
+      setPlacing(null);
+      void update({ originPoint: [x, y] });
+      return;
+    }
     const hit = data.shapes
       .filter(
         (s) =>
@@ -223,6 +229,27 @@ export function ArtworkPanel() {
         <span className="font-mono text-xs text-muted-foreground">
           {data.widthMm} × {data.heightMm} mm · {data.shapes.length} shapes
         </span>
+        <label className="flex items-center gap-1 text-xs" title="Where X0 Y0 of the job lies (Nullpunkt). Set the machine's work zero at that point.">
+          <span className="text-muted-foreground">X0 Y0</span>
+          <select
+            data-testid="artwork-origin"
+            className="h-7 rounded-md border bg-background px-1 text-xs"
+            disabled={busy}
+            value={placing === 'zero' ? 'click' : (data.origin ?? 'stock')}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === 'click') return setPlacing('zero');
+              setPlacing(null);
+              void update({ origin: v });
+            }}
+          >
+            <option value="stock">Workpiece corner (drawing centred)</option>
+            <option value="front-left">Drawing front-left</option>
+            <option value="centre">Drawing centre</option>
+            {data.origin === 'point' && <option value="point">Clicked point</option>}
+            <option value="click">Click in the drawing…</option>
+          </select>
+        </label>
         <Button
           size="sm"
           variant={placing === 'tabs' ? 'secondary' : 'ghost'}
@@ -298,20 +325,61 @@ export function ArtworkPanel() {
                 onHover={(h) => setHover(h ? s.index : null)}
               />
             ))}
-            {Object.values(data.tabPoints)
-              .flat()
-              .map(([x, y], i) => (
-                <circle
-                  key={i}
-                  cx={x}
-                  cy={y}
-                  r={Math.max(1, groove * 0.6)}
-                  fill="oklch(0.62 0.17 250)"
-                  stroke="white"
-                  strokeWidth={0.4}
-                  pointerEvents="none"
+            {/* The job's X0 Y0 (Nullpunkt). */}
+            {data.zeroMm && (
+              <g
+                data-testid="artwork-zero"
+                stroke="oklch(0.55 0.2 25)"
+                strokeWidth={Math.max(0.3, data.widthMm / 300)}
+                pointerEvents="none"
+              >
+                <line
+                  x1={data.zeroMm[0] - Math.max(3, data.widthMm / 30)}
+                  x2={data.zeroMm[0] + Math.max(3, data.widthMm / 30)}
+                  y1={data.zeroMm[1]}
+                  y2={data.zeroMm[1]}
                 />
-              ))}
+                <line
+                  x1={data.zeroMm[0]}
+                  x2={data.zeroMm[0]}
+                  y1={data.zeroMm[1] - Math.max(3, data.widthMm / 30)}
+                  y2={data.zeroMm[1] + Math.max(3, data.widthMm / 30)}
+                />
+                <title>X0 Y0</title>
+              </g>
+            )}
+            {/* Every tab where the toolpath leaves it standing (evenly spaced or placed). */}
+            {(data.tabMarks ?? []).map((t, i) => (
+              <circle
+                key={`tab-${i}`}
+                data-testid="tab-mark"
+                cx={t.x}
+                cy={t.y}
+                r={Math.max(1, data.tabs.widthMm / 2)}
+                fill="oklch(0.8 0.16 75 / 0.85)"
+                stroke="oklch(0.45 0.12 60)"
+                strokeWidth={Math.max(0.3, data.widthMm / 400)}
+                pointerEvents="none"
+              >
+                <title>{`Tab: ${data.tabs.widthMm} mm wide, ${data.tabs.heightMm} mm high`}</title>
+              </circle>
+            ))}
+            {/* Where the operator clicked while placing tabs. */}
+            {placing === 'tabs' &&
+              Object.values(data.tabPoints)
+                .flat()
+                .map(([x, y], i) => (
+                  <circle
+                    key={i}
+                    cx={x}
+                    cy={y}
+                    r={Math.max(0.6, groove * 0.3)}
+                    fill="oklch(0.62 0.17 250)"
+                    stroke="white"
+                    strokeWidth={0.3}
+                    pointerEvents="none"
+                  />
+                ))}
             {Object.values(data.startPoints)
               .flat()
               .map(([x, y], i) => (

@@ -352,8 +352,14 @@ export class JobService {
     const wp = this.workspace.getWorkpiece();
     const tool = this.workspace.getInstalledTool();
     const spec = revision.spec
-      ? (JSON.parse(revision.spec) as { tool?: { diameterMm: number; angleDeg?: number } })
+      ? (JSON.parse(revision.spec) as {
+          tool?: { diameterMm: number; angleDeg?: number };
+          operations?: { zeroOnDrawing?: boolean }[];
+        })
       : null;
+    // A zero point on the drawing (Estlcam style): where the stock lies relative to X0 Y0 is
+    // unknown, so only its thickness is checked, not its outline.
+    const zeroOnDrawing = (spec?.operations ?? []).some((o) => o.zeroOnDrawing === true);
     const workOffset = snap.flags.workOffsetValid && snap.status ? snap.status.wco : null;
     return validateProgram(revision.gcode, {
       profile: this.profile,
@@ -365,8 +371,8 @@ export class JobService {
         ? { diameterMm: spec.tool.diameterMm, angleDeg: spec.tool.angleDeg ?? null }
         : null,
       stock: {
-        widthMm: wp.widthMm,
-        depthMm: wp.depthMm,
+        widthMm: zeroOnDrawing ? null : wp.widthMm,
+        depthMm: zeroOnDrawing ? null : wp.depthMm,
         thicknessMm: wp.thicknessMm,
         spoilboard: wp.spoilboard ?? null,
       },
@@ -406,7 +412,17 @@ export class JobService {
       );
     }
     const { segments: _s, ...rest } = report;
-    return { revisionId, jobId: revision.jobId, segmentStride: 8, segments, report: rest };
+    // Tabs of parts and cut-outs (work coordinates), from the CAM run that made this revision.
+    let tabs: { x: number; y: number; topZ: number }[] = [];
+    try {
+      const summary = revision.camSummary
+        ? (JSON.parse(revision.camSummary) as { tabs?: unknown })
+        : null;
+      if (Array.isArray(summary?.tabs)) tabs = summary.tabs as typeof tabs;
+    } catch {
+      tabs = [];
+    }
+    return { revisionId, jobId: revision.jobId, segmentStride: 8, segments, report: rest, tabs };
   }
 
   // ---- approvals --------------------------------------------------------------------------

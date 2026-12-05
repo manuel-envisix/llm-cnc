@@ -160,6 +160,8 @@ export interface Preview {
   jobId: string;
   segmentStride: number;
   segments: number[];
+  /** Tab centres of parts and cut-outs (work coordinates) and the Z of their top. */
+  tabs?: { x: number; y: number; topZ: number }[];
   report: {
     ok: boolean;
     diagnostics: Diagnostic[];

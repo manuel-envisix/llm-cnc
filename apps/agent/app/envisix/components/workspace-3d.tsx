@@ -328,6 +328,7 @@ export function Workspace3D() {
   ]);
 
   // ---- toolpath preview ----
+  const stockThickness = state?.workspace.workpiece.thicknessMm ?? thickness;
   // Executed lines belong to the running (or last) execution: colour them only on the path of
   // that revision, never on another job that happens to be selected.
   const ownRun = Boolean(preview && state?.execution?.revisionId === preview.revisionId);
@@ -400,6 +401,23 @@ export function Workspace3D() {
       );
       r.toolpath.add(helper);
     }
+    // Tabs: amber blocks from the stock bottom to the tab top, where the parts stay held.
+    const tabs = preview.tabs ?? [];
+    if (tabs.length > 0) {
+      const material = new THREE.MeshBasicMaterial({
+        color: '#f2b33d',
+        transparent: true,
+        opacity: 0.9,
+        depthTest: false,
+      });
+      for (const t of tabs) {
+        const height = Math.max(0.5, t.topZ + stockThickness);
+        const block = new THREE.Mesh(new THREE.BoxGeometry(2.5, 2.5, height), material);
+        block.position.set(base.x + t.x, base.y + t.y, base.z + t.topZ - height / 2);
+        block.renderOrder = 11;
+        r.toolpath.add(block);
+      }
+    }
   }, [
     preview,
     hasWco,
@@ -411,6 +429,7 @@ export function Workspace3D() {
     off.z,
     workOffsetValid,
     completed,
+    stockThickness,
     isSim,
     xyHomed,
   ]);

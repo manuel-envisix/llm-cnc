@@ -1,5 +1,5 @@
 import { isoContoursMulti, signedArea, simplifyClosed, type Pt } from './contour.ts';
-import { arcPositionOf, asCircle, offsetLoop, pathLength } from './offset.ts';
+import { arcPositionOf, asCircle, offsetLoop, pathLength, pointAtLength } from './offset.ts';
 import { svgToPolylines } from './svg.ts';
 
 /**
@@ -618,6 +618,87 @@ export function artworkToolpaths(
   return { paths, diagnostics };
 }
 
+/**
+ * Tab intervals along a held contour (arc length from its start, mm): where the operator put
+ * them, else evenly spaced. The raised stretch is the bridge plus the tool width (the tool eats a
+ * radius at each end).
+ */
+function tabIntervals(
+  loop: Pt[],
+  tabs: TabSettings,
+  tool: ArtworkTool,
+  chosen: readonly Pt[] | undefined,
+): [number, number][] {
+  if (tabs.count <= 0) return [];
+  const length = pathLength(loop);
+  const span = tabs.widthMm + tool.diameterMm;
+  const count = Math.min(tabs.count, Math.floor((0.6 * length) / span));
+  if (count <= 0) return [];
+  const intervals: [number, number][] = [];
+  if (chosen?.length) {
+    // Tabs where the operator put them, kept inside the contour and apart from each other.
+    const centres = chosen
+      .map((p) => arcPositionOf(loop, p))
+      .map((c) => Math.min(Math.max(c, span / 2), length - span / 2))
+      .sort((a, b) => a - b);
+    for (const c of centres) {
+      const last = intervals[intervals.length - 1];
+      if (last && c - span / 2 < last[1]) continue;
+      intervals.push([c - span / 2, c + span / 2]);
+    }
+    return intervals;
+  }
+  for (let i = 0; i < count; i++) {
+    const c = ((i + 0.5) / count) * length;
+    intervals.push([c - span / 2, c + span / 2]);
+  }
+  return intervals;
+}
+
+/** A tab: its centre on the tool path and the shape it holds (drawing coordinates, mm). */
+export interface TabMark {
+  region: number;
+  x: number;
+  y: number;
+}
+
+/**
+ * Where the tabs of parts and cut-outs sit, without generating the toolpaths: the centre of each
+ * bridge on the held contour (the outside of a part, the inside of a cut-out). Same positions
+ * as the toolpath uses.
+ */
+export function artworkTabMarks(
+  geometry: ArtworkGeometry,
+  options: Pick<
+    ArtworkCutOptions,
+    'tool' | 'modes' | 'defaultMode' | 'tabs' | 'tabPoints' | 'startPoints'
+  >,
+): TabMark[] {
+  const tabs = options.tabs;
+  if (!tabs || tabs.count <= 0 || options.tool.type === 'v-bit') return [];
+  const r = options.tool.diameterMm / 2;
+  const marks: TabMark[] = [];
+  for (const region of geometry.regions) {
+    const mode = options.modes[region.index] ?? options.defaultMode;
+    if (mode !== 'part' && mode !== 'part-open' && mode !== 'cutout') continue;
+    const outer = region.loops[0];
+    if (!outer) continue;
+    for (const raw of offsetLoop(outer, mode === 'cutout' ? -r : r)) {
+      const loop = startLoopAt(raw, options.startPoints?.[region.index]?.[0]);
+      for (const [a, b] of tabIntervals(
+        loop,
+        tabs,
+        options.tool,
+        options.tabPoints?.[region.index],
+      )) {
+        const [x, y] = pointAtLength(loop, (a + b) / 2);
+        marks.push({ region: region.index, x, y });
+      }
+    }
+  }
+  return marks;
+}
+
 /** Cutting order: all engraving first, then per part its holes, then its outside. */
 const PART_STAGE = 1e12;
 
@@ -670,32 +751,8 @@ function cutOut(
     return;
   }
   const withTabs = (loop: Pt[]): Pick<ArtworkPath, 'tabs' | 'tabTopDepthMm'> => {
-    if (tabs.count <= 0) return {};
-    const length = pathLength(loop);
-    // The raised stretch is the bridge plus the tool width (the tool eats a radius at each end).
-    const span = tabs.widthMm + tool.diameterMm;
-    const count = Math.min(tabs.count, Math.floor((0.6 * length) / span));
-    if (count <= 0) return {};
-    const intervals: [number, number][] = [];
-    const chosen = options.tabPoints?.[region.index];
-    if (chosen?.length) {
-      // Tabs where the operator put them, kept inside the contour and apart from each other.
-      const centres = chosen
-        .map((p) => arcPositionOf(loop, p))
-        .map((c) => Math.min(Math.max(c, span / 2), length - span / 2))
-        .sort((a, b) => a - b);
-      for (const c of centres) {
-        const last = intervals[intervals.length - 1];
-        if (last && c - span / 2 < last[1]) continue;
-        intervals.push([c - span / 2, c + span / 2]);
-      }
-      return { tabs: intervals, tabTopDepthMm: tabTop };
-    }
-    for (let i = 0; i < count; i++) {
-      const c = ((i + 0.5) / count) * length;
-      intervals.push([c - span / 2, c + span / 2]);
-    }
-    return { tabs: intervals, tabTopDepthMm: tabTop };
+    const intervals = tabIntervals(loop, tabs, tool, options.tabPoints?.[region.index]);
+    return intervals.length ? { tabs: intervals, tabTopDepthMm: tabTop } : {};
   };
   const contour = (raw: Pt[], order: number, held: boolean, cutSide: 'outside' | 'inside') => {
     const loop = startLoopAt(raw, options.startPoints?.[region.index]?.[0]);

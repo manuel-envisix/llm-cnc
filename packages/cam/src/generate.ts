@@ -1,4 +1,5 @@
 import { layoutText, textWidthUnits, unsupportedCharacters, type Point2 } from './stroke-font.ts';
+import { pointAtLength } from './offset.ts';
 import {
   MachiningSpecSchema,
   type MachiningSpec,
@@ -53,6 +54,8 @@ export interface CamResult {
     rapidLengthMm: number;
     estimatedSeconds: number;
     bounds: { minX: number; minY: number; maxX: number; maxY: number; minZ: number } | null;
+    /** Tab centres on the tool path (work coordinates) and the Z of their top. */
+    tabs?: { x: number; y: number; topZ: number }[];
   };
 }
 
@@ -521,8 +524,13 @@ export function generateJob(input: MachiningSpecInput): CamResult {
     }
   }
   const bounds = paths.length > 0 ? { minX, minY, maxX, maxY, minZ } : null;
+  // With X0 Y0 on the drawing the stock's position is unknown: no outline check.
+  const zeroOnDrawing = spec.operations.some(
+    (o) => o.type === 'engrave-artwork' && o.zeroOnDrawing,
+  );
   if (
     bounds &&
+    !zeroOnDrawing &&
     (bounds.minX < -1e-6 ||
       bounds.minY < -1e-6 ||
       bounds.maxX > stock.widthMm + 1e-6 ||
@@ -717,6 +725,15 @@ export function generateJob(input: MachiningSpecInput): CamResult {
       rapidLengthMm: rapidLength,
       estimatedSeconds,
       bounds,
+      tabs: paths.flatMap((p) =>
+        p.tabs && p.tabTopDepthMm !== undefined
+          ? p.tabs.map(([a, b]) => {
+              const [x, y] = pointAtLength(p.points, (a + b) / 2);
+              const round = (v: number) => Math.round(v * 1000) / 1000;
+              return { x: round(x), y: round(y), topZ: round(-p.tabTopDepthMm!) };
+            })
+          : [],
+      ),
     },
   };
 }

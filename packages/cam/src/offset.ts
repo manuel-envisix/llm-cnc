@@ -39,6 +39,22 @@ export function pathLength(points: Pt[]): number {
   return s;
 }
 
+/** The point at arc length `s` along a polyline. */
+export function pointAtLength(points: Pt[], s: number): Pt {
+  let rest = s;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!;
+    const b = points[i]!;
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (rest <= d && d > 0) {
+      const t = rest / d;
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    }
+    rest -= d;
+  }
+  return points[points.length - 1]!;
+}
+
 /** Arc length from the start of a closed loop to the point on it nearest to `p`. */
 export function arcPositionOf(points: Pt[], p: Pt): number {
   let best = Infinity;

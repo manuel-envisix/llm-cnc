@@ -143,6 +143,11 @@ export const OperationSchema = z.discriminatedUnion('type', [
     /** How far parts are cut into the spoilboard (capped by its cut-through allowance). */
     overcutMm: z.number().min(0).max(3).default(0.5),
     placement: PlacementSchema.default({ anchor: 'center' }),
+    /**
+     * X0 Y0 lies on the drawing (Estlcam "Nullpunkt"), not at the stock corner: where the stock
+     * lies relative to X0 Y0 is unknown, so its outline is not checked (its thickness still is).
+     */
+    zeroOnDrawing: z.boolean().default(false),
   }),
 ]);
 export type Operation = z.infer<typeof OperationSchema>;

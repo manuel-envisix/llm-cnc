@@ -28,8 +28,12 @@ export interface ValidationContext {
   expectedTool?: { diameterMm: number; angleDeg?: number | null } | null;
   /** Stock in work coordinates (origin at the front-left top corner). */
   stock?: {
-    widthMm: number;
-    depthMm: number;
+    /**
+     * Outline of the stock; null when the job's zero point comes from its drawing (Estlcam style),
+     * so where the stock lies relative to the zero is unknown and only its thickness is checked.
+     */
+    widthMm: number | null;
+    depthMm: number | null;
     thicknessMm: number;
     /**
      * Spoilboard under the stock. Only with one may cuts go below the stock bottom, and only by
@@ -226,10 +230,12 @@ export function validateProgram(
       });
     }
     const outside =
-      cut.min.x - toolRadius < -1e-6 ||
-      cut.min.y - toolRadius < -1e-6 ||
-      cut.max.x + toolRadius > st.widthMm + 1e-6 ||
-      cut.max.y + toolRadius > st.depthMm + 1e-6;
+      st.widthMm !== null &&
+      st.depthMm !== null &&
+      (cut.min.x - toolRadius < -1e-6 ||
+        cut.min.y - toolRadius < -1e-6 ||
+        cut.max.x + toolRadius > st.widthMm + 1e-6 ||
+        cut.max.y + toolRadius > st.depthMm + 1e-6);
     const cutsMaterial = cut.min.z < 0;
     if (outside && cutsMaterial) {
       push({

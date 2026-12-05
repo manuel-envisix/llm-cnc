@@ -163,6 +163,18 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Open: Y homes in the negative direction (open question H11). The page does not write `$130`
   to the controller; the operator sets it in the console.
 
+### B-22 Tabs visible, zero point on the drawing — done
+- Every tab of parts and cut-outs is drawn: in the CAM drawing (amber dots on the tool path,
+  evenly spaced or placed by hand) and in the 3D view (amber blocks from the stock bottom to the
+  tab top). The CAM stores the tab positions with each job revision.
+- Zero point (Estlcam "Nullpunkt"): X0 Y0 is the workpiece corner with the drawing centred
+  (default), the drawing's front-left corner, its centre, or a clicked point. With a zero on the
+  drawing the workpiece size no longer places the drawing; the CAM and validation then skip the
+  stock outline check and still check the thickness and the spoilboard.
+- Acceptance: `apps/server/src/zero-and-tabs.test.ts`.
+- Open: with a zero on the drawing the 3D view still draws the workpiece from X0 Y0 to the
+  workpiece size, which may not match where the board really lies.
+
 ## P2 — Hardware fidelity and diagnostics
 
 ### B-10 GRBL session recorder and replay — done (real-machine fixture pending, open question S5)

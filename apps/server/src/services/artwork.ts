@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   analyzeArtwork,
   artworkGeometry,
+  artworkTabMarks,
   layoutGeometry,
   type ShapePlacement,
   type ArtworkAnalysis,
@@ -59,7 +60,17 @@ export interface StagedArtwork {
   depthPerPassMm?: number | null;
   /** Cutting feed for this job; null = the tool and material setting. */
   feedRateMmPerMin?: number | null;
+  /**
+   * Where the job's X0 Y0 lies (Estlcam "Nullpunkt"): 'stock' centres the drawing on the
+   * workpiece and X0 Y0 is the workpiece corner; the others put X0 Y0 on the drawing itself (its
+   * front-left corner, its centre, or a clicked point), so the workpiece size does not place it.
+   */
+  origin?: ArtworkOrigin | null;
+  /** The clicked zero point (drawing coordinates) for origin 'point'. */
+  originPoint?: [number, number] | null;
 }
+
+export type ArtworkOrigin = 'stock' | 'front-left' | 'centre' | 'point';
 
 export const DEFAULT_TABS: TabSettings = { count: 3, widthMm: 6, heightMm: 3 };
 export const DEFAULT_OVERCUT_MM = 0.5;
@@ -278,6 +289,8 @@ export class ArtworkService {
       layout?: Record<string, ShapePlacement> | undefined;
       depthPerPassMm?: number | null | undefined;
       feedRateMmPerMin?: number | null | undefined;
+      origin?: ArtworkOrigin | undefined;
+      originPoint?: [number, number] | undefined;
     },
   ): void {
     if (change.name) item.name = change.name;
@@ -288,6 +301,11 @@ export class ArtworkService {
       item.tabs = { ...this.tabs(item), ...set };
     }
     if (change.overcutMm !== undefined) item.overcutMm = change.overcutMm;
+    if (change.originPoint !== undefined) {
+      item.originPoint = change.originPoint;
+      item.origin = 'point';
+    }
+    if (change.origin !== undefined) item.origin = change.origin;
     if (change.direction !== undefined) item.direction = change.direction;
     if (change.rampMm !== undefined) item.rampMm = change.rampMm;
     if (change.arcs !== undefined) item.arcs = change.arcs;
@@ -421,6 +439,26 @@ export class ArtworkService {
     return [...listed, ...rest];
   }
 
+  /** The job's X0 Y0 in drawing coordinates (origin bottom-left, Y up). */
+  private zeroInDrawing(
+    item: StagedArtwork,
+    stock: Workpiece,
+    width: number,
+    height: number,
+  ): [number, number] {
+    switch (item.origin ?? 'stock') {
+      case 'front-left':
+        return [0, 0];
+      case 'centre':
+        return [width / 2, height / 2];
+      case 'point':
+        return item.originPoint ?? [0, 0];
+      case 'stock':
+        // Centred on the workpiece: its corner lies half the leftover to the front-left.
+        return [-(stock.widthMm - width) / 2, -(stock.depthMm - height) / 2];
+    }
+  }
+
   /** Public view of an artwork for the workspace and the agent. */
   describe(item: StagedArtwork, stock: Workpiece, tool: ArtworkTool, includeGeometry: boolean) {
     const { width, geometry, analysis, modes } = this.analyze(item, stock, tool);
@@ -430,8 +468,12 @@ export class ArtworkService {
       artworkId: item.id,
       name: item.name,
       jobId: item.jobId,
-      /** Where the drawing's origin lies in work coordinates (centred on the stock). */
-      originMm: [r2((stock.widthMm - width) / 2), r2((stock.depthMm - analysis.heightMm) / 2)],
+      /** Where X0 Y0 comes from: 'stock' (centred on the workpiece) or the drawing. */
+      origin: item.origin ?? 'stock',
+      /** The job's X0 Y0 in drawing coordinates. */
+      zeroMm: this.zeroInDrawing(item, stock, width, analysis.heightMm).map(r2),
+      /** Where the drawing's origin lies in work coordinates. */
+      originMm: this.zeroInDrawing(item, stock, width, analysis.heightMm).map((v) => r2(-v)),
       source: item.source ?? 'image',
       /** Cutting through: tabs and how far into the spoilboard. */
       tabs: this.tabs(item),
@@ -443,6 +485,19 @@ export class ArtworkService {
       startPoints: item.startPoints ?? {},
       partOrder: this.partOrder(item, modes),
       tabPoints: item.tabPoints ?? {},
+      /**
+       * Where every tab sits (hand-placed and evenly spaced): its centre on the tool path of the
+       * held contour, in drawing coordinates. Always included: small, and the drawing keeps
+       * its loops between updates but must show the new tabs.
+       */
+      tabMarks: artworkTabMarks(geometry, {
+        tool,
+        modes,
+        defaultMode: this.defaultMode(tool, item),
+        tabs: this.tabs(item),
+        tabPoints: (item.tabPoints ?? {}) as Record<number, [number, number][]>,
+        startPoints: (item.startPoints ?? {}) as Record<number, [number, number][]>,
+      }).map((t) => ({ region: t.region, x: r2(t.x), y: r2(t.y) })),
       copies: item.copies ?? [],
       layout: item.layout ?? {},
       toolPlan: this.toolPlan(modes, tool),
@@ -505,6 +560,12 @@ export class ArtworkService {
     const analyzed = this.analyze(item, stock, at);
     const { width, analysis } = analyzed;
     const modes = group ? this.groupModes(analyzed.modes, group) : analyzed.modes;
+    // X0 Y0 on the drawing: the CAM places the drawing centre at (centre − zero).
+    const [zx, zy] = this.zeroInDrawing(item, stock, width, analysis.heightMm);
+    const placement =
+      (item.origin ?? 'stock') === 'stock'
+        ? undefined
+        : { anchor: 'point' as const, xMm: width / 2 - zx, yMm: analysis.heightMm / 2 - zy };
     // Parts only: the engraving depth is not used (any positive value).
     const depth = this.needsDepth(modes) ? this.depth(item, analysis, at) : 1;
     if (depth === null) {
@@ -541,6 +602,7 @@ export class ArtworkService {
           startPoints: item.startPoints ?? {},
           copies: item.copies ?? [],
           layout: item.layout ?? {},
+          ...(placement ? { placement, zeroOnDrawing: true } : {}),
         },
       ],
     };

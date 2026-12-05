@@ -51,6 +51,10 @@ export interface Artwork {
   shapes: Shape[];
   source: 'image' | 'dxf';
   originMm: [number, number];
+  /** Where X0 Y0 comes from: the workpiece (drawing centred on it) or the drawing itself. */
+  origin?: 'stock' | 'front-left' | 'centre' | 'point';
+  /** The job's X0 Y0 in drawing coordinates. */
+  zeroMm?: [number, number];
   tabs: Tabs;
   overcutMm: number;
   layers: { name: string; shapes: number }[];
@@ -70,6 +74,8 @@ export interface Artwork {
   };
   layout: Record<string, { dxMm: number; dyMm: number; rotateDeg: number }>;
   tabPoints: Record<string, [number, number][]>;
+  /** Every tab (hand-placed and evenly spaced): centre on the tool path, drawing coordinates. */
+  tabMarks?: { region: number; x: number; y: number }[];
   depthRequired: boolean;
   /** Job overrides; null = the tool and material setting. */
   depthPerPassMm?: number | null;
