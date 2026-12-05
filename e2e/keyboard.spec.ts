@@ -8,7 +8,11 @@ test.describe('keyboard only', () => {
     await expect(nav).toBeVisible({ timeout: 60_000 });
     const link = (name: string) => nav.getByRole('link', { name });
 
-    await link('Prepare').focus();
+    // A cold dev server hydrates late and can drop focus set before that, so retry until it sticks.
+    await expect(async () => {
+      await link('Prepare').focus();
+      await expect(link('Prepare')).toBeFocused({ timeout: 1_000 });
+    }).toPass({ timeout: 30_000 });
     for (const [name, path] of [
       ['Operate', '/operate'],
       ['Jobs', '/jobs'],
