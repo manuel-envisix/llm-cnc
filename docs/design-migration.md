@@ -271,7 +271,7 @@ Added in Paper afterwards, at 1280 × 680 and checked by screenshot:
   Feed hold and Software stop active in the bar. It fits without the jog pad, which is locked during
   a job anyway.
 - **11 CAM.** Tool rail, DXF canvas with the toolpath preview (outside, holes, tabs, start point),
-  properties of the selected shape (mode, cut through, cutting data, path, tool), the object drawer
+  properties of the selected shape: mode, cut through, cutting data, path and tool. The object drawer
   under the canvas with the operation order.
 - **12 Machine menu.** The mode chip opens a menu: Simulation or Live, serial port with
   discovery, and the steps after the switch (disarmed and disconnected, arm, connect). The switch is
