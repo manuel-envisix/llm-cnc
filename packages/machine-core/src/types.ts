@@ -49,7 +49,20 @@ export interface JogRequest {
   distance?: Partial<Record<Axis, number>>;
   machineTarget?: Partial<Record<Axis, number>>;
   feedRateMmPerMin: number;
+  /**
+   * Travel calibration (operator only): one X or Y step of at most CALIBRATION_STEP_MAX_MM at most
+   * CALIBRATION_FEED_MAX_MM_PER_MIN, allowed up to CALIBRATION_EXTRA_MM past the far end of the
+   * profile travel. The home side stays at machine 0.
+   */
+  calibration?: boolean;
 }
+
+/** How far past the profile's far end a calibration jog may go (mm). */
+export const CALIBRATION_EXTRA_MM = 50;
+/** Longest single calibration step (mm). */
+export const CALIBRATION_STEP_MAX_MM = 5;
+/** Fastest calibration feed (mm/min). */
+export const CALIBRATION_FEED_MAX_MM_PER_MIN = 500;
 
 /** Single-axis probe cycle (`G38.2`, incremental), mm. */
 export interface ProbeRequest {

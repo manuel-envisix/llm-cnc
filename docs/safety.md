@@ -48,12 +48,23 @@ Status: accepted foundation, 2026-11-29.
    Z), and run as individual jogs. Feed hold, jog cancel, software stop and soft reset end the
    sequence before its next move; a move that does not reach its target ends it too.
 
+8. **Travel calibration stays inside a fixed range.** The machine setup page measures the real
+   travel of an axis. Its calibration jogs (`calibration_jog`, `uiOnly`) may go up to 50 mm past
+   the far end of the profile travel, so the operator can find the real end. They need homed X/Y,
+   move one axis by at most 5 mm per step at most 500 mm/min, and never pass machine 0 on the home
+   side. Only axes that home toward + qualify (X on the target machine), because their homed
+   position does not depend on the travel. The operator saves the measured travel
+   (`set_machine_travel`, `uiOnly`, idle machine only). From then on validation and jogs use it,
+   and approvals made before become invalid, because the travel is part of the execution context.
+   The agent and MCP can read the travel but cannot jog past it or change it. With GRBL soft limits
+   off, nothing but the operator stops a calibration jog before the axis reaches its stop.
+
 ## 3. Approval binding and invalidation
 
 An approval is a record bound to:
 
 - job revision id and G-code content hash
-- machine profile id + settings hash
+- machine profile id + settings hash, and the travel per axis (changed by calibration)
 - active work coordinate system and offset values (WCO)
 - installed tool id and Z reference id (from the last probe/zero)
 - operating mode (simulation/hardware)

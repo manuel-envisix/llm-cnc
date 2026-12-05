@@ -387,6 +387,43 @@ export const ACTIONS = {
         { message: 'Give axis and direction, or directions for at least one axis' },
       ),
   }),
+  get_machine_travel: action({
+    name: 'get_machine_travel',
+    title: 'Machine travel',
+    description:
+      'Travel per axis that jobs and jogs are checked against (from the machine profile, after any calibration), the seed values, the GRBL setting each one matches ($130 to $132) and how far a calibration jog may go past the far end.',
+    safety: 'read',
+    schema: none,
+  }),
+  calibration_jog: action({
+    name: 'calibration_jog',
+    title: 'Calibration jog',
+    description:
+      'Workspace only: one short X or Y step (at most 5 mm, at most 500 mm/min) that may go up to 50 mm past the far end of the profile travel, to find the real end of the axis. Needs homed X/Y. The agent cannot call it.',
+    safety: 'guarded',
+    uiOnly: true,
+    schema: z.object({
+      axis: z.enum(['X', 'Y']),
+      distanceMm: z
+        .number()
+        .min(-5)
+        .max(5)
+        .refine((v) => v !== 0, 'Distance must not be 0'),
+      feedRateMmPerMin: z.number().positive().max(500),
+    }),
+  }),
+  set_machine_travel: action({
+    name: 'set_machine_travel',
+    title: 'Set machine travel',
+    description:
+      'Workspace only: save the measured travel of X or Y. Jobs and jogs are checked against it from then on; approvals become invalid. Set the matching GRBL value ($130 or $131) on the controller yourself. The agent cannot call it.',
+    safety: 'guarded',
+    uiOnly: true,
+    schema: z.object({
+      axis: z.enum(['X', 'Y']),
+      travelMm: z.number().min(10).max(2000),
+    }),
+  }),
   jog_hold_keepalive: action({
     name: 'jog_hold_keepalive',
     title: 'Hold-to-jog keep-alive',

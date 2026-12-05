@@ -5,9 +5,17 @@ export const WORKSPACE_PAGES = [
   { path: '/jobs', page: 'jobs', label: 'Jobs' },
   { path: '/cam', page: 'cam', label: 'CAM' },
   { path: '/workshop', page: 'tools', label: 'Tools' },
+  { path: '/machine', page: 'machine', label: 'Machine' },
 ] as const;
 
-export type WorkspacePage = 'prepare' | 'operate' | 'manual' | 'jobs' | 'cam' | 'tools';
+export type WorkspacePage =
+  | 'prepare'
+  | 'operate'
+  | 'manual'
+  | 'jobs'
+  | 'cam'
+  | 'tools'
+  | 'machine';
 
 /** `/manual` has its own route but no navigation entry; it opens from the position panel. */
 const ROUTES: Record<string, WorkspacePage> = {
@@ -17,6 +25,7 @@ const ROUTES: Record<string, WorkspacePage> = {
   '/jobs': 'jobs',
   '/cam': 'cam',
   '/workshop': 'tools',
+  '/machine': 'machine',
 };
 
 function clean(pathname: string): string {

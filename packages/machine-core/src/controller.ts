@@ -38,6 +38,11 @@ import type {
   Unsubscribe,
   WorkCoordinateSystemId,
 } from './types.ts';
+import {
+  CALIBRATION_EXTRA_MM,
+  CALIBRATION_FEED_MAX_MM_PER_MIN,
+  CALIBRATION_STEP_MAX_MM,
+} from './types.ts';
 
 export interface CommandContext {
   actor: Actor;
@@ -262,6 +267,8 @@ export class MachineController {
       workOffsetId: this.workOffsetId,
       zReferenceId: this.zReferenceId,
       tool: this.installedToolId,
+      // A changed travel (calibration) invalidates approvals.
+      travel: AXES.map((a) => this.profile.axes[a].travelMm),
     });
     return createHash('sha256').update(payload).digest('hex').slice(0, 32);
   }
@@ -414,8 +421,15 @@ export class MachineController {
     if (!(request.feedRateMmPerMin > 0)) {
       this.reject('jog', 'INVALID_REQUEST', 'Jog feed rate must be positive', ctx.actor);
     }
-    const feed = this.effectiveJogFeed(moving, request.feedRateMmPerMin);
-    if (this.flags.xyHomed && this.status) this.checkJogEnvelope(distance, moving, ctx.actor);
+    if (request.calibration) this.checkCalibrationJog(request, distance, moving, ctx.actor);
+    const feed = request.calibration
+      ? Math.min(
+          this.effectiveJogFeed(moving, request.feedRateMmPerMin),
+          CALIBRATION_FEED_MAX_MM_PER_MIN,
+        )
+      : this.effectiveJogFeed(moving, request.feedRateMmPerMin);
+    if (this.flags.xyHomed && this.status)
+      this.checkJogEnvelope(distance, moving, ctx.actor, request.calibration === true);
 
     return this.serialize('jog', ctx, async () => {
       this.activity = 'jogging';
@@ -1114,12 +1128,52 @@ export class MachineController {
     return out;
   }
 
-  private checkJogEnvelope(
+  /** A calibration jog: the operator, homed X/Y, one X or Y step, short and slow. */
+  private checkCalibrationJog(
+    request: JogRequest,
     distance: Partial<Record<Axis, number>>,
     moving: readonly Axis[],
     actor: Actor,
   ): void {
+    if (actor.kind !== 'operator') {
+      this.reject('jog', 'FORBIDDEN_ACTOR', 'Only the operator can jog for calibration', actor);
+    }
+    if (!this.flags.xyHomed || !this.status) {
+      this.reject('jog', 'NOT_READY', 'Home X/Y before calibrating the travel', actor);
+    }
+    if (request.machineTarget || moving.length !== 1 || moving[0] === 'Z') {
+      this.reject('jog', 'INVALID_REQUEST', 'Calibration jogs move X or Y by a distance', actor);
+    }
+    if (this.profile.axes[moving[0]!].homing.direction !== 'positive') {
+      // GRBL puts a negative-homing axis at -travel + pull-off: a new travel shifts its coordinates.
+      this.reject(
+        'jog',
+        'INVALID_REQUEST',
+        `${moving[0]} homes in the negative direction; its travel cannot be calibrated here yet`,
+        actor,
+      );
+    }
+    const step = Math.abs(distance[moving[0]!] ?? 0);
+    if (step > CALIBRATION_STEP_MAX_MM) {
+      this.reject(
+        'jog',
+        'INVALID_REQUEST',
+        `Calibration steps are at most ${CALIBRATION_STEP_MAX_MM} mm`,
+        actor,
+      );
+    }
+  }
+
+  private checkJogEnvelope(
+    distance: Partial<Record<Axis, number>>,
+    moving: readonly Axis[],
+    actor: Actor,
+    calibration = false,
+  ): void {
     const env = machineEnvelope(this.profile);
+    // Calibration may go past the far end of the profile travel to find the real one.
+    if (calibration)
+      for (const a of moving) env[a] = { ...env[a], min: env[a].min - CALIBRATION_EXTRA_MM };
     const status = this.status;
     if (!status) return;
     for (const axis of moving) {

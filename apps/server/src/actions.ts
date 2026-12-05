@@ -727,6 +727,33 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       );
       return { accepted: true };
     },
+    get_machine_travel: () => ctx.machineTravel.describe(),
+    calibration_jog: async ({ axis, distanceMm, feedRateMmPerMin }, actor) => {
+      await controller.jog(cmd(actor), {
+        distance: { [axis]: distanceMm },
+        feedRateMmPerMin,
+        calibration: true,
+      });
+      return { accepted: true };
+    },
+    set_machine_travel: ({ axis, travelMm }, actor) => {
+      if (actor.kind !== 'operator')
+        throw new ActionError('FORBIDDEN_ACTOR', 'Only the operator can change the travel', 403);
+      const state = controller.getSnapshot().state;
+      if (!['IDLE', 'DISCONNECTED', 'CONNECTED_UNKNOWN', 'ALARM'].includes(state))
+        throw new ActionError(
+          'ILLEGAL_STATE',
+          `Change the travel while the machine is idle (now ${state})`,
+          409,
+        );
+      try {
+        return ctx.machineTravel.set(axis, travelMm);
+      } catch (error) {
+        if (error instanceof RangeError)
+          throw new ActionError('INVALID_REQUEST', error.message, 400);
+        throw error;
+      }
+    },
     cancel_jog: (_a, actor) => {
       interruptSequences();
       hold.stop(false);

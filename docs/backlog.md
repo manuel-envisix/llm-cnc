@@ -149,6 +149,20 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Open: the preset values are starting points, not measured on this machine. The spindle speed
   stays a note because the spindle is switched by hand.
 
+### B-21 Machine setup page: travel calibration — done for X
+- Page `/machine` (Machine) shows the travel per axis, the seed value, the machine position and the
+  matching GRBL setting.
+- Calibration jogs for axes that home toward +: up to 50 mm past the far end, at most 5 mm per
+  step and 500 mm/min, homed X/Y, operator only. "Save travel" stores the measured value in the
+  database (`machine.travel`); the server loads it at start-up and applies it to the profile.
+  The page shows the `$13x` line to set on the controller.
+- Acceptance: X can be jogged to machine −279.5 in 5 mm steps after homing while an ordinary jog
+  is refused; saving 279.5 mm returns `$130=279.5` and ordinary jogs then use it; Y, Z, long
+  steps and agent calls are refused; a saved value survives a restart
+  (`apps/server/src/machine-travel.test.ts`).
+- Open: Y homes in the negative direction (open question H11). The page does not write `$130`
+  to the controller; the operator sets it in the console.
+
 ## P2 — Hardware fidelity and diagnostics
 
 ### B-10 GRBL session recorder and replay — done (real-machine fixture pending, open question S5)

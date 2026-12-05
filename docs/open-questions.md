@@ -26,6 +26,7 @@ answer into the relevant doc or ADR and delete the entry.
 | H8 | Microstepping, steps/rev, belt pulley teeth (pitch likely 3 mm), Z lead (≈1 mm?) — `$100`–`$102` not yet calibrated against measured travel |
 | H9 | Build info (`$I`), offsets (`$#`) and startup blocks (`$N`) not yet backed up |
 | H10 | Ottertools XYZ plate 90 × 90 × 8 mm: wall thickness, recess depth, lip overhang, contact faces; NO or NC; controller `$6` (probe pin invert) |
+| H11 | Travel calibration for Y: Y homes in the negative direction (`$23=2`), so GRBL puts the homed position at −`$131` + pull-off. A new `$131` shifts every Y machine coordinate and needs re-homing. How should the machine setup page measure and switch Y safely? X (homing toward +) can be calibrated already. |
 
 ## CNCjs integration (verify against a running CNCjs, no hardware needed)
 

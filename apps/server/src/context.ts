@@ -6,6 +6,7 @@ import type { ServerConfig } from './config.ts';
 import type { listPorts } from './hardware.ts';
 import { createRuntime, type MachineRuntime } from './runtime.ts';
 import { CameraService } from './services/camera.ts';
+import { MachineTravel } from './services/machine-travel.ts';
 import { EventHub } from './services/events.ts';
 import { JobService } from './services/jobs.ts';
 import { simulationState } from './services/simulation.ts';
@@ -20,6 +21,8 @@ export interface AppContext {
   workspace: WorkspaceService;
   jobs: JobService;
   camera: CameraService;
+  /** Measured X/Y travel (calibration), applied to `profile`. */
+  machineTravel: MachineTravel;
   serialPort: string | undefined;
   liveAvailable: boolean;
   discoverSerialPorts: typeof listPorts | undefined;
@@ -39,6 +42,8 @@ export interface ContextOptions {
 export function createAppContext(config: ServerConfig, options: ContextOptions = {}): AppContext {
   const profile = createCyclneRouterProfile();
   const store = new Store(config.database ?? join(config.dataDir, 'envisix.db'));
+  // Before the runtime starts: the controller and validation use the calibrated travel.
+  const machineTravel = new MachineTravel(store, profile);
   const hub = new EventHub();
   const openSession = (
     sessionConfig: ServerConfig,
@@ -74,6 +79,7 @@ export function createAppContext(config: ServerConfig, options: ContextOptions =
     profile,
     store,
     hub,
+    machineTravel,
     camera: new CameraService(() => session.runtime),
     ...session,
     serialPort: config.serialPort,
