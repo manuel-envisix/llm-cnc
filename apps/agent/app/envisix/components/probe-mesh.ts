@@ -1,7 +1,8 @@
 import type { ProbeLayout, ProbeProfile } from '@envisix/shared';
 import * as THREE from 'three';
 
-export const PROBE_COLOR = '#b06ad9';
+/** Probe plates; dark enough to read against the light 3D background. */
+export const PROBE_COLOR = '#9a4fc9';
 
 /**
  * The probe body from its profile, in a local frame: origin at the footprint centre on the surface

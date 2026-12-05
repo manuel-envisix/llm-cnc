@@ -7,16 +7,44 @@ import { api, MACHINE_API } from '@/envisix/lib/api';
 import type { HeightmapPayload, Preview, ServerState, Vec3 } from '@/envisix/lib/types';
 import { useStore } from '@/envisix/state/store';
 
+/**
+ * Colours for the light scene, matching the app. Toolpaths, tabs and markers keep at least 3:1
+ * against the background and the plain wood of the stock (the live view always shows plain wood;
+ * only the simulation carves darker channels). Legend text reaches 4.5:1 (LEGEND below).
+ */
 const COLORS = {
-  rapid: new THREE.Color('#d08a3a'),
-  cut: new THREE.Color('#4a90e2'),
-  done: new THREE.Color('#3fbf7f'),
-  home: '#4ed6db',
-  stockZero: '#e5cb85',
+  background: '#eef2f4',
+  bed: '#dde3e8',
+  grid: '#aeb7c0',
+  envelope: '#4f5f78',
+  envelopeUntrusted: '#8a6416',
+  rapid: new THREE.Color('#8c3f08'),
+  cut: new THREE.Color('#1c4f9e'),
+  done: new THREE.Color('#0b5c33'),
+  home: '#0b7f8a',
+  stockZero: '#a8760c',
   wood: new THREE.Color('#c8a06a'),
   woodDeep: new THREE.Color('#6b4f2a'),
-  spoilboard: '#8c7b63',
-  spoilboardEdge: '#a89474',
+  spoilboard: '#b9a888',
+  spoilboardEdge: '#8c7756',
+  boundsOk: '#4f5f78',
+  boundsError: '#d0412b',
+  tab: '#9a1059',
+  bit: '#8f98a3',
+  spindle: '#6b7380',
+};
+
+/** Legend text in the same hues as the scene, 4.5:1 or more on the light legend box. */
+const LEGEND = {
+  workpiece: 'text-[#7a5a12]',
+  cut: 'text-[#1c4f9e]',
+  rapid: 'text-[#8c3f08]',
+  done: 'text-[#0b5c33]',
+  tab: 'text-[#9a1059]',
+  home: 'text-[#0b6f79]',
+  stockZero: 'text-[#7a5a12]',
+  spoilboard: 'text-[#6f5c3e]',
+  probe: 'text-[#7a3aa3]',
 };
 
 interface SceneRefs {
@@ -71,7 +99,7 @@ export function Workspace3D() {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     el.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#1c1d22');
+    scene.background = new THREE.Color(COLORS.background);
     const camera = new THREE.PerspectiveCamera(40, 1, 1, 5000);
     camera.up.set(0, 0, 1);
     camera.position.set(80, -620, 380);
@@ -166,7 +194,7 @@ export function Workspace3D() {
     // Bed plane.
     const bed = new THREE.Mesh(
       new THREE.PlaneGeometry(X, Y),
-      new THREE.MeshStandardMaterial({ color: '#3a3d42', roughness: 0.9 }),
+      new THREE.MeshStandardMaterial({ color: COLORS.bed, roughness: 0.9 }),
     );
     bed.position.set(-X / 2, -Y / 2, tableZ - 0.05);
     r.envelope.add(bed);
@@ -197,7 +225,7 @@ export function Workspace3D() {
     const box = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(X, Y, Z)),
       new THREE.LineDashedMaterial({
-        color: profile.safety.zEnvelopeTrusted ? '#7f8fa6' : '#8a7f5a',
+        color: profile.safety.zEnvelopeTrusted ? COLORS.envelope : COLORS.envelopeUntrusted,
         dashSize: 6,
         gapSize: 4,
       }),
@@ -392,7 +420,7 @@ export function Workspace3D() {
       );
       const helper = new THREE.LineSegments(
         new THREE.EdgesGeometry(new THREE.BoxGeometry(size.x, size.y, size.z)),
-        new THREE.LineBasicMaterial({ color: preview.report.ok ? '#5c6b80' : '#e0533a' }),
+        new THREE.LineBasicMaterial({ color: preview.report.ok ? COLORS.boundsOk : COLORS.boundsError }),
       );
       helper.position.set(
         base.x + (b.min.x + b.max.x) / 2,
@@ -401,11 +429,11 @@ export function Workspace3D() {
       );
       r.toolpath.add(helper);
     }
-    // Tabs: amber blocks from the stock bottom to the tab top, where the parts stay held.
+    // Tabs: blocks from the stock bottom to the tab top, where the parts stay held.
     const tabs = preview.tabs ?? [];
     if (tabs.length > 0) {
       const material = new THREE.MeshBasicMaterial({
-        color: '#f2b33d',
+        color: COLORS.tab,
         transparent: true,
         opacity: 0.9,
         depthTest: false,
@@ -443,13 +471,13 @@ export function Workspace3D() {
     if (r.tool.children.length === 0) {
       const bit = new THREE.Mesh(
         new THREE.CylinderGeometry(1, 1, 1, 24),
-        new THREE.MeshStandardMaterial({ color: '#d9dde3', metalness: 0.6, roughness: 0.3 }),
+        new THREE.MeshStandardMaterial({ color: COLORS.bit, metalness: 0.6, roughness: 0.35 }),
       );
       bit.rotation.x = Math.PI / 2;
       bit.name = 'bit';
       const spindle = new THREE.Mesh(
         new THREE.CylinderGeometry(26, 26, 70, 32),
-        new THREE.MeshStandardMaterial({ color: '#59606b', transparent: true, opacity: 0.55 }),
+        new THREE.MeshStandardMaterial({ color: COLORS.spindle, transparent: true, opacity: 0.45 }),
       );
       spindle.rotation.x = Math.PI / 2;
       spindle.position.z = 25 + 35;
@@ -519,30 +547,35 @@ export function Workspace3D() {
       data-testid="workspace-3d"
     >
       <div ref={host} className="absolute inset-0" />
-      <div className="pointer-events-none absolute left-2 top-2 space-y-0.5 rounded bg-background/70 px-2 py-1 text-[11px]">
+      <div className="pointer-events-none absolute left-2 top-2 space-y-0.5 rounded border bg-background/90 px-2 py-1 text-[11px] text-foreground shadow-sm">
         {profile && (
           <div data-testid="machine-travel-size">
             Profile X/Y travel · {profile.axes.X.travelMm} × {profile.axes.Y.travelMm} mm
           </div>
         )}
         {workpiece && (
-          <div className="text-[#e5cb85]" data-testid="workspace-stock-size">
+          <div className={LEGEND.workpiece} data-testid="workspace-stock-size">
             Workpiece X/Y · {workpiece.widthMm} × {workpiece.depthMm} mm
           </div>
         )}
         <div>
-          <span className="text-[#4a90e2]">■</span> planned cut{' '}
-          <span className="text-[#d08a3a]">■</span> rapid <span className="text-[#3fbf7f]">■</span>{' '}
-          executed
+          <span className={LEGEND.cut}>■</span> planned cut{' '}
+          <span className={LEGEND.rapid}>■</span> rapid <span className={LEGEND.done}>■</span>{' '}
+          executed{preview?.tabs?.length ? (
+            <>
+              {' '}
+              <span className={LEGEND.tab}>■</span> tab
+            </>
+          ) : null}
         </div>
         <div>{isSim ? 'Tool = simulated physical tip' : 'Tool = reported machine position'}</div>
         {showHome && (
-          <div className="text-[#4ed6db]">
+          <div className={LEGEND.home}>
             ● X/Y home{profile?.homing.corner ? ` (${profile.homing.corner})` : ''}
           </div>
         )}
         {isSim && sim?.stock && (
-          <div className="text-[#e5cb85]">● Stock front-left (G54 target)</div>
+          <div className={LEGEND.stockZero}>● Stock front-left (G54 target)</div>
         )}
         {!isSim && liveStock && (
           <div className="text-muted-foreground">
@@ -551,7 +584,7 @@ export function Workspace3D() {
           </div>
         )}
         {spoilboardMm > 0 && (
-          <div className="text-[#a89474]" data-testid="workspace-spoilboard">
+          <div className={LEGEND.spoilboard} data-testid="workspace-spoilboard">
             Spoilboard · {spoilboardMm} mm
             {workpiece?.spoilboard
               ? ` · cut-through allowance ${workpiece.spoilboard.cutThroughAllowanceMm} mm`
@@ -567,7 +600,7 @@ export function Workspace3D() {
           <div className="text-muted-foreground">Workpiece shown after Zero X/Y</div>
         )}
         {activeProbe && (
-          <div className="text-[#b06ad9]" data-testid="workspace-probe">
+          <div className={LEGEND.probe} data-testid="workspace-probe">
             <div>
               Probe · {activeProbe.name} · {probeSummary(activeProbe).size}
             </div>
@@ -596,7 +629,7 @@ function travelGrid(width: number, depth: number, z: number) {
   positions.push(-width, -depth, z, -width, 0, z, -width, -depth, z, 0, -depth, z);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  return new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: '#55595f' }));
+  return new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: COLORS.grid }));
 }
 
 function carvedSurface({ origin, size, cols, rows, data, depthScaleMm }: HeightmapPayload) {
