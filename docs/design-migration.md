@@ -17,7 +17,8 @@ the spike UI-00 passes. Copy the work items into `docs/backlog.md` when work sta
 | 06 Job library | Job list, details, four-step approval flow | `jobs-panel.tsx` as a right-hand tab |
 | 07 Alarm | Red banner with Unlock and Home, alarm details, console | A state chip only |
 | 08 Tools | Tool library, per-material cutting data, probe library | `tool-library.tsx` inside Workpiece and tools |
-| 09 Prepare, laptop 1280 × 680 | Added in this pass: the Prepare page at the target size | |
+| 09 Prepare, laptop 1280 × 680 | Added: the Prepare page at the target size | |
+| 10 Operate, 11 CAM, 12 Machine menu, 13 Console drawer, laptop 1280 × 680 | Added: the remaining laptop views | |
 
 All artboards 01 to 08 are 1440 × 900.
 
@@ -30,7 +31,7 @@ All artboards 01 to 08 are 1440 × 900.
 | 3 | Jobs tab and Workpiece and tools tab in the right panel | Remove them. Jobs, CAM and Tools become pages in the main navigation. |
 | 4 | Open Operate when a job starts | Yes, with a banner when the operator leaves Operate during a job. |
 | 5 | Font | Nothing licensed: Inter and JetBrains Mono, both SIL OFL, self-hosted. |
-| 6 | Missing artboards | Build them in Paper. Prepare at laptop size is done; see section 9 for the rest. |
+| 6 | Missing artboards | Built in Paper as artboards 09 to 13; see section 9. |
 | 7 | Chat | Match the design as far as the chat allows. See section 6. |
 | 8 | One app instead of iframe and several ports | Move the workspace into `apps/agent`, keep the machine server separate, one URL for the operator. ADR-0011, after spike UI-00. |
 
@@ -263,25 +264,21 @@ Done in this pass:
 - Artboard 09: Prepare at 1280 × 680 with the five-entry navigation, mode menu, collapsing setup,
   compact jog, assistant with approval card, workpiece summary and the 64 px execution bar.
 
-Drafted as HTML while Paper's weekly MCP limit was reached, and checked by screenshot at
-1280 × 680 (`docs/design/laptop/`). They go into Paper once the limit resets:
+Added in Paper afterwards, at 1280 × 680 and checked by screenshot:
 
 - **10 Operate.** Job card with progress, remaining time, lines, elapsed and Z min; read-only
   position with the reason jog is locked; 3D with the RUNNING chip; camera above a compact assistant.
-  Feed hold and Software stop active in the bar. It fits at 1280 × 680 without the jog pad, which is
-  locked during a job anyway.
+  Feed hold and Software stop active in the bar. It fits without the jog pad, which is locked during
+  a job anyway.
 - **11 CAM.** Tool rail, DXF canvas with the toolpath preview (outside, holes, tabs, start point),
-  properties of the selected shape (mode, cut through, cutting data, start and direction, tool), the
-  object table as a drawer under the canvas with the operation order. Items from section 5 carry their
-  ID on the artboard.
+  properties of the selected shape (mode, cut through, cutting data, path, tool), the object drawer
+  under the canvas with the operation order.
 - **12 Machine menu.** The mode chip opens a menu: Simulation or Live, serial port with
   discovery, and the steps after the switch (disarmed and disconnected, arm, connect). The switch is
   allowed only while disconnected and with no job running, as `ModeSwitch` checks today.
 - **13 Console and simulation drawer.** Opens from the `>_` button above the execution bar. Console
   on the left with the note that the assistant cannot use it; simulation speed, step, stock reset,
   failure injection and warnings on the right, shown in simulation only.
-
-Also open: a copy of artboard 09 sits below it with the same name. It becomes the base for 12 and 13.
 
 The design shows no Connect, Disconnect or Arm button. Today they sit in the status bar. They move
 into the machine menu (artboard 12); Setup step 1 "Connect controller" calls the same action.
@@ -315,7 +312,7 @@ into the machine menu (artboard 12); Setup step 1 "Connect controller" calls the
   framework code.
 - Hot reload and the ChatGPT sign-in may not work together (ADR-0011 check 4). Page work would
   then need a provider key or the offline model during development.
-- 1280 × 680 is tight for Operate. The draft in `docs/design/laptop/operate.png` fits by leaving out
+- 1280 × 680 is tight for Operate. Artboard 10 fits by leaving out
   the jog pad, which is locked during a job anyway.
 - `artwork-panel.tsx` has canvas hit testing in 1014 lines. Split first, restyle second.
 - Keyboard jogging listens on `window` (`position-panel.tsx:402`) once Keys is on. The CAM page will
