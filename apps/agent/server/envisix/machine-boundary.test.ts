@@ -17,9 +17,15 @@ const FORBIDDEN = [
 ];
 const root = path.resolve(__dirname, '../..');
 
+/**
+ * Not walked: dependencies, build output generated from the sources checked here, and data/
+ * (the local agent database, tens of thousands of files that made this test time out).
+ */
+const SKIPPED = ['node_modules', '.react-router', 'build', 'dist', '.generated', '.output', 'data'];
+
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
-    if (['node_modules', '.react-router', 'build', 'dist', '.generated'].includes(name)) return [];
+    if (SKIPPED.includes(name)) return [];
     const full = path.join(dir, name);
     if (statSync(full).isDirectory()) return sourceFiles(full);
     return /\.(ts|tsx|mjs|js)$/.test(name) && !name.endsWith('boundary.test.ts') ? [full] : [];
