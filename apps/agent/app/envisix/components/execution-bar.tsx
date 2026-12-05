@@ -30,7 +30,6 @@ export function ExecutionBar() {
   const m = state?.machine;
   const exec = state?.execution;
   const program = m?.program;
-  const running = m?.state === 'RUNNING';
   const held = m?.state === 'HOLD';
   const pct = program
     ? Math.round((program.completedLines / Math.max(1, program.totalLines)) * 100)
@@ -40,6 +39,9 @@ export function ExecutionBar() {
   const jobName = exec ? jobs.find((j) => j.id === exec.jobId)?.name : undefined;
   const connected = m && !['DISCONNECTED', 'CONNECTION_LOST', 'CONNECTING'].includes(m.state);
   const active = exec?.status === 'running';
+  // Stopping is never gated (docs/safety.md §2.5): Feed hold and Software stop stay available
+  // whenever the machine is connected, and above all while a job runs, whatever state GRBL reports.
+  const canStop = Boolean(connected) || active || Boolean(program);
   const now = useNow(active);
   const elapsedMs = exec
     ? (exec.finishedAt ? Date.parse(exec.finishedAt) : now) - Date.parse(exec.startedAt)
@@ -89,9 +91,7 @@ export function ExecutionBar() {
         <div className="flex items-center gap-2">
           <Button
             variant="warn"
-            disabled={
-              !running && m?.state !== 'JOGGING' && m?.state !== 'HOMING' && m?.state !== 'PROBING'
-            }
+            disabled={!canStop}
             onClick={() => act(() => api.action('feed_hold'))}
             title="GRBL feed hold (!): decelerates and keeps position; resumable. Does not stop the manual spindle."
           >
@@ -107,7 +107,7 @@ export function ExecutionBar() {
           </Button>
           <Button
             variant="danger"
-            disabled={!running && !held && m?.state !== 'JOGGING'}
+            disabled={!canStop}
             onClick={() => act(() => api.action('software_stop'))}
             title="Feed hold, then soft reset. Ends the job; position must be re-referenced. NOT an emergency stop."
           >

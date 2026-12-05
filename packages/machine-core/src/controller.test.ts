@@ -4,6 +4,7 @@ import { MemoryAuditSink, type Actor } from './audit.ts';
 import { VirtualClock } from './clock.ts';
 import { MachineController, type CommandContext } from './controller.ts';
 import { CommandRejectedError } from './errors.ts';
+import { isCommandAllowed, stateFromStatus } from './state.ts';
 import { FakeMachineAdapter } from './testing/fake-adapter.ts';
 
 const operator: Actor = { kind: 'operator', id: 'local-ui' };
@@ -243,6 +244,29 @@ describe('MachineController: motion safety', () => {
         .code,
     ).toBe('OUT_OF_ENVELOPE');
     await t.run(t.controller.jog(t.ctx, { distance: { Z: 50 }, feedRateMmPerMin: 200 }), 30_000);
+  });
+
+  it('stays RUNNING while a program streams, also when GRBL reports Idle between lines', () => {
+    // Seen on the target machine: GRBL reports Idle while a program is still being streamed.
+    expect(stateFromStatus({ activeState: 'Idle' }, 'streaming', 'RUNNING')).toBe('RUNNING');
+    expect(stateFromStatus({ activeState: 'Idle' }, 'streaming', 'TOOL_CHANGE')).toBe(
+      'TOOL_CHANGE',
+    );
+    expect(stateFromStatus({ activeState: 'Idle' }, 'none', 'RUNNING')).toBe('IDLE');
+  });
+
+  it('accepts feed hold and software stop in every connected state, IDLE included', async () => {
+    const t = setup();
+    await makeReady(t);
+    expect(t.controller.getSnapshot().state).toBe('IDLE');
+    const hold = vi.spyOn(t.adapter, 'feedHold');
+    t.controller.feedHold({ actor: ai });
+    t.controller.softStop(t.ctx);
+    expect(hold).toHaveBeenCalledTimes(2);
+    for (const s of ['IDLE', 'CONNECTED_UNKNOWN', 'ALARM', 'BLOCKED', 'RUNNING'] as const) {
+      expect(isCommandAllowed('feedHold', s)).toBe(true);
+      expect(isCommandAllowed('softStop', s)).toBe(true);
+    }
   });
 
   it('software stop holds, then resets and invalidates references', async () => {

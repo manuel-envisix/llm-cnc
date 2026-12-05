@@ -70,9 +70,9 @@ any ──reset──▶ CONNECTED_UNKNOWN
 | set work zero | `IDLE` |
 | probe | `IDLE` with tool configured and touch plate thickness set |
 | start job | `IDLE` and `READY` and valid approval |
-| hold | `RUNNING`, `JOGGING`, `HOMING`, `PROBING` |
+| hold | every connected state (stopping is never gated) |
 | resume | `HOLD` |
-| stop (software) | `RUNNING`, `HOLD`, `TOOL_CHANGE` |
+| stop (software) | every connected state (stopping is never gated) |
 | reset | any connected state |
 | console command | `IDLE`, `CONNECTED_UNKNOWN`, `ALARM` — never `RUNNING`; local UI only |
 
@@ -104,7 +104,7 @@ AI/MCP can additionally only *read* state and *request* operations that end in a
 
 | GRBL `activeState` | Envisix state |
 |---|---|
-| `Idle` | `IDLE` (or stays `CONNECTED_UNKNOWN` until first trusted event) |
+| `Idle` | `IDLE` (or stays `CONNECTED_UNKNOWN` until first trusted event); `RUNNING` while we still stream a program, because GRBL reports `Idle` whenever its planner runs empty between lines |
 | `Run` | `RUNNING` (when we stream) / `PROBING` / `HOMING` by context |
 | `Hold:0/1` | `HOLD` |
 | `Jog` | `JOGGING` |

@@ -74,9 +74,11 @@ export const COMMAND_LEGALITY: Readonly<Record<MachineCommandName, readonly Mach
   jog: ['IDLE', 'CONNECTED_UNKNOWN', 'JOGGING'],
   jogCancel: ['JOGGING', 'HOLD'],
   setWorkZero: ['IDLE'],
-  feedHold: ['RUNNING', 'JOGGING', 'HOMING', 'PROBING'],
+  // Stopping is never gated (docs/safety.md §2.5): in every connected state, so a stale or
+  // misreported state can never disable the stop of a moving machine.
+  feedHold: CONNECTED,
   resume: ['HOLD'],
-  softStop: ['RUNNING', 'HOLD', 'TOOL_CHANGE', 'JOGGING', 'HOMING', 'PROBING'],
+  softStop: CONNECTED,
   softReset: CONNECTED,
   feedOverride: CONNECTED,
   console: ['IDLE', 'CONNECTED_UNKNOWN', 'ALARM'],
@@ -123,6 +125,9 @@ export function stateFromStatus(
     case 'Alarm':
       return 'ALARM';
     case 'Idle':
+      // GRBL reports Idle whenever its planner runs empty, also between the lines of a program
+      // we are still streaming. The program is not finished until the stream ends.
+      if (activity === 'streaming') return previous === 'TOOL_CHANGE' ? 'TOOL_CHANGE' : 'RUNNING';
       return 'IDLE';
     case 'Hold':
       return 'HOLD';
