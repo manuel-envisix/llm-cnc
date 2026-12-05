@@ -131,6 +131,8 @@ export interface JobSummary {
 export interface Execution {
   id: string;
   jobId: string;
+  /** The job revision being run (its preview is the path that gets coloured as executed). */
+  revisionId: string;
   status: 'running' | 'completed' | 'failed' | 'stopped';
   totalLines: number;
   completedLines: number;

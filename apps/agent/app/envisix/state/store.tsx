@@ -83,6 +83,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     revision: 0,
   });
   const [preview, setPreview] = useState<Preview | null>(null);
+  /** The execution whose job was last selected automatically (once per execution). */
+  const followedExecution = useRef<string | null>(null);
+  const lastExecutionKey = useRef<string>('');
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [page, setPage] = useState<WorkspacePage>('prepare');
   const navigateRef = useRef<((page: WorkspacePage) => void) | null>(null);
@@ -99,15 +102,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
-  const loadPreview = useCallback(async (jobId: string | null) => {
-    if (!jobId) return setPreview(null);
+  /**
+   * The preview validates the whole program on the machine server (seconds for 10,000 lines), so
+   * it loads only when the revision or the setup it is validated against changed, never on job
+   * progress. Reloading it twice a second during a job blocked the server.
+   */
+  const previewKey = useRef<string | null>(null);
+  const contextKey = useRef<string>('');
+  const loadPreview = useCallback(async (jobId: string | null, force = false) => {
+    if (!jobId) {
+      previewKey.current = null;
+      return setPreview(null);
+    }
     const revisionId = jobsRef.current.find((j) => j.id === jobId)?.currentRevision?.id;
     if (!revisionId) return;
+    const key = `${revisionId}|${contextKey.current}`;
+    if (!force && key === previewKey.current) return;
+    previewKey.current = key;
     try {
       setPreview(
         await api.action<Preview>('get_job_preview', { revisionId, includeSegments: true }),
       );
     } catch {
+      previewKey.current = null;
       setPreview(null);
     }
   }, []);
@@ -212,6 +229,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                   }
                 : s,
             );
+            {
+              // A new work zero, tool or travel changes the validation the preview shows.
+              const key = (msg.snapshot as { executionContextKey?: string }).executionContextKey;
+              if (key && key !== contextKey.current) {
+                contextKey.current = key;
+                void loadPreview(selectedRef.current);
+              }
+            }
             break;
           case 'simulation':
             setState((s) => (s ? { ...s, simulation: msg.state as ServerState['simulation'] } : s));
@@ -219,11 +244,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           case 'workspace':
             setState((s) => (s ? { ...s, workspace: msg.state as ServerState['workspace'] } : s));
             scheduleJobs();
+            // Workpiece, spoilboard or tool changed: the preview's validation may differ.
+            void loadPreview(selectedRef.current, true);
             break;
-          case 'execution':
-            setState((s) => (s ? { ...s, execution: msg.execution as Execution } : s));
-            scheduleJobs();
+          case 'execution': {
+            const execution = msg.execution as Execution;
+            setState((s) => (s ? { ...s, execution } : s));
+            // Progress arrives twice a second during a job; only a start or an end changes the
+            // job lists.
+            const executionKey = `${execution.id}|${execution.status}`;
+            const statusChanged = executionKey !== lastExecutionKey.current;
+            lastExecutionKey.current = executionKey;
+            // A job that starts becomes the selected one once, so the 3D view shows its path.
+            if (execution.status === 'running' && followedExecution.current !== execution.id) {
+              followedExecution.current = execution.id;
+              if (selectedRef.current !== execution.jobId) selectJob(execution.jobId);
+            }
+            if (statusChanged) scheduleJobs();
             break;
+          }
           case 'jobs':
           case 'approvals':
             scheduleJobs();
@@ -269,7 +308,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (jobsTimer) clearTimeout(jobsTimer);
       source?.close();
     };
-  }, [refresh, refreshJobs, reportContext]);
+  }, [refresh, refreshJobs, reportContext, selectJob, loadPreview]);
 
   const value = useMemo<Store>(
     () => ({

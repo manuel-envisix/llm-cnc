@@ -328,9 +328,13 @@ export function Workspace3D() {
   ]);
 
   // ---- toolpath preview ----
-  const completed =
-    state?.machine.program?.completedLines ??
-    (state?.execution?.status === 'completed' ? Infinity : 0);
+  // Executed lines belong to the running (or last) execution: colour them only on the path of
+  // that revision, never on another job that happens to be selected.
+  const ownRun = Boolean(preview && state?.execution?.revisionId === preview.revisionId);
+  const completed = !ownRun
+    ? 0
+    : (state?.machine.program?.completedLines ??
+      (state?.execution?.status === 'completed' ? Infinity : 0));
   const xyHomed = state?.machine.flags.xyHomed ?? false;
   useEffect(() => {
     const r = refs.current;
