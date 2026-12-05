@@ -5,7 +5,7 @@ import { createCyclneRouterProfile } from '@envisix/shared';
 import { GrblEmulatorTransport, SimulatedMachineAdapter } from '@envisix/simulator';
 import { describe, expect, it } from 'vitest';
 import { GrblMachineAdapter } from './grbl-adapter.ts';
-import { cleanLine, parseLine, parseStatusReport } from './protocol.ts';
+import { cleanLine, parseLine, parseStatusReport, toMachineStatus } from './protocol.ts';
 
 function build() {
   const clock = new VirtualClock();
@@ -35,6 +35,17 @@ describe('GRBL protocol parsing', () => {
     });
     expect(r?.overrides?.feed).toBe(120);
     expect(r?.buffer).toEqual({ plannerBlocksFree: 15, rxBytesFree: 128 });
+  });
+
+  it('keeps the last overrides when a report has no Ov field', () => {
+    // GRBL sends Ov only every 10 to 20 reports; the others must not read as 100 %.
+    const wco = { x: 0, y: 0, z: 0 };
+    const withOv = parseStatusReport('<Run|MPos:1.000,2.000,3.000|FS:500,0|Ov:130,100,100>')!;
+    const without = parseStatusReport('<Run|MPos:1.000,2.000,3.000|FS:500,0>')!;
+    const first = toMachineStatus(withOv, wco);
+    expect(first.overrides.feed).toBe(130);
+    expect(toMachineStatus(without, wco, first.overrides).overrides.feed).toBe(130);
+    expect(toMachineStatus(without, wco).overrides.feed).toBe(100);
   });
 
   it('parses responses', () => {

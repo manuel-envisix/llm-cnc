@@ -145,7 +145,21 @@ function publishRuntimeEvents(runtime: MachineRuntime, hub: EventHub): () => voi
   // Controller events for the operator console (state changes and alarms), unthrottled.
   let lastState = runtime.controller.getSnapshot().state;
   let lastAlarm: number | null = null;
+  const publishNow = () => {
+    pending = false;
+    if (timer) clearTimeout(timer);
+    timer = null;
+    hub.publish({
+      type: 'machine',
+      snapshot: { ...runtime.controller.getSnapshot(), armed: runtime.armed },
+    });
+  };
+  // State changes (hold, resume, stop, end of a job) go out at once; positions stay throttled.
+  let lastStateKey = '';
   const unsubscribe = runtime.controller.subscribe((snap) => {
+    const stateKey = `${snap.state}|${snap.status?.subState ?? ''}|${snap.status?.overrides.feed ?? ''}`;
+    const stateChanged = stateKey !== lastStateKey;
+    lastStateKey = stateKey;
     if (snap.state !== lastState) {
       hub.publish({
         type: 'console',
@@ -165,15 +179,10 @@ function publishRuntimeEvents(runtime: MachineRuntime, hub: EventHub): () => voi
       }
       lastAlarm = alarm;
     }
+    if (stateChanged) return publishNow();
     if (pending) return;
     pending = true;
-    timer = setTimeout(() => {
-      pending = false;
-      hub.publish({
-        type: 'machine',
-        snapshot: { ...runtime.controller.getSnapshot(), armed: runtime.armed },
-      });
-    }, 100);
+    timer = setTimeout(publishNow, 100);
   });
 
   // Simulation state (heightmap revision, physical position, warnings) at ~4 Hz.

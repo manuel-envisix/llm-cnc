@@ -24,9 +24,38 @@ function useNow(active: boolean): number {
   return now;
 }
 
+type Pending = 'hold' | 'resume' | 'stop';
+const PENDING_LABEL: Record<Pending, string> = {
+  hold: 'Holding…',
+  resume: 'Resuming…',
+  stop: 'Stopping…',
+};
+/** How long a click may wait for the machine to report the new state. */
+const ANSWER_TIMEOUT_MS = 3000;
+
+/** What the machine is doing, in the operator's words. GRBL Hold:1 = still decelerating. */
+function stateLabel(state: string | undefined, subState: number | undefined): string {
+  switch (state) {
+    case 'RUNNING':
+      return 'Running';
+    case 'HOLD':
+      return subState === 1 ? 'Decelerating' : 'Held';
+    case 'JOGGING':
+      return 'Jogging';
+    case 'IDLE':
+      return 'Idle';
+    case 'ALARM':
+      return 'Alarm';
+    case undefined:
+      return '—';
+    default:
+      return state.replace(/_/g, ' ').toLowerCase();
+  }
+}
+
 /** Execution controls. Software stop ≠ feed hold ≠ physical emergency stop (docs/safety.md §6). */
 export function ExecutionBar() {
-  const { state, act, jobs } = useStore();
+  const { state, act, jobs, notify } = useStore();
   const m = state?.machine;
   const exec = state?.execution;
   const program = m?.program;
@@ -43,6 +72,32 @@ export function ExecutionBar() {
   // whenever the machine is connected, and above all while a job runs, whatever state GRBL reports.
   const canStop = Boolean(connected) || active || Boolean(program);
   const now = useNow(active);
+
+  // A click shows at once what it asked for, until the machine reports the new state.
+  const [pending, setPending] = useState<{ kind: Pending; since: number } | null>(null);
+  const reached =
+    pending &&
+    (pending.kind === 'hold'
+      ? m?.state === 'HOLD'
+      : pending.kind === 'resume'
+        ? m?.state !== 'HOLD'
+        : !program && m?.state !== 'RUNNING' && m?.state !== 'HOLD');
+  useEffect(() => {
+    if (!pending) return;
+    if (reached) return setPending(null);
+    const id = window.setTimeout(() => {
+      setPending(null);
+      notify('error', `No answer from the machine within ${ANSWER_TIMEOUT_MS / 1000} s. Use the physical E-stop if it is still moving.`);
+    }, ANSWER_TIMEOUT_MS - (Date.now() - pending.since));
+    return () => window.clearTimeout(id);
+  }, [pending, reached, notify]);
+  const send = (kind: Pending, action: 'feed_hold' | 'resume' | 'software_stop') => {
+    setPending({ kind, since: Date.now() });
+    void act(() => api.action(action)).then((r) => {
+      if (r === undefined) setPending(null);
+    });
+  };
+  const label = (kind: Pending, text: string) => (pending?.kind === kind ? PENDING_LABEL[kind] : text);
   const elapsedMs = exec
     ? (exec.finishedAt ? Date.parse(exec.finishedAt) : now) - Date.parse(exec.startedAt)
     : 0;
@@ -59,8 +114,25 @@ export function ExecutionBar() {
     >
       <div className="flex min-w-48 flex-1 flex-col gap-1">
         <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="truncate font-semibold" title={jobName ?? undefined}>
-            {jobName ?? 'No job running'}
+          <span className="flex min-w-0 items-center gap-2">
+            <span
+              data-testid="machine-state-chip"
+              className={
+                'shrink-0 rounded px-1.5 py-0.5 font-mono text-[11px] ' +
+                (m?.state === 'HOLD'
+                  ? 'bg-warn/15 text-warn'
+                  : m?.state === 'RUNNING'
+                    ? 'bg-primary/15 text-teal-ink'
+                    : m?.state === 'ALARM'
+                      ? 'bg-danger/15 text-danger'
+                      : 'bg-muted text-muted-foreground')
+              }
+            >
+              {stateLabel(m?.state, m?.status?.subState)}
+            </span>
+            <span className="truncate font-semibold" title={jobName ?? undefined}>
+              {jobName ?? 'No job running'}
+            </span>
           </span>
           <span data-testid="execution-status" className="shrink-0 font-mono text-muted-foreground">
             {exec ? `${exec.status} · ${done}/${exec.totalLines} lines` : '—'}
@@ -92,26 +164,29 @@ export function ExecutionBar() {
           <Button
             variant="warn"
             disabled={!canStop}
-            onClick={() => act(() => api.action('feed_hold'))}
+            onClick={() => send('hold', 'feed_hold')}
+            aria-busy={pending?.kind === 'hold'}
             title="GRBL feed hold (!): decelerates and keeps position; resumable. Does not stop the manual spindle."
           >
-            <Pause /> Feed hold
+            <Pause /> {label('hold', 'Feed hold')}
           </Button>
           <Button
             variant="secondary"
-            disabled={!held}
-            onClick={() => act(() => api.action('resume'))}
+            disabled={!held && pending?.kind !== 'resume'}
+            onClick={() => send('resume', 'resume')}
+            aria-busy={pending?.kind === 'resume'}
             title="Cycle start (~)"
           >
-            <Play /> Resume
+            <Play /> {label('resume', 'Resume')}
           </Button>
           <Button
             variant="danger"
             disabled={!canStop}
-            onClick={() => act(() => api.action('software_stop'))}
+            onClick={() => send('stop', 'software_stop')}
+            aria-busy={pending?.kind === 'stop'}
             title="Feed hold, then soft reset. Ends the job; position must be re-referenced. NOT an emergency stop."
           >
-            <OctagonX /> Software stop
+            <OctagonX /> {label('stop', 'Software stop')}
           </Button>
           <Button
             variant="outline"
@@ -137,7 +212,7 @@ export function ExecutionBar() {
 }
 
 function FeedOverride({
-  current,
+  current: reported,
   disabled,
   onChange,
 }: {
@@ -145,7 +220,20 @@ function FeedOverride({
   disabled: boolean;
   onChange: (p: number) => void;
 }) {
-  const step = (delta: number) => onChange(Math.min(200, Math.max(10, current + delta)));
+  // The requested value shows at once (dimmed) until the machine reports it.
+  const [requested, setRequested] = useState<{ value: number; since: number } | null>(null);
+  useEffect(() => {
+    if (!requested) return;
+    if (reported === requested.value) return setRequested(null);
+    const id = window.setTimeout(() => setRequested(null), ANSWER_TIMEOUT_MS);
+    return () => window.clearTimeout(id);
+  }, [requested, reported]);
+  const current = requested?.value ?? reported;
+  const step = (delta: number) => {
+    const value = Math.min(200, Math.max(10, current + delta));
+    setRequested({ value, since: Date.now() });
+    onChange(value);
+  };
   return (
     <div role="group" aria-label="Feed override" className="flex items-center gap-1 text-xs">
       <span className="text-muted-text">Feed</span>
@@ -158,7 +246,11 @@ function FeedOverride({
       >
         <Minus />
       </Button>
-      <span className="w-12 text-center font-mono text-sm" data-testid="feed-override">
+      <span
+        className={'w-12 text-center font-mono text-sm' + (requested ? ' opacity-60' : '')}
+        data-testid="feed-override"
+        title={requested ? `Requested; the machine reports ${reported} %` : undefined}
+      >
         {current}%
       </span>
       <Button

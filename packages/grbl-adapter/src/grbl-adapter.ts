@@ -89,6 +89,8 @@ export class GrblMachineAdapter implements MachineAdapter {
   private inFlight: Pending[] = [];
   private streamState: StreamState | null = null;
   private lastWco: Vec3 = { x: 0, y: 0, z: 0 };
+  /** Last reported overrides; GRBL includes Ov only every 10 to 20 status reports. */
+  private lastOverrides = { feed: 100, rapid: 100, spindle: 100 };
   private lastProbe: { position: Vec3; success: boolean } | null = null;
   private bannerWaiter: (() => void) | null = null;
   private lastActiveState = '';
@@ -110,6 +112,7 @@ export class GrblMachineAdapter implements MachineAdapter {
   async connect(): Promise<void> {
     if (this.connected) throw new AdapterCommandError('Already connected', 'error');
     this.closingRequested = false;
+    this.lastOverrides = { feed: 100, rapid: 100, spindle: 100 };
     this.subscriptions.push(
       this.transport.onLine((line) => this.onLine(line)),
       this.transport.onClose((reason) => this.onTransportClose(reason)),
@@ -167,6 +170,8 @@ export class GrblMachineAdapter implements MachineAdapter {
   softReset(): void {
     if (!this.connected) return;
     this.failAll(new AdapterCommandError('Soft reset', 'reset'));
+    // GRBL resets the overrides to 100 % on a soft reset.
+    this.lastOverrides = { feed: 100, rapid: 100, spindle: 100 };
     this.transport.writeRealtime(GRBL_REALTIME.softReset);
   }
 
@@ -370,7 +375,8 @@ export class GrblMachineAdapter implements MachineAdapter {
       }
       case 'status': {
         if (parsed.report.wco) this.lastWco = parsed.report.wco;
-        const status = toMachineStatus(parsed.report, this.lastWco);
+        if (parsed.report.overrides) this.lastOverrides = parsed.report.overrides;
+        const status = toMachineStatus(parsed.report, this.lastWco, this.lastOverrides);
         this.lastActiveState = status.activeState;
         this.emit({ type: 'status', status });
         const s = this.streamState;

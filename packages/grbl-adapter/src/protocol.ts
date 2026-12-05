@@ -129,8 +129,17 @@ export function parseLine(raw: string): GrblLine {
   return { kind: 'other', text: line };
 }
 
-/** Builds a MachineStatus, tracking WCO across reports (GRBL only sends WCO periodically). */
-export function toMachineStatus(report: StatusReport, lastWco: Vec3): MachineStatus {
+const DEFAULT_OVERRIDES = { feed: 100, rapid: 100, spindle: 100 };
+
+/**
+ * Builds a MachineStatus. GRBL sends WCO and the overrides (Ov) only every few reports, so the
+ * last known values fill the gaps.
+ */
+export function toMachineStatus(
+  report: StatusReport,
+  lastWco: Vec3,
+  lastOverrides: { feed: number; rapid: number; spindle: number } = DEFAULT_OVERRIDES,
+): MachineStatus {
   const wco = report.wco ?? lastWco;
   const mpos =
     report.mpos ??
@@ -144,7 +153,7 @@ export function toMachineStatus(report: StatusReport, lastWco: Vec3): MachineSta
     wco,
     feedRate: report.feedRate ?? 0,
     spindleSpeed: report.spindleSpeed ?? 0,
-    overrides: report.overrides ?? { feed: 100, rapid: 100, spindle: 100 },
+    overrides: report.overrides ?? lastOverrides,
     pins: {
       limitX: report.pins.includes('X'),
       limitY: report.pins.includes('Y'),

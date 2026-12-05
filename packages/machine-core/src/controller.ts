@@ -492,12 +492,15 @@ export class MachineController {
     this.authorize('feedHold', ctx);
     this.adapter.feedHold();
     this.record(ctx.actor, 'feedHold', 'accepted');
+    // Ask for the new state now instead of waiting for the next poll (operator feedback).
+    this.adapter.requestStatus();
   }
 
   resume(ctx: CommandContext): void {
     this.authorize('resume', ctx);
     this.adapter.cycleStart();
     this.record(ctx.actor, 'resume', 'accepted');
+    this.adapter.requestStatus();
   }
 
   /**
@@ -508,6 +511,7 @@ export class MachineController {
     this.authorize('softStop', ctx);
     this.adapter.feedHold();
     this.record(ctx.actor, 'softStop', 'accepted');
+    this.adapter.requestStatus();
     this.clock.setTimeout(() => {
       if (this.state !== 'DISCONNECTED' && this.state !== 'CONNECTION_LOST')
         this.adapter.softReset();
