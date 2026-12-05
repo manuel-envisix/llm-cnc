@@ -9,7 +9,9 @@ export type RejectionCode =
   | 'OUT_OF_ENVELOPE'
   | 'NOT_READY'
   | 'APPROVAL_INVALID'
-  | 'ADAPTER_ERROR';
+  | 'ADAPTER_ERROR'
+  /** Two probe touches disagree: the probe input is noisy; nothing was set. */
+  | 'PROBE_INCONSISTENT';
 
 /** A command was refused before or by the adapter. The machine did not act on it. */
 export class CommandRejectedError extends Error {

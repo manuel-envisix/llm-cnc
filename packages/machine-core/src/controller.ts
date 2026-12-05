@@ -171,6 +171,13 @@ const READ_ONLY_CONSOLE = /^\s*(\$\$|\$#|\$G|\$I|\$N|\$C|\?)\s*$/i;
  * Deterministic machine control layer: owns the adapter, tracks state and reference flags,
  * enforces command legality, exclusive control and actor permissions, and serializes commands.
  */
+/** Z probing touches twice: back off this far between the touches (mm). */
+const PROBE_CHECK_BACKOFF_MM = 1;
+/** The second touch may go this far below the first contact before it counts as a miss (mm). */
+const PROBE_CHECK_EXTRA_MM = 1;
+/** Both contacts must lie within this distance of each other (mm). */
+const PROBE_AGREE_MM = 0.1;
+
 export class MachineController {
   private readonly adapter: MachineAdapter;
   private readonly profile: MachineProfile;
@@ -633,7 +640,35 @@ export class MachineController {
         this.zReferenceId = null;
         this.setState('PROBING');
         try {
-          await this.adapter.probe({ axis: 'Z', travelMm: -travel, feedRateMmPerMin: feed });
+          // Two touches: a noise spike on the probe input triggers GRBL in mid-air (seen on the
+          // target machine), but almost never twice at the same height. Z is set only when both
+          // contacts agree.
+          const first = await this.adapter.probe({
+            axis: 'Z',
+            travelMm: -travel,
+            feedRateMmPerMin: feed,
+          });
+          // GRBL takes the back-off jog only once the probe move has come to rest.
+          await this.waitForIdle();
+          await this.adapter.jog({
+            distance: { Z: PROBE_CHECK_BACKOFF_MM },
+            feedRateMmPerMin: Math.min(feed * 4, this.profile.axes.Z.maxRateMmPerMin),
+          });
+          await this.waitForIdle();
+          const second = await this.adapter.probe({
+            axis: 'Z',
+            travelMm: -(PROBE_CHECK_BACKOFF_MM + PROBE_CHECK_EXTRA_MM),
+            feedRateMmPerMin: Math.max(5, feed / 2),
+          });
+          const apart = Math.abs(first.position.z - second.position.z);
+          if (apart > PROBE_AGREE_MM) {
+            this.reject(
+              'probe',
+              'PROBE_INCONSISTENT',
+              `The two probe contacts are ${apart.toFixed(2)} mm apart (at most ${PROBE_AGREE_MM} mm allowed). The probe input is probably picking up noise: check the cable and the clip, keep the spindle off. Z was not set.`,
+              ctx.actor,
+            );
+          }
           await this.adapter.setWorkOffset({ wcs: this.activeWcs, values: { Z: plate } });
           this.flags.zReferenced = true;
           this.zReferenceId = this.lastZReferenceId = ++this.referenceSeq;

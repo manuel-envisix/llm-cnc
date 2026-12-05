@@ -145,6 +145,10 @@ The UI must never label a software control as "Emergency stop".
 - Tool setter measurement travels at the current tool height (never lowers before arriving) and
   rewrites only work Z; its stored setter height is dropped on homing, alarms, resets, console
   commands and any new Z reference made another way.
+- Z probing touches twice: after the first contact it backs off 1 mm and touches again at half
+  the feed. Z is set only when both contacts lie within 0.1 mm (`PROBE_INCONSISTENT` otherwise).
+  On the target machine a noise spike on the probe input triggered GRBL in mid-air three times;
+  a single touch then set a wrong Z reference.
 - Probe cycles are sent incremental (`G91 G38.2 <axis><travel>`, then `G90`), so a missed
   contact stops after at most the configured probe distance. An absolute `G38.2 Z-30` in G90
   would target work Z −30, an unbounded plunge when the work offset is stale.

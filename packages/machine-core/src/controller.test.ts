@@ -269,6 +269,40 @@ describe('MachineController: motion safety', () => {
     }
   });
 
+  it('probes Z twice and sets Z only when both contacts agree', async () => {
+    const t = setup();
+    await makeReady(t);
+    const at = (z: number) => ({ position: { x: -100, y: -100, z } });
+    const probe = vi
+      .spyOn(t.adapter, 'probe')
+      .mockResolvedValueOnce(at(-40))
+      .mockResolvedValueOnce(at(-40.03));
+    const setOffset = vi.spyOn(t.adapter, 'setWorkOffset');
+    await t.run(t.controller.probeZ(t.ctx, { touchPlateThicknessMm: 13.8 }), 10_000);
+    expect(probe).toHaveBeenCalledTimes(2);
+    // The second touch is slower and starts 1 mm above the first contact.
+    expect(probe.mock.calls[1]![0]).toMatchObject({ axis: 'Z', travelMm: -2 });
+    expect(setOffset).toHaveBeenCalledWith(expect.objectContaining({ values: { Z: 13.8 } }));
+    expect(t.controller.getSnapshot().flags.zReferenced).toBe(true);
+  });
+
+  it('refuses a Z reference when a noise spike triggered the probe in mid-air', async () => {
+    const t = setup();
+    await makeReady(t);
+    const at = (z: number) => ({ position: { x: -100, y: -100, z } });
+    // Seen on the target machine: the first "contact" came about 1 mm after starting, in the air.
+    vi.spyOn(t.adapter, 'probe').mockResolvedValueOnce(at(-30.8)).mockResolvedValueOnce(at(-31.8));
+    const setOffset = vi.spyOn(t.adapter, 'setWorkOffset');
+    // Catch first: the cycle fails while the virtual clock is still advancing.
+    const caught = rejection(t.controller.probeZ(t.ctx, { touchPlateThicknessMm: 13.8 }));
+    await t.clock.advanceAsync(10_000);
+    const err = await caught;
+    expect(err.code).toBe('PROBE_INCONSISTENT');
+    expect(err.message).toContain('1.00 mm apart');
+    expect(setOffset).not.toHaveBeenCalled();
+    expect(t.controller.getSnapshot().flags.zReferenced).toBe(false);
+  });
+
   it('software stop holds, then resets and invalidates references', async () => {
     const t = setup();
     await makeReady(t);
