@@ -39,6 +39,29 @@ export function pathLength(points: Pt[]): number {
   return s;
 }
 
+/** Arc length from the start of a closed loop to the point on it nearest to `p`. */
+export function arcPositionOf(points: Pt[], p: Pt): number {
+  let best = Infinity;
+  let at = 0;
+  let walked = 0;
+  for (let i = 1; i < points.length; i++) {
+    const [ax, ay] = points[i - 1]!;
+    const [bx, by] = points[i]!;
+    const len = Math.hypot(bx - ax, by - ay);
+    const t =
+      len > 0
+        ? Math.max(
+            0,
+            Math.min(1, ((p[0] - ax) * (bx - ax) + (p[1] - ay) * (by - ay)) / (len * len)),
+          )
+        : 0;
+    const d = Math.hypot(p[0] - (ax + (bx - ax) * t), p[1] - (ay + (by - ay) * t));
+    if (d < best) [best, at] = [d, walked + t * len];
+    walked += len;
+  }
+  return at;
+}
+
 /** A loop is round if all its points lie within `tol` of one circle; returns that circle. */
 export function asCircle(loop: Pt[], tol = 0.02): { cx: number; cy: number; r: number } | null {
   const pts = loop.slice(0, -1);

@@ -13,13 +13,23 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
   use: {
-    baseURL: 'http://127.0.0.1:5173',
+    baseURL: 'http://127.0.0.1:4200',
     trace: 'retain-on-failure',
+    // Set when the browser build of the installed Playwright is not available (offline CI images).
+    launchOptions: process.env.PLAYWRIGHT_CHROMIUM_PATH
+      ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH }
+      : {},
   },
   projects: [
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1600, height: 950 } },
+    },
+    {
+      // 16 inch laptop at 150 percent scaling (docs/design-migration.md): the shell must fit.
+      name: 'laptop',
+      testMatch: /workspace\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 680 } },
     },
   ],
   webServer: [
@@ -32,19 +42,13 @@ export default defineConfig({
         // Fresh state for every run.
         ENVISIX_DATABASE: ':memory:',
         ENVISIX_AGENT_TOKEN: AGENT_TOKEN,
-        ENVISIX_AGENT_URL: 'http://127.0.0.1:4200/chat',
       },
       reuseExistingServer: false,
     },
     {
-      command: 'pnpm --filter @envisix/web dev',
-      url: 'http://127.0.0.1:5173',
-      reuseExistingServer: !process.env.CI,
-    },
-    {
-      // Agent-Native sidecar with the offline model (no AI provider in tests).
+      // Agent-Native app: workspace pages and chat, with the offline model (no AI provider in tests).
       command: 'pnpm --filter @envisix/agent dev',
-      url: 'http://127.0.0.1:4200/chat',
+      url: 'http://127.0.0.1:4200/prepare',
       timeout: 180_000,
       env: {
         PORT: '4200',

@@ -10,8 +10,14 @@ import type { Pt } from './contour.ts';
 export interface DxfDrawing {
   /** Closed outlines (first point repeated at the end). */
   loops: Pt[][];
+  /** Layer of each outline (parallel to `loops`). */
+  loopLayers: string[];
   /** Open chains that did not close (engraved as lines, or reported). */
   lines: Pt[][];
+  /** Layer of each open chain (parallel to `lines`). */
+  lineLayers: string[];
+  /** Layers with geometry, in order of first appearance. */
+  layers: string[];
   minX: number;
   minY: number;
   maxX: number;
@@ -136,7 +142,19 @@ export function parseDxf(text: string): DxfDrawing {
   );
   if (start < 0) throw new Error('DXF: no ENTITIES section');
   const chains: Pt[][] = [];
+  const chainLayers: string[] = [];
   const closedLoops: Pt[][] = [];
+  const closedLayers: string[] = [];
+  let layer = '0';
+  const addChain = (pts: Pt[]) => {
+    chains.push(pts);
+    chainLayers.push(layer);
+  };
+  const addClosed = (pts: Pt[]) => {
+    closedLoops.push(pts);
+    closedLayers.push(layer);
+  };
+  const addAuto = (closed: boolean, pts: Pt[]) => (closed ? addClosed(pts) : addChain(pts));
 
   let i = start + 1;
   const num = (p: Pair) => Number.parseFloat(p.value);
@@ -152,27 +170,28 @@ export function parseDxf(text: string): DxfDrawing {
     const body: Pair[] = [];
     let j = i + 1;
     while (j < all.length && all[j]!.code !== 0) body.push(all[j++]!);
+    layer = body.find((b) => b.code === 8)?.value.trim() || '0';
     const get = (code: number) => {
       const f = body.find((b) => b.code === code);
       return f ? num(f) : undefined;
     };
     switch (type) {
       case 'LINE': {
-        chains.push([
+        addChain([
           [get(10) ?? 0, get(20) ?? 0],
           [get(11) ?? 0, get(21) ?? 0],
         ]);
         break;
       }
       case 'CIRCLE': {
-        closedLoops.push(arcPoints(get(10) ?? 0, get(20) ?? 0, get(40) ?? 0, 0, 2 * Math.PI));
+        addClosed(arcPoints(get(10) ?? 0, get(20) ?? 0, get(40) ?? 0, 0, 2 * Math.PI));
         break;
       }
       case 'ARC': {
         const a0 = ((get(50) ?? 0) * Math.PI) / 180;
         let a1 = ((get(51) ?? 0) * Math.PI) / 180;
         while (a1 <= a0) a1 += 2 * Math.PI;
-        chains.push(arcPoints(get(10) ?? 0, get(20) ?? 0, get(40) ?? 0, a0, a1));
+        addChain(arcPoints(get(10) ?? 0, get(20) ?? 0, get(40) ?? 0, a0, a1));
         break;
       }
       case 'LWPOLYLINE': {
@@ -185,7 +204,7 @@ export function parseDxf(text: string): DxfDrawing {
         }
         if (vertices.length >= 2) {
           const pts = bulgePolyline(vertices, closed);
-          (closed ? closedLoops : chains).push(pts);
+          addAuto(closed, pts);
         }
         break;
       }
@@ -212,7 +231,7 @@ export function parseDxf(text: string): DxfDrawing {
         }
         if (vertices.length >= 2) {
           const pts = bulgePolyline(vertices, closed);
-          (closed ? closedLoops : chains).push(pts);
+          addAuto(closed, pts);
         }
         break;
       }
@@ -238,7 +257,7 @@ export function parseDxf(text: string): DxfDrawing {
             cy + ex * Math.sin(rot) + ey * Math.cos(rot),
           ]);
         }
-        (Math.abs(t1 - t0 - 2 * Math.PI) < 1e-9 ? closedLoops : chains).push(pts);
+        addAuto(Math.abs(t1 - t0 - 2 * Math.PI) < 1e-9, pts);
         break;
       }
       case 'SPLINE': {
@@ -252,7 +271,7 @@ export function parseDxf(text: string): DxfDrawing {
         }
         const pts = splinePoints(control, fit, closed);
         if (pts.length >= 2) {
-          (closed ? closedLoops : chains).push(pts);
+          addAuto(closed, pts);
           if (fit.length < 2) {
             notes.push(
               'A spline was approximated by its control points; convert splines to polylines for exact shapes.',
@@ -268,8 +287,30 @@ export function parseDxf(text: string): DxfDrawing {
   }
 
   const scale = (pts: Pt[]) => pts.map(([x, y]): Pt => [x * unitScale, y * unitScale]);
-  const { loops, open } = chainLoops(chains.map(scale));
-  const allLoops = [...closedLoops.map(scale).map(closeLoop), ...loops];
+  // Pieces are only joined within one layer, so a layer keeps its own outlines.
+  const layers: string[] = [];
+  for (const name of [...closedLayers, ...chainLayers])
+    if (!layers.includes(name)) layers.push(name);
+  const allLoops: Pt[][] = [];
+  const loopLayers: string[] = [];
+  const open: Pt[][] = [];
+  const lineLayers: string[] = [];
+  for (const name of layers) {
+    for (const [k, pts] of closedLoops.entries()) {
+      if (closedLayers[k] !== name) continue;
+      allLoops.push(closeLoop(scale(pts)));
+      loopLayers.push(name);
+    }
+    const joined = chainLoops(chains.filter((_, k) => chainLayers[k] === name).map(scale));
+    for (const loop of joined.loops) {
+      allLoops.push(loop);
+      loopLayers.push(name);
+    }
+    for (const line of joined.open) {
+      open.push(line);
+      lineLayers.push(name);
+    }
+  }
   if (open.length) {
     notes.push(
       `${open.length} open contour${open.length === 1 ? '' : 's'} (not closed within ${JOIN_TOLERANCE_MM} mm); engraved as lines unless closed in the drawing.`,
@@ -289,7 +330,20 @@ export function parseDxf(text: string): DxfDrawing {
   }
   if (!Number.isFinite(minX))
     throw new Error('DXF: no supported geometry (lines, arcs, circles, polylines)');
-  return { loops: allLoops, lines: open, minX, minY, maxX, maxY, unitScale, skipped, notes };
+  return {
+    loops: allLoops,
+    loopLayers,
+    lines: open,
+    lineLayers,
+    layers,
+    minX,
+    minY,
+    maxX,
+    maxY,
+    unitScale,
+    skipped,
+    notes,
+  };
 }
 
 function closeLoop(pts: Pt[]): Pt[] {
@@ -339,6 +393,11 @@ function chainLoops(pieces: Pt[][]): { loops: Pt[][]; open: Pt[][] } {
  * The drawing as an SVG document in millimetres (Y flipped back by `svgToPolylines`), the input
  * format of artwork staging. Width and height are the drawing's real size.
  */
+const layerAttr = (name: string | undefined) =>
+  name === undefined
+    ? ''
+    : ` data-layer="${name.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}"`;
+
 export function dxfToSvg(drawing: DxfDrawing): { svg: string; width: number; height: number } {
   const f = (v: number) => (Math.round(v * 10000) / 10000).toString();
   const pts = (loop: Pt[]) =>
@@ -346,8 +405,12 @@ export function dxfToSvg(drawing: DxfDrawing): { svg: string; width: number; hei
   const width = drawing.maxX - drawing.minX;
   const height = drawing.maxY - drawing.minY;
   const body = [
-    ...drawing.loops.map((l) => `<polygon points="${pts(l.slice(0, -1))}"/>`),
-    ...drawing.lines.map((l) => `<polyline points="${pts(l)}"/>`),
+    ...drawing.loops.map(
+      (l, i) => `<polygon${layerAttr(drawing.loopLayers[i])} points="${pts(l.slice(0, -1))}"/>`,
+    ),
+    ...drawing.lines.map(
+      (l, i) => `<polyline${layerAttr(drawing.lineLayers[i])} points="${pts(l)}"/>`,
+    ),
   ].join('');
   return {
     svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${f(width)} ${f(height)}" width="${f(width)}mm" height="${f(height)}mm">${body}</svg>`,

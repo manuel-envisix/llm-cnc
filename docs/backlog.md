@@ -58,11 +58,9 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Acceptance: JONAS E2E unchanged; tests for round/rectangular plates incl. "tool not over the
   plate" (no contact → probe miss, no offset written); hardware-mode test against the emulator.
 
-### B-17 Local JONAS E2E on Windows
-- Locally (Windows) the embedded chat frame reloads to `/chat/<thread>` and never becomes
-  editable, so `e2e/jonas.spec.ts` fails at the chat step; the same commit is green in CI (Linux).
-  Reproduced on `a9920be`, before the probe work.
-- Acceptance: `pnpm test:e2e` passes locally on Windows, or the cause is documented.
+### B-17 Local JONAS E2E on Windows — obsolete
+- The chat frame is gone (ADR-0011): the chat is the framework sidebar in the same page. Check
+  `pnpm test:e2e` on Windows once; reopen this item only if it still fails.
 
 ### B-03 XYZ corner probing — done
 - Operations offered only when the selected probe supports them: Z, X, Y, XYZ, rotation.
@@ -187,8 +185,22 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   exclusive control session; rate limiting on the action endpoint; authenticated MCP.
 - Acceptance: non-loopback bind refuses to start without auth configured; tests for role checks.
 
-### B-14 Light theme, preferences, shortcuts help
-- Light/dark switch persisted; panel sizes and choices persisted; shortcut overview.
+### B-14 Preferences, shortcuts help
+- Panel sizes and choices persisted; shortcut overview. The light and dark switch is dropped: the
+  new design is light only (decided 2026-12-04, `docs/design-migration.md`).
+
+### UI-00 to UI-12, CAM-01 to CAM-10 New design in the Agent-Native app
+- Plan, phases and acceptance criteria: [design-migration.md](design-migration.md), architecture in
+  [ADR-0011](adr/0011-workspace-inside-the-agent-native-app.md).
+- Done: UI-00 (spike), UI-03 (shell, routes, drawer), `apps/web` removed, one URL. Status of each
+  phase in section 8 of the plan.
+- CAM done: CAM-01 (toolpath preview), CAM-02 (cutting order of parts), CAM-03 (tabs by hand),
+  CAM-04 (cut direction, start point), CAM-05 (drill mode), CAM-06 (DXF layers), CAM-07 (ramp, lead-in), CAM-08
+  (circles as G2/G3 arcs), CAM-09 (move, rotate, copy by number), CAM-10 (one job per tool). Limits are listed in section 5 of
+  the plan.
+- Open: one single job with a tool change inside (needs the guided tool change workflow of ADR-0005),
+  the artboards 10 to 13 in Paper (Paper's weekly limit was still reached on 2026-12-04, the
+  scheduled transfer follows). The chat approval card is amber through CSS.
 
 ### B-15 Storybook for complex components
 - Stories for jog pad, artwork panel, approval card, probe editor.

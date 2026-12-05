@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import {
   analyzeArtwork,
   artworkGeometry,
+  layoutGeometry,
+  type ShapePlacement,
   type ArtworkAnalysis,
   type ArtworkGeometry,
   type ArtworkTool,
@@ -34,6 +36,25 @@ export interface StagedArtwork {
   tabs?: TabSettings | null;
   /** How far parts are cut into the spoilboard (capped by its allowance); null = default. */
   overcutMm?: number | null;
+  /** Cut direction of contours with a side (CAM-04); null = as drawn. */
+  direction?: 'as-drawn' | 'climb' | 'conventional' | null;
+  /** Ramp length for plunging along closed contours (CAM-07); null = plunge straight. */
+  rampMm?: number | null;
+  /** Circles as G2/G3 arcs (CAM-08). */
+  arcs?: boolean | null;
+  /** Straight approach before a closed contour (mm); 0 or null plunges on the line. */
+  leadInMm?: number | null;
+  /** Start of the contours of a shape (shape index to one drawing point). */
+  startPoints?: Record<string, [number, number][]> | null;
+  /** Cutting order of parts and cut-outs, as shape indexes (CAM-02). */
+  partOrder?: number[] | null;
+  /** Jobs per tool group when a drawing is cut as several jobs. */
+  groupJobs?: Partial<Record<ToolGroup, string>> | null;
+  /** Tabs placed by hand: shape index to drawing points (CAM-03). */
+  tabPoints?: Record<string, [number, number][]> | null;
+  /** Copies of shapes (source indexes) and per shape placement (CAM-09). */
+  copies?: number[] | null;
+  layout?: Record<string, ShapePlacement> | null;
   /** Depth per pass for this job; null = the tool and material setting. */
   depthPerPassMm?: number | null;
   /** Cutting feed for this job; null = the tool and material setting. */
@@ -42,6 +63,9 @@ export interface StagedArtwork {
 
 export const DEFAULT_TABS: TabSettings = { count: 3, widthMm: 6, heightMm: 3 };
 export const DEFAULT_OVERCUT_MM = 0.5;
+
+export type ToolGroup = 'vcarve' | 'through';
+const GROUP_LABEL: Record<ToolGroup, string> = { vcarve: 'V-carve', through: 'cut-out' };
 
 export class ArtworkError extends Error {
   constructor(
@@ -184,9 +208,22 @@ export class ArtworkService {
       throw new ArtworkError('ARTWORK_TOO_LARGE', 'The workpiece is too small for this artwork');
     }
     const probeDepth = item.depthMm ?? 1;
-    const key = JSON.stringify([item.id, item.svg.length, width, tool, probeDepth, item.modes]);
+    const key = JSON.stringify([
+      item.id,
+      item.svg.length,
+      width,
+      tool,
+      probeDepth,
+      item.modes,
+      item.copies,
+      item.layout,
+    ]);
     if (this.cache?.key !== key) {
-      const geometry = artworkGeometry(item.svg, width);
+      const geometry = layoutGeometry(
+        artworkGeometry(item.svg, width),
+        item.copies ?? [],
+        item.layout ?? {},
+      );
       const modes = this.modes(item, geometry, tool);
       const analysis = analyzeArtwork(geometry, tool, probeDepth, modes);
       this.cache = { key, geometry, analysis };
@@ -197,7 +234,12 @@ export class ArtworkService {
 
   modes(item: StagedArtwork, geometry: ArtworkGeometry, tool: ArtworkTool): RegionMode[] {
     const fallback = this.defaultMode(tool, item);
-    return geometry.regions.map((r) => item.modes?.[r.index] ?? fallback);
+    return geometry.regions.map(
+      (r) =>
+        item.modes?.[r.index] ??
+        (r.copyOf !== undefined ? item.modes?.[r.copyOf] : undefined) ??
+        fallback,
+    );
   }
 
   /** Effective depth: explicit, else the V-bit suggestion; null when the operator must choose. */
@@ -213,6 +255,7 @@ export class ArtworkService {
       allModes?: RegionMode | undefined;
       useSuggestions?: boolean | undefined;
       modes?: Record<string, RegionMode> | undefined;
+      layerModes?: Record<string, RegionMode> | undefined;
       depthMm?: number | undefined;
       widthMm?: number | undefined;
       name?: string | undefined;
@@ -224,6 +267,15 @@ export class ArtworkService {
           }
         | undefined;
       overcutMm?: number | undefined;
+      direction?: 'as-drawn' | 'climb' | 'conventional' | undefined;
+      rampMm?: number | undefined;
+      arcs?: boolean | undefined;
+      leadInMm?: number | undefined;
+      startPoints?: Record<string, [number, number][]> | undefined;
+      partOrder?: number[] | undefined;
+      tabPoints?: Record<string, [number, number][]> | undefined;
+      copies?: number[] | undefined;
+      layout?: Record<string, ShapePlacement> | undefined;
       depthPerPassMm?: number | null | undefined;
       feedRateMmPerMin?: number | null | undefined;
     },
@@ -236,6 +288,37 @@ export class ArtworkService {
       item.tabs = { ...this.tabs(item), ...set };
     }
     if (change.overcutMm !== undefined) item.overcutMm = change.overcutMm;
+    if (change.direction !== undefined) item.direction = change.direction;
+    if (change.rampMm !== undefined) item.rampMm = change.rampMm;
+    if (change.arcs !== undefined) item.arcs = change.arcs;
+    if (change.leadInMm !== undefined) item.leadInMm = change.leadInMm;
+    if (change.startPoints !== undefined) {
+      const next = { ...(item.startPoints ?? {}) };
+      for (const [shape, points] of Object.entries(change.startPoints)) {
+        if (points.length === 0) delete next[shape];
+        else next[shape] = points;
+      }
+      item.startPoints = next;
+    }
+    if (change.tabPoints !== undefined) {
+      const next = { ...(item.tabPoints ?? {}) };
+      for (const [shape, points] of Object.entries(change.tabPoints)) {
+        if (points.length === 0) delete next[shape];
+        else next[shape] = points;
+      }
+      item.tabPoints = next;
+    }
+    const previousCopies = item.copies;
+    if (change.copies !== undefined) item.copies = change.copies;
+    if (change.layout !== undefined) {
+      const next = { ...(item.layout ?? {}) };
+      for (const [shape, place] of Object.entries(change.layout)) {
+        if (place.dxMm === 0 && place.dyMm === 0 && place.rotateDeg === 0) delete next[shape];
+        else next[shape] = place;
+      }
+      item.layout = next;
+    }
+    if (change.partOrder !== undefined) item.partOrder = [...new Set(change.partOrder)];
     if (change.depthPerPassMm !== undefined) item.depthPerPassMm = change.depthPerPassMm;
     if (change.feedRateMmPerMin !== undefined) item.feedRateMmPerMin = change.feedRateMmPerMin;
     if (change.depthMm !== undefined) item.depthMm = change.depthMm;
@@ -247,9 +330,28 @@ export class ArtworkService {
           `At most ${Math.floor(max)} mm wide fits the workpiece with tool clearance`,
         );
       }
+      // Tab points belong to the old size.
+      if (item.widthMm !== change.widthMm && change.tabPoints === undefined) item.tabPoints = {};
+      if (item.widthMm !== change.widthMm && change.startPoints === undefined)
+        item.startPoints = {};
       item.widthMm = change.widthMm;
     }
     const { geometry, analysis, modes } = this.analyze(item, stock, tool);
+    const originals = geometry.regions.filter((r) => r.copyOf === undefined).length;
+    if (change.copies?.some((c) => c >= originals)) {
+      item.copies = previousCopies ?? null;
+      throw new ArtworkError(
+        'SHAPE_UNKNOWN',
+        `A copy needs an existing shape of the drawing (0..${originals - 1})`,
+      );
+    }
+    if (change.copies) {
+      // Placements of copies that no longer exist go away.
+      const last = originals + change.copies.length;
+      item.layout = Object.fromEntries(
+        Object.entries(item.layout ?? {}).filter(([k]) => Number(k) < last),
+      );
+    }
     let next = [...modes];
     if (change.allModes) next = next.map(() => change.allModes!);
     if (change.useSuggestions) next = this.suggested(item, analysis, tool);
@@ -263,8 +365,60 @@ export class ArtworkService {
       }
       next[i] = mode;
     }
+    const known = new Set(geometry.regions.map((r) => r.layer).filter((l) => l !== null));
+    for (const [layer, mode] of Object.entries(change.layerModes ?? {})) {
+      if (!known.has(layer)) {
+        throw new ArtworkError(
+          'LAYER_UNKNOWN',
+          `Layer "${layer}" does not exist (${[...known].join(', ') || 'the drawing has no layers'})`,
+        );
+      }
+      geometry.regions.forEach((r) => {
+        if (r.layer === layer) next[r.index] = mode;
+      });
+    }
+    for (const i of change.partOrder ?? []) {
+      if (i >= geometry.regions.length) {
+        throw new ArtworkError(
+          'SHAPE_UNKNOWN',
+          `Shape ${i} does not exist (0..${geometry.regions.length - 1})`,
+        );
+      }
+    }
     item.modes = next;
     this.save();
+  }
+
+  /**
+   * Shapes of one tool group; the others are skipped. A drawing that needs a V-bit and a flat end
+   * mill is cut as two jobs (ADR-0005: no tool change inside a job).
+   */
+  groupModes(modes: readonly RegionMode[], group: ToolGroup): RegionMode[] {
+    return modes.map((m) => ((m === 'vcarve') === (group === 'vcarve') ? m : 'skip'));
+  }
+
+  /**
+   * Which kinds of tool the shape modes need (CAM-10). One job runs with one tool, because guided
+   * tool changes are not available yet (ADR-0005): a drawing that needs both is cut as two jobs,
+   * the other group set to skip each time.
+   */
+  toolPlan(modes: readonly RegionMode[], tool: ArtworkTool) {
+    const vbit = modes.filter((m) => m === 'vcarve').length;
+    const flat = modes.filter((m) => m !== 'vcarve' && m !== 'skip').length;
+    return {
+      installed: isVbit(tool) ? ('v-bit' as const) : ('flat' as const),
+      vbitShapes: vbit,
+      flatShapes: flat,
+      needsTwoTools: vbit > 0 && flat > 0,
+    };
+  }
+
+  /** Shapes cut through the stock, in cutting order (the chosen order first, then by index). */
+  partOrder(item: StagedArtwork, modes: readonly RegionMode[]): number[] {
+    const through = (i: number) => ['part', 'part-open', 'cutout'].includes(modes[i] ?? '');
+    const listed = (item.partOrder ?? []).filter(through);
+    const rest = modes.map((_, i) => i).filter((i) => through(i) && !listed.includes(i));
+    return [...listed, ...rest];
   }
 
   /** Public view of an artwork for the workspace and the agent. */
@@ -276,10 +430,23 @@ export class ArtworkService {
       artworkId: item.id,
       name: item.name,
       jobId: item.jobId,
+      /** Where the drawing's origin lies in work coordinates (centred on the stock). */
+      originMm: [r2((stock.widthMm - width) / 2), r2((stock.depthMm - analysis.heightMm) / 2)],
       source: item.source ?? 'image',
       /** Cutting through: tabs and how far into the spoilboard. */
       tabs: this.tabs(item),
       overcutMm: item.overcutMm ?? DEFAULT_OVERCUT_MM,
+      direction: item.direction ?? 'as-drawn',
+      rampMm: item.rampMm ?? 0,
+      arcs: item.arcs ?? false,
+      leadInMm: item.leadInMm ?? 0,
+      startPoints: item.startPoints ?? {},
+      partOrder: this.partOrder(item, modes),
+      tabPoints: item.tabPoints ?? {},
+      copies: item.copies ?? [],
+      layout: item.layout ?? {},
+      toolPlan: this.toolPlan(modes, tool),
+      groupJobs: item.groupJobs ?? {},
       /** Job overrides; null = the tool and material setting. */
       depthPerPassMm: item.depthPerPassMm ?? null,
       feedRateMmPerMin: item.feedRateMmPerMin ?? null,
@@ -293,6 +460,13 @@ export class ArtworkService {
       tool,
       defaultMode: this.defaultMode(tool, item),
       recommendations: analysis.recommendations,
+      /** DXF layers with their shape counts (empty without layers). */
+      layers: [
+        ...geometry.regions.reduce((m, r) => {
+          if (r.layer !== null) m.set(r.layer, (m.get(r.layer) ?? 0) + 1);
+          return m;
+        }, new Map<string, number>()),
+      ].map(([name, shapes]) => ({ name, shapes })),
       shapes: analysis.regions.map((r) => ({
         index: r.index,
         label: r.label,
@@ -305,6 +479,7 @@ export class ArtworkService {
         vcarveFullDepthMm: r.vcarveFullDepthMm === null ? null : r2(r.vcarveFullDepthMm),
         holes: r.holes,
         notes: r.notes,
+        layer: geometry.regions[r.index]!.layer,
         ...(includeGeometry
           ? {
               bounds: [r2(r.minX), r2(r.minY), r2(r.maxX), r2(r.maxY)],
@@ -324,9 +499,12 @@ export class ArtworkService {
     tool: ToolRecord,
     cutting: MachiningSpecInput['cutting'],
     stepoverPercent?: number,
+    group?: ToolGroup,
   ): MachiningSpecInput {
     const at = artworkTool(tool);
-    const { width, analysis, modes } = this.analyze(item, stock, at);
+    const analyzed = this.analyze(item, stock, at);
+    const { width, analysis } = analyzed;
+    const modes = group ? this.groupModes(analyzed.modes, group) : analyzed.modes;
     // Parts only: the engraving depth is not used (any positive value).
     const depth = this.needsDepth(modes) ? this.depth(item, analysis, at) : 1;
     if (depth === null) {
@@ -337,10 +515,16 @@ export class ArtworkService {
     }
     return {
       version: 1,
-      name: item.name,
+      name: group ? `${item.name} · ${GROUP_LABEL[group]}` : item.name,
       stock,
       tool: { id: tool.id, name: tool.name, ...at },
-      cutting,
+      cutting: {
+        ...cutting,
+        direction: item.direction ?? 'as-drawn',
+        rampMm: item.rampMm ?? 0,
+        arcs: item.arcs ?? false,
+        leadInMm: item.leadInMm ?? 0,
+      },
       operations: [
         {
           type: 'engrave-artwork',
@@ -352,6 +536,11 @@ export class ArtworkService {
           tabs: this.tabs(item),
           ...(stepoverPercent ? { stepoverPercent } : {}),
           overcutMm: item.overcutMm ?? DEFAULT_OVERCUT_MM,
+          partOrder: this.partOrder(item, modes),
+          tabPoints: item.tabPoints ?? {},
+          startPoints: item.startPoints ?? {},
+          copies: item.copies ?? [],
+          layout: item.layout ?? {},
         },
       ],
     };

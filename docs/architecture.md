@@ -18,10 +18,11 @@ Status: accepted foundation, 2026-11-29. Decisions referenced here are recorded 
 ## 2. Component view
 
 ```
- Browser (apps/web)  ── iframe ──▶  apps/agent (Agent-Native)  ◀── MCP clients (/mcp)
- React · Three.js                   chat · providers · approval cards
-        │ POST /api/actions/:name          │ same contract, Bearer agent token,
-        │ + WebSocket                      │ guarded calls only after a chat approval
+ Browser  ──▶  apps/agent (Agent-Native): workspace pages + chat   ◀── MCP clients (/mcp)
+ React · Three.js     /machine/* pass-through proxy (no agent headers)
+        │ POST /api/actions/:name (as local operator, via proxy)
+        │ events as SSE                    │ agent tools: same contract, Bearer agent token,
+        │                                  │ guarded calls only after a chat approval
         ▼                                  ▼
 ┌──────────────────────────── apps/server ───────────────────────────────────┐
 │ Action runner (contract: packages/actions) · WS event hub · offline model  │
@@ -59,9 +60,8 @@ Packages are created when they get a real responsibility. Current and planned:
 | Package | Responsibility | Phase |
 |---|---|---|
 | `apps/server` | Composition root, action endpoint, WS hub, offline model, config, lifecycle | 2 |
-| `apps/agent` | Agent-Native sidecar: chat, agent runtime, providers, approvals, MCP ([ADR-0009](adr/0009-agent-native-sidecar-and-shared-actions.md)) | 8 |
+| `apps/agent` | Agent-Native app: workspace pages, 3D visualization, chat, agent runtime, providers, approvals, MCP ([ADR-0009](adr/0009-agent-native-sidecar-and-shared-actions.md), [ADR-0011](adr/0011-workspace-inside-the-agent-native-app.md)) | 8 |
 | `packages/actions` | Shared action contract: names, zod schemas, safety classes | 8 |
-| `apps/web` | Workspace UI, 3D visualization (visualizer lives here until it needs its own package) | 2 |
 | `packages/shared` | Cross-cutting types, zod schemas, units, error types | 2 |
 | `packages/gcode` | Parser, modal state tracking, motion segment extraction, arc linearization | 3 |
 | `packages/machine-core` | Hardware abstraction interfaces, `MachineController`, tool-change workflow | 3 |

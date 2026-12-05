@@ -26,6 +26,8 @@ import {
 import { APP_TITLE } from "@/lib/app-config";
 import { HOME_PATH, isChatPathname } from "@/lib/chat-paths";
 import { TAB_ID } from "@/lib/tab-id";
+import { EnvisixLayout } from "@/envisix/shell/layout";
+import { isWorkspacePathname } from "@/envisix/shell/workspace-paths";
 
 // Not lazy() like Header: the inspector wraps the page, so a Suspense fallback
 // would mount the page once before its chunk loads and again after.
@@ -75,6 +77,10 @@ function EndVoiceChatOutsideChat() {
 }
 
 export function Layout({ children }: LayoutProps) {
+  const { pathname } = useLocation();
+  if (isWorkspacePathname(pathname)) {
+    return <EnvisixLayout>{children}</EnvisixLayout>;
+  }
   return (
     <RealtimeVoiceModeProvider browserTabId={TAB_ID}>
       <EndVoiceChatOutsideChat />

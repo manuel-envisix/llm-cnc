@@ -12,7 +12,7 @@ Created 2026-11-29. Target repo: `github.com/manuel-envisix/llm-cnc`.
 | 3 — Core domain: profiles, G-code, machine-core | done (2026-11-29) |
 | 4 — Digital twin simulator | done: GRBL twin, speeds/single step, failure injection, heightmap removal |
 | 5 — Server, persistence, jobs, validation, approvals | done |
-| 6 — Web workspace | done (MVP); polish ongoing |
+| 6 — Web workspace | done (MVP). The pages now live in `apps/agent` and follow the Paper design ([ADR-0011](adr/0011-workspace-inside-the-agent-native-app.md), [plan](design-migration.md)); `apps/web` is removed |
 | 7 — CAM | done: stroke-font text, contours, pockets, SVG; JONAS demo |
 | 8 — AI assistant & MCP | done, reworked as agent-native ([ADR-0009](adr/0009-agent-native-sidecar-and-shared-actions.md)): shared action contract, Agent-Native chat/MCP sidecar, chat approvals, offline model; real providers untested |
 | 9 — Docker & CI | done; Docker image verified only in CI (no Docker locally) |

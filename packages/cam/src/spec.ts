@@ -58,6 +58,7 @@ export const RegionModeSchema = z.enum([
   'part',
   'part-open',
   'cutout',
+  'drill',
 ]);
 
 export const OperationSchema = z.discriminatedUnion('type', [
@@ -84,6 +85,14 @@ export const OperationSchema = z.discriminatedUnion('type', [
     stepoverPercent: z.number().min(10).max(90).default(40),
   }),
   z.object({
+    /** Drilled holes: the tool goes down at each point, in pecks, and retracts between them. */
+    type: z.literal('drill'),
+    points: z.array(PointSchema).min(1).max(500),
+    depthMm: positiveMm,
+    /** Depth of one peck. Omit to use the depth per pass of the job. */
+    peckMm: positiveMm.optional(),
+  }),
+  z.object({
     type: z.literal('engrave-svg'),
     svg: z.string().min(10).max(500_000),
     /** Target width of the drawing; height scales proportionally. */
@@ -101,6 +110,27 @@ export const OperationSchema = z.discriminatedUnion('type', [
     /** Mode per shape (index in reading order); missing entries use `defaultMode`. */
     regionModes: z.array(RegionModeSchema).max(2000).default([]),
     defaultMode: RegionModeSchema.default('outline'),
+    /** Shape indexes in the order their parts and cut-outs are cut; others follow by index. */
+    partOrder: z.array(z.number().int().min(0)).max(2000).default([]),
+    /** Copies of shapes: source shape index; the k-th copy gets index shapes + k (CAM-09). */
+    copies: z.array(z.number().int().min(0)).max(100).default([]),
+    /** Move and rotation per shape index, about the shape's own centre (CAM-09). */
+    layout: z
+      .record(
+        z.string(),
+        z.object({
+          dxMm: z.number().min(-1000).max(1000),
+          dyMm: z.number().min(-1000).max(1000),
+          rotateDeg: z.number().min(-360).max(360),
+        }),
+      )
+      .default({}),
+    /** Start of the contours of a shape, by shape index: one point in drawing coordinates. */
+    startPoints: z
+      .record(z.string(), z.array(z.tuple([z.number(), z.number()])).max(1))
+      .default({}),
+    /** Tab centres placed by hand, by shape index: points in drawing coordinates (mm, Y up). */
+    tabPoints: z.record(z.string(), z.array(z.tuple([z.number(), z.number()])).max(50)).default({}),
     stepoverPercent: z.number().min(10).max(90).default(40),
     /** Tabs on part and cut-out contours (cutting through needs a spoilboard on the stock). */
     tabs: z
@@ -150,6 +180,22 @@ export const MachiningSpecSchema = z.object({
     safeZMm: positiveMm.max(50),
     /** Only for machines whose spindle GRBL controls; omit for manual spindles. */
     spindleRpm: z.number().positive().optional(),
+    /**
+     * Cut direction of closed contours that have an inside or outside (parts, cut-outs, holes,
+     * inside and outside contours), for a spindle that turns clockwise. `as-drawn` keeps the
+     * direction of the geometry. Climb: outside contours run counter-clockwise, inside contours
+     * clockwise. Conventional is the reverse.
+     */
+    direction: z.enum(['as-drawn', 'climb', 'conventional']).default('as-drawn'),
+    /**
+     * Length along a closed contour over which the tool ramps down to the next depth instead of
+     * plunging straight. 0 plunges straight. Open paths, tabs and drilling always plunge.
+     */
+    rampMm: z.number().min(0).max(100).default(0),
+    /** Straight approach on the waste side before cutting a closed contour; 0 plunges on the line. */
+    leadInMm: z.number().min(0).max(50).default(0),
+    /** Full circles (contours of circles) as one G2 or G3 arc instead of short lines. */
+    arcs: z.boolean().default(false),
   }),
   operations: z.array(OperationSchema).min(1).max(20),
 });

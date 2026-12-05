@@ -17,16 +17,16 @@ Requirements: Node.js ≥ 26.12.1, pnpm 12.
 
 ```sh
 pnpm install
-pnpm dev            # server :4100 · web http://127.0.0.1:5173 · agent chat :4200
+pnpm dev            # open http://127.0.0.1:4200 · machine server :4100 (emergency page /emergency)
 pnpm demo           # simulation with its own database (data/demo) and two demo jobs
 ```
 
-Or with Docker: `docker compose up --build` ([deployment and released images](docs/deployment.md)) → http://127.0.0.1:4100 (server, agent sidecar and its
-Postgres).
+Or with Docker: `docker compose up --build` ([deployment and released images](docs/deployment.md)) → http://127.0.0.1:4200 (app, machine server and the
+Postgres of the app).
 
 ### JONAS demo (about two minutes)
 
-1. Open http://127.0.0.1:5173, set **Sim speed** to `10×` or `Max`.
+1. Open http://127.0.0.1:4200, open the console with the `>_` button and set **Sim speed** to `10×` or `Max`.
 2. **Setup** panel: Connect → Home → Go (sim) → Zero X/Y → Probe Z (10 mm virtual plate) → READY.
 3. **Assistant** (chat): *Engrave the name JONAS into this wooden board, centered, with a depth of
    3 mm.* The agent builds a structured spec; CAM generates G-code; validation runs; the workspace
@@ -125,9 +125,8 @@ you can click, you can ask for.
 ## Repository layout
 
 ```
-apps/server            Fastify action API, WebSocket events, offline model, runtime (sim / hardware)
-apps/web               React workspace: 3D twin (Three.js), setup, jobs/approvals, chat, camera
-apps/agent             Agent-Native sidecar: chat, agent runtime, providers, approvals, MCP
+apps/server            Fastify machine server: action API, WebSocket events, offline model, runtime (sim / hardware), emergency page
+apps/agent             Agent-Native app: workspace pages (3D twin, setup, jobs, CAM, tools), chat, agent runtime, providers, approvals, MCP
 packages/actions       Shared action contract (GUI, chat, MCP): schemas and safety classes
 packages/shared        Types, zod schemas, machine profiles (target machine seed)
 packages/gcode         GRBL 1.1-compatible parser/interpreter

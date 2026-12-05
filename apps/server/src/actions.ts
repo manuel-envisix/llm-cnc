@@ -1048,7 +1048,7 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
         hub.publish({ type: 'artwork', artworkId: item.id });
         return artwork.describe(item, stock, artworkTool(tool), false);
       }),
-    create_engraving_job: ({ artworkId, widthMm, depthMm, name, request }, actor) =>
+    create_engraving_job: ({ artworkId, widthMm, depthMm, name, group, request }, actor) =>
       artworkCall(() => {
         const { tool, stock } = artworkSetup();
         const item = artwork.get(artworkId);
@@ -1079,11 +1079,13 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
             safeZMm: profile.safety.defaultSafeZMm,
           },
           cut.stepoverPercent,
+          group,
         );
-        const existing = item.jobId && jobs.list().some((j) => j.id === item.jobId);
+        const linked = group ? item.groupJobs?.[group] : item.jobId;
+        const existing = linked && jobs.list().some((j) => j.id === linked);
         const r = jobs.createFromSpec(spec, actor, {
           source: actor.kind === 'ai' ? 'assistant' : 'cam',
-          ...(existing ? { jobId: item.jobId! } : {}),
+          ...(existing ? { jobId: linked! } : {}),
           request,
           sourceGeometry: {
             kind: 'artwork',
@@ -1097,7 +1099,8 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
         });
         if (!r.ok)
           throw new JobError('CAM_FAILED', 'CAM could not generate the job', r.diagnostics);
-        item.jobId = r.job.id;
+        if (group) item.groupJobs = { ...(item.groupJobs ?? {}), [group]: r.job.id };
+        else item.jobId = r.job.id;
         artwork.save();
         hub.publish({ type: 'ui', command: { jobId: r.job.id } });
         hub.publish({ type: 'artwork', artworkId: item.id });

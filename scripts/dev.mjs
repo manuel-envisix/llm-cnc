@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Starts the Envisix server, web workspace and Agent-Native agent together for local development.
+// Starts the Envisix machine server and the Agent-Native app (workspace and chat) for local development.
 // Generates a per-machine agent token (data/agent-token, git-ignored) shared by server and agent.
 //
 //   pnpm dev                     everything. Simulation / live and the serial port are chosen at
-//                                runtime in the workspace (Switch mode). The agent runs as a
+//                                runtime in the workspace (mode chip in the header). The agent runs as a
 //                                local build (rebuilt when its sources changed), which is what
 //                                "Sign in with ChatGPT" needs (direct 127.0.0.1 loopback).
 //   pnpm dev --agent-hot-reload  agent as a Vite dev server instead (hot reload, own database;
@@ -121,7 +121,6 @@ const services = [
       ...modeEnv,
     },
   },
-  { name: 'web', command: 'pnpm', args: ['--filter', '@envisix/web', 'dev'], env: {} },
   chatgpt
     ? {
         name: 'agent',
@@ -167,12 +166,14 @@ const children = services
     return child;
   });
 
-console.log(`Envisix: web http://127.0.0.1:5173 · server :${SERVER_PORT} · agent ${agentUrl}`);
+console.log(
+  `Envisix: open http://127.0.0.1:${AGENT_PORT} · machine server :${SERVER_PORT} (emergency page /emergency)`,
+);
 if (demo) console.log('Demo: simulation with its own database in data/demo (pnpm demo --reset).');
 if (chatgpt) {
   console.log(
-    'ChatGPT: Assistant → Settings → Labs → "ChatGPT plan access", then Settings → Model →\n' +
-      '         "Continue with ChatGPT". Simulation / live: Switch mode in the workspace.',
+    'ChatGPT: Settings → Labs → "ChatGPT plan access", then Settings → Model →\n' +
+      '         "Continue with ChatGPT". Simulation / live: the mode chip in the header.',
   );
 }
 const stop = () => {

@@ -122,3 +122,42 @@ describe('DXF import (Spielfiguren.dxf)', () => {
     expect(r.diagnostics.filter((d) => d.code === 'LOOSE_PIECE')).toHaveLength(4);
   });
 });
+
+describe('DXF layers (CAM-06)', () => {
+  const square = (layer: string, x: number) =>
+    ['0', 'LWPOLYLINE', '8', layer, '90', '4', '70', '1']
+      .concat(
+        [
+          [x, 0],
+          [x + 10, 0],
+          [x + 10, 10],
+          [x, 10],
+        ].flatMap(([px, py]) => ['10', String(px), '20', String(py)]),
+      )
+      .join('\n');
+  const text = [
+    '0',
+    'SECTION',
+    '2',
+    'ENTITIES',
+    square('CUT', 0),
+    square('ENGRAVE', 30),
+    '0',
+    'ENDSEC',
+    '0',
+    'EOF',
+  ].join('\n');
+
+  it('keeps the layer of every outline', () => {
+    const d = parseDxf(text);
+    expect(d.layers).toEqual(['CUT', 'ENGRAVE']);
+    expect(d.loopLayers).toEqual(['CUT', 'ENGRAVE']);
+  });
+
+  it('carries the layer through the SVG to the regions', () => {
+    const { svg: layered, width: w } = dxfToSvg(parseDxf(text));
+    expect(layered).toContain('data-layer="CUT"');
+    const regions = artworkGeometry(layered, w).regions;
+    expect(regions.map((r) => r.layer).sort()).toEqual(['CUT', 'ENGRAVE']);
+  });
+});

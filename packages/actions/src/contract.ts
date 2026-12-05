@@ -40,7 +40,16 @@ const request = z
   .max(2000)
   .optional()
   .describe("The operator's request that led to this job, in their words (kept with the job)");
-const regionMode = z.enum(['outline', 'pocket', 'vcarve', 'skip', 'part', 'part-open', 'cutout']);
+const regionMode = z.enum([
+  'outline',
+  'pocket',
+  'vcarve',
+  'skip',
+  'part',
+  'part-open',
+  'cutout',
+  'drill',
+]);
 const axis = z.enum(['X', 'Y', 'Z']);
 const axisValues = z
   .object({ X: z.number().finite(), Y: z.number().finite(), Z: z.number().finite() })
@@ -131,10 +140,23 @@ export const ACTIONS = {
     name: 'navigate_ui',
     title: 'Navigate workspace',
     description:
-      'Show something to the operator: switch the right-hand tab and/or select a job in the workspace.',
+      'Show something to the operator: open a workspace page (prepare, operate, manual, jobs, cam, tools) and/or select a job. The old names artwork (cam) and setup (tools) still work; assistant and camera keep the current page.',
     safety: 'write',
     schema: z.object({
-      tab: z.enum(['assistant', 'jobs', 'artwork', 'setup', 'camera']).optional(),
+      tab: z
+        .enum([
+          'prepare',
+          'operate',
+          'manual',
+          'jobs',
+          'cam',
+          'tools',
+          'artwork',
+          'setup',
+          'assistant',
+          'camera',
+        ])
+        .optional(),
       jobId: z.string().optional(),
     }),
   }),
@@ -525,7 +547,7 @@ export const ACTIONS = {
     name: 'update_artwork',
     title: 'Set artwork shape modes',
     description:
-      'Choose how each shape of the artwork is cut: outline (tool follows the line), pocket (inside cleared, exact outer edge), vcarve (V-bit; depth follows the shape width, sharp corners), skip, or cut through the stock (needs a spoilboard): part (cut out along the outside with tabs; its holes are milled out completely first so no waste comes loose), part-open (holes only cut along their edge; the waste falls out) or cutout (remove the shape from the stock, with tabs). tabs {count, widthMm, heightMm} and overcutMm (how far into the spoilboard) apply to cutting through. Set all shapes at once with allModes, apply the suggestions with useSuggestions, or set single shapes with modes {"<shape index>": mode} (indexes from get_artwork, 0-based). Also sets the depth (max depth for V-carving) and width. Does not create the job: call create_engraving_job afterwards.',
+      'Choose how each shape of the artwork is cut: outline (tool follows the line), pocket (inside cleared, exact outer edge), vcarve (V-bit; depth follows the shape width, sharp corners), skip, or cut through the stock (needs a spoilboard): part (cut out along the outside with tabs; its holes are milled out completely first so no waste comes loose), part-open (holes only cut along their edge; the waste falls out) or cutout (remove the shape from the stock, with tabs). drill makes a round hole of the tool diameter at the centre of the shape, down to the depth, in pecks. tabs {count, widthMm, heightMm} and overcutMm (how far into the spoilboard) apply to cutting through. direction (as-drawn, climb or conventional, for a clockwise spindle) sets the cut direction of part, cut-out and hole contours. rampMm lets the tool ramp down along closed contours instead of plunging straight (0 = plunge). arcs cuts circles as one G2 or G3 arc instead of short lines. leadInMm approaches a closed contour in a straight line from the waste side instead of plunging on the line (0 = off). startPoints {"<shape index>": [[x, y]]} makes the contours of a shape start at the vertex nearest to that drawing point (an empty list goes back to the automatic start). partOrder lists shape indexes in the order their parts and cut-outs are cut (the holes of a part are always cut before its outside). tabPoints {"<shape index>": [[x, y], ...]} places the tabs of a part by hand at those drawing points in millimetres (an empty list goes back to evenly spaced tabs). copies lists shape indexes to duplicate (the k-th copy becomes shape N + k, N being the number of shapes of the drawing; it starts on top of its source: move it with layout). layout {"<shape index>": {dxMm, dyMm, rotateDeg}} moves and turns a shape about its own centre. Set all shapes at once with allModes, all shapes of a DXF layer with layerModes {"<layer>": mode} (layers are listed by get_artwork), apply the suggestions with useSuggestions, or set single shapes with modes {"<shape index>": mode} (indexes from get_artwork, 0-based). Also sets the depth (max depth for V-carving) and width. Does not create the job: call create_engraving_job afterwards.',
     safety: 'write',
     schema: z.object({
       tabs: z
@@ -535,7 +557,30 @@ export const ACTIONS = {
           heightMm: z.number().positive().max(50).optional(),
         })
         .optional(),
+      layerModes: z.record(z.string().min(1).max(255), regionMode).optional(),
       overcutMm: z.number().min(0).max(3).optional(),
+      direction: z.enum(['as-drawn', 'climb', 'conventional']).optional(),
+      rampMm: z.number().min(0).max(100).optional(),
+      arcs: z.boolean().optional(),
+      leadInMm: z.number().min(0).max(50).optional(),
+      startPoints: z
+        .record(z.string().min(1).max(8), z.array(z.tuple([z.number(), z.number()])).max(1))
+        .optional(),
+      partOrder: z.array(z.number().int().min(0)).max(2000).optional(),
+      copies: z.array(z.number().int().min(0)).max(100).optional(),
+      layout: z
+        .record(
+          z.string().min(1).max(8),
+          z.object({
+            dxMm: z.number().min(-1000).max(1000),
+            dyMm: z.number().min(-1000).max(1000),
+            rotateDeg: z.number().min(-360).max(360),
+          }),
+        )
+        .optional(),
+      tabPoints: z
+        .record(z.string().min(1).max(8), z.array(z.tuple([z.number(), z.number()])).max(50))
+        .optional(),
       depthPerPassMm: z
         .number()
         .positive()
@@ -565,13 +610,14 @@ export const ACTIONS = {
     name: 'create_engraving_job',
     title: 'Generate G-code from artwork',
     description:
-      'Create (or update with a new revision) the engraving job of an artwork with its shape modes, the workspace stock and the installed tool, centred on the stock, and select it. depthMm/widthMm override the artwork settings; without a depth set anywhere, ask the operator. Omit widthMm to fit the stock. Returns validation and the shape analysis; does not run the job.',
+      'Create (or update with a new revision) the engraving job of an artwork with its shape modes, the workspace stock and the installed tool, centred on the stock, and select it. depthMm/widthMm override the artwork settings; without a depth set anywhere, ask the operator. Omit widthMm to fit the stock. Returns validation and the shape analysis; does not run the job. group (vcarve or through) creates the job for one tool only when the drawing needs two (get_artwork toolPlan.needsTwoTools): vcarve cuts only the V-carved shapes, through cuts all others; the other shapes are skipped. Create both jobs, run one, change the tool, run the other.',
     safety: 'write',
     schema: z.object({
       artworkId: z.uuid().optional(),
       name: z.string().trim().min(1).max(100).optional(),
       depthMm: z.number().positive().max(20).optional(),
       widthMm: z.number().positive().optional(),
+      group: z.enum(['vcarve', 'through']).optional(),
       request,
     }),
   }),

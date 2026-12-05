@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 // Simulation only (CI). Never run against a server that may be in live mode.
 const SERVER = 'http://127.0.0.1:4100';
@@ -22,6 +22,15 @@ const machineXY = async (request: APIRequestContext) => {
   const m = (await act(request, 'get_machine_position')).json.machine;
   return { x: m.x as number, y: m.y as number };
 };
+
+/** Runs a release or click and waits until the jog request has reached the machine server. */
+async function jogSent(page: Page, action: () => Promise<unknown>) {
+  // The page ignores a step while it still shows JOGGING; wait for the status report that ends it.
+  await expect(page.getByRole('button', { name: 'Cancel jog' })).toBeDisabled();
+  const response = page.waitForResponse((r) => r.url().includes('/actions/jog_machine'));
+  await action();
+  await response;
+}
 
 test.describe('jogging (press and hold)', () => {
   test('a click jogs one step, a long press moves until released', async ({ page, request }) => {
@@ -47,7 +56,7 @@ test.describe('jogging (press and hold)', () => {
     let before = await machineX(request);
     await page.mouse.down();
     await page.waitForTimeout(80);
-    await page.mouse.up();
+    await jogSent(page, () => page.mouse.up());
     await untilIdle(request);
     expect(before - (await machineX(request))).toBeCloseTo(1, 2);
 
@@ -69,7 +78,7 @@ test.describe('jogging (press and hold)', () => {
     before = await machineX(request);
     await page.keyboard.down('ArrowLeft');
     await page.waitForTimeout(80);
-    await page.keyboard.up('ArrowLeft');
+    await jogSent(page, () => page.keyboard.up('ArrowLeft'));
     await untilIdle(request);
     expect(before - (await machineX(request))).toBeCloseTo(1, 2);
 
@@ -95,7 +104,7 @@ test.describe('jogging (press and hold)', () => {
 
     // Diagonal button: one step on both axes.
     let p0 = await machineXY(request);
-    await jog.getByRole('button', { name: 'Jog X- Y+ (left, back)' }).click();
+    await jogSent(page, () => jog.getByRole('button', { name: 'Jog X- Y+ (left, back)' }).click());
     await untilIdle(request);
     let p1 = await machineXY(request);
     expect(p0.x - p1.x).toBeCloseTo(2, 2);
@@ -103,10 +112,18 @@ test.describe('jogging (press and hold)', () => {
 
     // Two keys together: a diagonal step.
     p0 = p1;
-    await page.keyboard.down('ArrowLeft');
-    await page.keyboard.down('ArrowUp');
-    await page.keyboard.up('ArrowLeft');
-    await page.keyboard.up('ArrowUp');
+    // Dispatched in one go: four separate keyboard calls can take longer than the 300 ms that
+    // turn a press into a continuous jog when the machine is busy.
+    await jogSent(page, () =>
+      page.evaluate(() => {
+        const send = (type: string, key: string) =>
+          window.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true }));
+        send('keydown', 'ArrowLeft');
+        send('keydown', 'ArrowUp');
+        send('keyup', 'ArrowLeft');
+        send('keyup', 'ArrowUp');
+      }),
+    );
     await untilIdle(request);
     p1 = await machineXY(request);
     expect(p0.x - p1.x).toBeCloseTo(2, 2);

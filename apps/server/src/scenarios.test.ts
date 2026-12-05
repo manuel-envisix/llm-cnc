@@ -73,6 +73,165 @@ it('engraves an attached PNG logo (light text on a dark background)', async () =
   expect(bad.json.error).toBe('ARTWORK_UNREADABLE');
 });
 
+it('passes cut direction and ramp from the artwork to the G-code and validates it', async () => {
+  const h = harness();
+  const png = new pngjs.PNG({ width: 200, height: 100 });
+  for (let i = 0; i < 200 * 100; i++) png.data.set([255, 255, 255, 255], i * 4);
+  for (let y = 20; y < 80; y++)
+    for (let x = 20; x < 180; x++) png.data.set([0, 0, 0, 255], (y * 200 + x) * 4);
+  const staged = await h.act('stage_engraving_artwork', {
+    name: 'Block',
+    image: pngjs.PNG.sync.write(png).toString('base64'),
+  });
+  const artworkId = staged.json.artworkId;
+  const view = (
+    await h.act('update_artwork', {
+      allModes: 'outline',
+      depthMm: 1,
+      widthMm: 60,
+      direction: 'climb',
+      rampMm: 8,
+    })
+  ).json;
+  expect(view.direction).toBe('climb');
+  expect(view.rampMm).toBe(8);
+  const job = (await h.act('create_engraving_job', { artworkId })).json;
+  expect(job.jobId).toBeTruthy();
+  const detail = (await h.act('get_job', { jobId: job.jobId })).json;
+  const gcode: string = JSON.stringify(detail);
+  expect(gcode).toMatch(/G1 X[\d.-]+ Y[\d.-]+ Z-/);
+  // The machine is not set up in this harness, so only the missing work offset may be an error.
+  const errors = (job.validation.diagnostics as { severity: string; code: string }[])
+    .filter((d) => d.severity === 'error')
+    .map((d) => d.code);
+  expect(errors).toEqual(['WORK_OFFSET_UNKNOWN']);
+});
+
+it('keeps the cutting order and hand placed tabs of an artwork and rejects unknown shapes', async () => {
+  const h = harness();
+  const png = new pngjs.PNG({ width: 200, height: 100 });
+  for (let i = 0; i < 200 * 100; i++) png.data.set([255, 255, 255, 255], i * 4);
+  for (let y = 20; y < 80; y++)
+    for (let x = 20; x < 180; x++) png.data.set([0, 0, 0, 255], (y * 200 + x) * 4);
+  await h.act('stage_engraving_artwork', {
+    name: 'Block',
+    image: pngjs.PNG.sync.write(png).toString('base64'),
+  });
+  const view = (
+    await h.act('update_artwork', {
+      allModes: 'part',
+      widthMm: 60,
+      tabPoints: { '0': [[10, 5]] },
+      partOrder: [0],
+    })
+  ).json;
+  expect(view.partOrder).toEqual([0]);
+  expect(view.tabPoints).toEqual({ '0': [[10, 5]] });
+  const cleared = (await h.act('update_artwork', { tabPoints: { '0': [] } })).json;
+  expect(cleared.tabPoints).toEqual({});
+  const bad = await h.act('update_artwork', { partOrder: [99] });
+  expect(bad.json.error).toBe('SHAPE_UNKNOWN');
+});
+
+it('keeps lead-in and start point of an artwork', async () => {
+  const h = harness();
+  const png = new pngjs.PNG({ width: 200, height: 100 });
+  for (let i = 0; i < 200 * 100; i++) png.data.set([255, 255, 255, 255], i * 4);
+  for (let y = 20; y < 80; y++)
+    for (let x = 20; x < 180; x++) png.data.set([0, 0, 0, 255], (y * 200 + x) * 4);
+  await h.act('stage_engraving_artwork', {
+    name: 'Block',
+    image: pngjs.PNG.sync.write(png).toString('base64'),
+  });
+  const view = (
+    await h.act('update_artwork', {
+      allModes: 'outline',
+      depthMm: 1,
+      widthMm: 60,
+      leadInMm: 4,
+      startPoints: { '0': [[0, 0]] },
+    })
+  ).json;
+  expect(view.leadInMm).toBe(4);
+  expect(view.startPoints).toEqual({ '0': [[0, 0]] });
+  const cleared = (await h.act('update_artwork', { startPoints: { '0': [] } })).json;
+  expect(cleared.startPoints).toEqual({});
+});
+
+it('copies and moves shapes of an artwork', async () => {
+  const h = harness();
+  const png = new pngjs.PNG({ width: 200, height: 100 });
+  for (let i = 0; i < 200 * 100; i++) png.data.set([255, 255, 255, 255], i * 4);
+  for (let y = 20; y < 80; y++)
+    for (let x = 20; x < 100; x++) png.data.set([0, 0, 0, 255], (y * 200 + x) * 4);
+  await h.act('stage_engraving_artwork', {
+    name: 'Block',
+    image: pngjs.PNG.sync.write(png).toString('base64'),
+  });
+  const first = (await h.act('update_artwork', { allModes: 'outline', depthMm: 1, widthMm: 30 }))
+    .json;
+  const count = first.shapes.length;
+  const view = (
+    await h.act('update_artwork', {
+      copies: [0],
+      layout: { [String(count)]: { dxMm: 40, dyMm: 0, rotateDeg: 90 } },
+    })
+  ).json;
+  expect(view.shapes).toHaveLength(count + 1);
+  expect(view.shapes[count].mode).toBe('outline');
+  expect(view.copies).toEqual([0]);
+  expect(view.layout[String(count)].dxMm).toBe(40);
+  const bad = await h.act('update_artwork', { copies: [99] });
+  expect(bad.json.error).toBe('SHAPE_UNKNOWN');
+  expect((await h.act('update_artwork', { copies: [] })).json.shapes).toHaveLength(count);
+});
+
+it('sets the mode of all shapes on a DXF layer', async () => {
+  const h = harness();
+  const square = (layer: string, x: number) =>
+    ['0', 'LWPOLYLINE', '8', layer, '90', '4', '70', '1']
+      .concat(
+        [
+          [x, 0],
+          [x + 20, 0],
+          [x + 20, 20],
+          [x, 20],
+        ].flatMap(([px, py]) => ['10', String(px), '20', String(py)]),
+      )
+      .join('\n');
+  const dxf = [
+    '0',
+    'SECTION',
+    '2',
+    'ENTITIES',
+    square('PARTS', 0),
+    square('MARKS', 40),
+    square('MARKS', 80),
+    '0',
+    'ENDSEC',
+    '0',
+    'EOF',
+  ].join('\n');
+  const staged = await h.act('stage_engraving_artwork', { name: 'Layers', dxf });
+  expect(staged.status).toBe(200);
+  const view = (
+    await h.act('update_artwork', {
+      allModes: 'outline',
+      layerModes: { PARTS: 'skip' },
+    })
+  ).json;
+  expect(view.layers).toEqual([
+    { name: 'PARTS', shapes: 1 },
+    { name: 'MARKS', shapes: 2 },
+  ]);
+  const byLayer = Object.fromEntries(
+    view.shapes.map((x: { layer: string; mode: string }) => [x.layer, x.mode]),
+  );
+  expect(byLayer).toEqual({ PARTS: 'skip', MARKS: 'outline' });
+  const bad = await h.act('update_artwork', { layerModes: { NOPE: 'skip' } });
+  expect(bad.json.error).toBe('LAYER_UNKNOWN');
+});
+
 it('lets GUI and agent choose modes per shape, update the job and guard the V-bit angle', async () => {
   const h = harness();
   // A wide bar (pocketable with 3 mm) and a thin bar (too narrow for a pocket).
@@ -679,4 +838,47 @@ describe('archiving jobs', () => {
     expect(refused.status).toBe(409);
     expect(refused.json.error).toBe('JOB_RUNNING');
   });
+});
+
+it('reports when a drawing needs two tools', async () => {
+  const h = harness();
+  const png = new pngjs.PNG({ width: 200, height: 100 });
+  for (let i = 0; i < 200 * 100; i++) png.data.set([255, 255, 255, 255], i * 4);
+  for (let y = 20; y < 80; y++)
+    for (let x = 20; x < 100; x++) png.data.set([0, 0, 0, 255], (y * 200 + x) * 4);
+  for (let y = 20; y < 80; y++)
+    for (let x = 120; x < 180; x++) png.data.set([0, 0, 0, 255], (y * 200 + x) * 4);
+  await h.act('stage_engraving_artwork', {
+    name: 'Two',
+    image: pngjs.PNG.sync.write(png).toString('base64'),
+  });
+  const view = (await h.act('update_artwork', { modes: { '0': 'vcarve', '1': 'part' } })).json;
+  expect(view.toolPlan.needsTwoTools).toBe(true);
+  const one = (await h.act('update_artwork', { allModes: 'part' })).json;
+  expect(one.toolPlan.needsTwoTools).toBe(false);
+});
+
+it('creates one job per tool group when a drawing needs two tools', async () => {
+  const h = harness();
+  const png = new pngjs.PNG({ width: 200, height: 100 });
+  for (let i = 0; i < 200 * 100; i++) png.data.set([255, 255, 255, 255], i * 4);
+  for (let y = 20; y < 80; y++)
+    for (let x = 20; x < 100; x++) png.data.set([0, 0, 0, 255], (y * 200 + x) * 4);
+  for (let y = 20; y < 80; y++)
+    for (let x = 120; x < 180; x++) png.data.set([0, 0, 0, 255], (y * 200 + x) * 4);
+  const staged = await h.act('stage_engraving_artwork', {
+    name: 'Two',
+    image: pngjs.PNG.sync.write(png).toString('base64'),
+  });
+  const artworkId = staged.json.artworkId;
+  await h.act('update_artwork', { modes: { '0': 'vcarve', '1': 'outline' }, depthMm: 1 });
+  const flat = (await h.act('create_engraving_job', { artworkId, group: 'through' })).json;
+  expect(flat.name).toBe('Two · cut-out');
+  expect(flat.artwork.groupJobs.through).toBe(flat.jobId);
+  // The installed tool is a flat end mill: the V-carve group cannot be cut with it.
+  const vee = await h.act('create_engraving_job', { artworkId, group: 'vcarve' });
+  expect(vee.json.error).toBe('CAM_FAILED');
+  // The ungrouped job still has its own link.
+  const whole = await h.act('create_engraving_job', { artworkId });
+  expect(whole.json.jobId).not.toBe(flat.jobId);
 });
