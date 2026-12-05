@@ -10,13 +10,13 @@ export interface View {
 /** Wheel steps zoom by this factor, around the point under the mouse. */
 const STEP = 1.25;
 /** A press that moves less than this (screen px) is a click, not a pan. */
-const CLICK_SLOP_PX = 4;
+const CLICK_SLOP_PX = 6;
 
 /**
  * Zoom (mouse wheel, buttons) and pan (drag) for an SVG drawing. A drag never counts as a click,
  * so clicking a shape or placing a point still works while the view is zoomed.
  */
-export function useZoomPan(base: View, resetKey: string) {
+export function useZoomPan(base: View, resetKey: string, panEnabled = true) {
   const [view, setView] = useState<View | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const drag = useRef<{ x: number; y: number; view: View; moved: boolean } | null>(null);
@@ -61,8 +61,12 @@ export function useZoomPan(base: View, resetKey: string) {
 
   const handlers = {
     onPointerDown: (e: PointerEvent<SVGSVGElement>) => {
-      if (e.button !== 0 && e.button !== 1) return;
-      drag.current = { x: e.clientX, y: e.clientY, view: current, moved: false };
+      // Every press starts fresh: a flag left from an earlier pan never eats this click.
+      suppressClick.current = false;
+      // While placing a point the left button only clicks; the middle button still pans.
+      if (e.button === 1 || (e.button === 0 && panEnabled)) {
+        drag.current = { x: e.clientX, y: e.clientY, view: current, moved: false };
+      }
     },
     onPointerMove: (e: PointerEvent<SVGSVGElement>) => {
       const d = drag.current;

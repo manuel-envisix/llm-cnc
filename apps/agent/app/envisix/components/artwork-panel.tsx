@@ -82,7 +82,8 @@ export function ArtworkPanel() {
     const pad = Math.max(groove, 2, 0.15 * Math.max(widthMm, heightMm));
     return { x: -pad, y: -pad, w: widthMm + 2 * pad, h: heightMm + 2 * pad };
   }, [groove, widthMm, heightMm]);
-  const zoom = useZoomPan(zoomBase, data?.artworkId ?? '');
+  // While placing a zero point, tabs or a start, the left button clicks and never pans.
+  const zoom = useZoomPan(zoomBase, data?.artworkId ?? '', !placing);
 
   const revisionId = jobs.find((j) => j.id === data?.jobId)?.currentRevision?.id ?? null;
   const toolpath = useToolpath(revisionId, showPath, data);
