@@ -9,7 +9,8 @@ export function meta() {
 export default function Tools() {
   return (
     <div className="grid h-full min-h-0 grid-cols-[minmax(380px,560px)_1fr] gap-2 p-2">
-      <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border bg-panel">
+      {/* The workpiece, tool library and probes are taller than the window: this card scrolls. */}
+      <div className="min-h-0 overflow-y-auto rounded-xl border bg-panel">
         <WorkpiecePanel />
       </div>
       <section aria-label="Workspace" className="min-h-0 overflow-hidden rounded-xl border bg-panel">

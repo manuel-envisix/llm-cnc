@@ -16,7 +16,7 @@ answer into the relevant doc or ADR and delete the entry.
 
 | # | Question |
 |---|---|
-| H1 | Hardware emergency stop: what does it cut (motors, spindle, controller power)? Does GRBL see a reset? |
+| H1 | Hardware emergency stop: installed and verified by the operator (2026-12-06). Still open: what does it cut (motors, spindle, controller power)? Does GRBL see a reset? |
 | H2 | Touch plate thickness and wiring polarity (`$6=0`) once installed |
 | H3 | Exact machine coordinates after homing with `$23=2` and front-right homing |
 | H4 | Real usable Z travel and clearance with the current spindle/tool |

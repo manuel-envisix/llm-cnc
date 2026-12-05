@@ -107,6 +107,59 @@ export function ExecutionBar() {
   const remainingMs =
     active && !held && fraction > 0.02 ? (elapsedMs * (1 - fraction)) / fraction : null;
 
+  const chip = (
+      <span
+        data-testid="machine-state-chip"
+        className={
+          'shrink-0 rounded px-1.5 py-0.5 font-mono text-[11px] ' +
+          (m?.state === 'HOLD'
+            ? 'bg-warn/15 text-warn'
+            : m?.state === 'RUNNING'
+              ? 'bg-primary/15 text-teal-ink'
+              : m?.state === 'ALARM'
+                ? 'bg-danger/15 text-danger'
+                : 'bg-muted text-muted-foreground')
+        }
+      >
+        {stateLabel(m?.state, m?.status?.subState)}
+      </span>
+  );
+
+  // The full controls only while something runs or can move: a job, motion, a hold, an alarm, or
+  // a stop the operator just asked for. Idle, a slim line keeps the state and the E-stop note; as
+  // soon as the machine moves the state change arrives at once and the full bar is back.
+  const running =
+    active ||
+    Boolean(program) ||
+    pending !== null ||
+    ['RUNNING', 'HOLD', 'JOGGING', 'HOMING', 'PROBING', 'TOOL_CHANGE', 'ALARM'].includes(
+      m?.state ?? '',
+    );
+  if (!running) {
+    return (
+      <section
+        aria-label="Execution"
+        data-testid="execution-bar-idle"
+        className="flex items-center gap-3 px-1 text-xs"
+      >
+        {chip}
+        <span
+          className="truncate text-muted-foreground"
+          title={jobName ?? undefined}
+          data-testid="execution-status"
+        >
+          {exec && jobName
+            ? `Last job: ${jobName} · ${exec.status} · ${done}/${exec.totalLines} lines`
+            : 'No job running'}
+        </span>
+        <span className="ml-auto flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
+          <Hand className="size-3.5" /> Emergency: the physical E-stop on the machine. Software stop
+          is not an emergency stop.
+        </span>
+      </section>
+    );
+  }
+
   return (
     <section
       aria-label="Execution"
@@ -115,21 +168,7 @@ export function ExecutionBar() {
       <div className="flex min-w-48 flex-1 flex-col gap-1">
         <div className="flex items-center justify-between gap-2 text-xs">
           <span className="flex min-w-0 items-center gap-2">
-            <span
-              data-testid="machine-state-chip"
-              className={
-                'shrink-0 rounded px-1.5 py-0.5 font-mono text-[11px] ' +
-                (m?.state === 'HOLD'
-                  ? 'bg-warn/15 text-warn'
-                  : m?.state === 'RUNNING'
-                    ? 'bg-primary/15 text-teal-ink'
-                    : m?.state === 'ALARM'
-                      ? 'bg-danger/15 text-danger'
-                      : 'bg-muted text-muted-foreground')
-              }
-            >
-              {stateLabel(m?.state, m?.status?.subState)}
-            </span>
+            {chip}
             <span className="truncate font-semibold" title={jobName ?? undefined}>
               {jobName ?? 'No job running'}
             </span>
@@ -203,8 +242,8 @@ export function ExecutionBar() {
           />
         </div>
         <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
-          <Hand className="size-3.5" /> Physical E-stop is hardware only. Its behaviour on this
-          machine is not yet verified.
+          <Hand className="size-3.5" /> Emergency: the physical E-stop on the machine. Software stop
+          is not an emergency stop.
         </span>
       </div>
     </section>

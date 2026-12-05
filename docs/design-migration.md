@@ -70,7 +70,7 @@ Consequences:
 - Axis colours separate from machine state colours. X `#C2410C`, Y `#6D28D9`, Z `#1D4ED8` appear on
   the axis letter and a 3 to 4 px edge only.
 - The execution bar is visible on every page. Feed hold, Resume, Software stop and Reset keep their
-  place, and the note "Physical E-stop is hardware only" stays (AGENTS rule 8).
+  place, and the note pointing to the physical E-stop stays (AGENTS rule 8).
 - Simulation and Live stay visibly different: dashed teal outline against filled ink.
 - Jog pad with eight directions and Cancel in the centre.
 - The approval flow as a stepper with the binding text and the two checkboxes.

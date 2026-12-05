@@ -31,7 +31,8 @@ post-processor, mm, mm/min); Estlcam's "program controller" fails because its bo
 - Nominal travel: 270 × 300 × 100 mm (X × Y × Z).
 - Spindle is **manually controlled**; `M3`/`M5` have no physical effect.
 - Z probe input on A5, electrically tested OK. Physical touch plate **not yet installed**.
-- Hardware emergency stop behaviour **not yet verified**.
+- Hardware emergency stop installed and verified by the operator (2026-12-06). What exactly it
+  cuts (motors, spindle, controller power) is not recorded yet (open question H1).
 
 The digital twin shows the front-right X/Y homing position after the configured 5 mm pull-off.
 The front-left corner of the virtual stock is the intended G54 work origin. Its position in the
