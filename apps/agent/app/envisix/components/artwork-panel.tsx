@@ -11,6 +11,7 @@ import { CutOrder, CutThrough, PlaceShapes, CuttingOverrides, LayerModes, PathOp
 import { ToolpathLayer, useToolpath } from '@/envisix/components/artwork/toolpath-view';
 import { ModePatterns, ShapePath, Swatch } from '@/envisix/components/artwork/shape-view';
 import { useImageOpen } from '@/envisix/components/artwork/use-image-open';
+import { useZoomPan } from '@/envisix/components/artwork/zoom';
 
 export function ArtworkPanel() {
   const { artwork: signal, state, act, jobs } = useStore();
@@ -73,6 +74,15 @@ export function ArtworkPanel() {
     const k = Math.tan((((data.tool.angleDeg ?? 90) / 2) * Math.PI) / 180);
     return Math.min(data.tool.diameterMm, (data.tool.tipDiameterMm ?? 0) + 2 * (depth ?? 0) * k);
   }, [data, vbit, depth]);
+
+  // The whole drawing with room around it, so a zero point can be placed outside the shapes.
+  const widthMm = data?.widthMm ?? 100;
+  const heightMm = data?.heightMm ?? 100;
+  const zoomBase = useMemo(() => {
+    const pad = Math.max(groove, 2, 0.15 * Math.max(widthMm, heightMm));
+    return { x: -pad, y: -pad, w: widthMm + 2 * pad, h: heightMm + 2 * pad };
+  }, [groove, widthMm, heightMm]);
+  const zoom = useZoomPan(zoomBase, data?.artworkId ?? '');
 
   const revisionId = jobs.find((j) => j.id === data?.jobId)?.currentRevision?.id ?? null;
   const toolpath = useToolpath(revisionId, showPath, data);
@@ -204,8 +214,6 @@ export function ArtworkPanel() {
     setBusy(false);
   };
 
-  const pad = Math.max(groove, 2);
-  const viewBox = `${-pad} ${-pad} ${data.widthMm + 2 * pad} ${data.heightMm + 2 * pad}`;
   const warnings = data.shapes.filter((s) => s.notes.length > 0);
 
   return (
@@ -304,11 +312,45 @@ export function ArtworkPanel() {
         </Button>
       </div>
 
-      <div className="rounded border bg-[oklch(0.86_0.06_75)] p-1">
+      {(data.origin === 'point' || placing === 'zero') && (
+        <ZeroPointFields
+          zero={data.zeroMm ?? [0, 0]}
+          placing={placing === 'zero'}
+          busy={busy}
+          onSet={(point) => {
+            setPlacing(null);
+            void update({ originPoint: point });
+          }}
+        />
+      )}
+      <div className="relative rounded border bg-[oklch(0.86_0.06_75)] p-1">
+        <div className="absolute right-2 top-2 z-10 flex gap-1" aria-label="Zoom">
+          <Button size="sm" variant="outline" className="h-6 px-2" onClick={zoom.zoomIn} aria-label="Zoom in">
+            +
+          </Button>
+          <Button size="sm" variant="outline" className="h-6 px-2" onClick={zoom.zoomOut} aria-label="Zoom out">
+            −
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-6 px-2"
+            disabled={!zoom.zoomed}
+            onClick={zoom.fit}
+            title="Show the whole drawing"
+          >
+            Fit
+          </Button>
+        </div>
         <svg
-          viewBox={viewBox}
-          className={cn('block max-h-56 w-full', placing && 'cursor-crosshair')}
+          ref={zoom.svgRef}
+          viewBox={zoom.viewBox}
+          className={cn(
+            'block h-[45vh] min-h-56 w-full touch-none select-none',
+            placing ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing',
+          )}
           onClick={placeTab}
+          {...zoom.handlers}
           role="img"
           aria-label="Artwork shapes and cutting modes"
         >
@@ -714,3 +756,58 @@ export function ArtworkPanel() {
   );
 }
 
+/**
+ * X0 Y0 typed in drawing millimetres (0 0 = the drawing's front-left corner), for a zero point
+ * outside the shapes or one that must sit exactly.
+ */
+function ZeroPointFields({
+  zero,
+  placing,
+  busy,
+  onSet,
+}: {
+  zero: [number, number];
+  placing: boolean;
+  busy: boolean;
+  onSet(point: [number, number]): void;
+}) {
+  const [draft, setDraft] = useState<[string, string] | null>(null);
+  const shown = draft ?? [String(zero[0]), String(zero[1])];
+  const commit = () => {
+    if (!draft) return;
+    const x = Number(draft[0].replace(',', '.'));
+    const y = Number(draft[1].replace(',', '.'));
+    setDraft(null);
+    if (Number.isFinite(x) && Number.isFinite(y)) onSet([x, y]);
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="zero-point-fields">
+      <span className="text-muted-foreground">
+        {placing ? 'Click in the drawing, or type: ' : ''}X0 Y0 at
+      </span>
+      {(['X', 'Y'] as const).map((axis, i) => (
+        <label key={axis} className="flex items-center gap-1">
+          {axis}
+          <Input
+            className="h-7 w-20 font-mono"
+            inputMode="decimal"
+            disabled={busy}
+            value={shown[i]}
+            onChange={(e) => {
+              const next: [string, string] = [...shown] as [string, string];
+              next[i] = e.target.value;
+              setDraft(next);
+            }}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commit();
+            }}
+          />
+        </label>
+      ))}
+      <span className="text-muted-foreground">
+        mm in the drawing (0 0 = its front-left corner; negative = left of or in front of it)
+      </span>
+    </div>
+  );
+}
