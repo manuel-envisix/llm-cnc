@@ -501,15 +501,31 @@ describe('hold-to-jog', () => {
     expect((await state(h)).machine.state).toBe('IDLE');
   });
 
+  it('does not jog toward a limit switch from the homed position', async () => {
+    const h = await homed();
+    // Homed at the front-right corner, the pull-off (5 mm) away from both switches: that is the
+    // end of the travel on the switch side.
+    const r = await h.act('jog_hold_start', { axis: 'X', direction: 1, feedRateMmPerMin: 600 });
+    expect(r.status).toBe(400);
+    expect(r.json.error).toBe('AT_TRAVEL_END');
+  });
+
   it('limits a diagonal by the axis with the least room', async () => {
     const h = await homed();
-    // Homed at the front-right corner: X+ has only ~4.5 mm left, Y+ has plenty.
+    const away = await h.act(
+      'jog_machine',
+      { distance: { X: -3 }, feedRateMmPerMin: 600 },
+      { advanceMs: 2_000 },
+    );
+    expect(away.status, JSON.stringify(away.json)).toBe(200);
+    await h.advance(300);
+    // X+ has 3 mm left before the pull-off zone of the X switch, Y+ has plenty.
     const x = (await mpos(h)).x;
     const r = await h.act('jog_hold_start', { directions: { X: 1, Y: 1 }, feedRateMmPerMin: 600 });
     expect(r.status, JSON.stringify(r.json)).toBe(200);
     await h.act('cancel_jog');
     // Path limit = X room × sqrt(2), so X itself never passes its margin.
-    expect(r.json.maxDistanceMm / Math.SQRT2).toBeLessThanOrEqual(-x - 0.5 + 0.001);
+    expect(r.json.maxDistanceMm / Math.SQRT2).toBeLessThanOrEqual(-5 - x - 0.5 + 0.001);
   });
 
   it('stops by itself when keep-alives stop (dead-man)', async () => {

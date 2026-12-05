@@ -8,7 +8,7 @@ import {
   type SimulationClock,
 } from '@envisix/machine-core';
 import type { Store } from '@envisix/persistence';
-import { machineEnvelope, type MachineMode, type MachineProfile } from '@envisix/shared';
+import { workingEnvelope, type MachineMode, type MachineProfile } from '@envisix/shared';
 import {
   defaultStockPlacement,
   SimulatedMachineAdapter,
@@ -81,8 +81,8 @@ export function stockPlacementFor(
   spoilboardThicknessMm = 0,
 ): StockPlacement {
   const base = defaultStockPlacement(size);
-  const { X, Y } = machineEnvelope(profile);
-  // Virtual fixture clearances inside the profile's nominal travel.
+  const { X, Y } = workingEnvelope(profile);
+  // Virtual fixture clearances inside the travel the machine may use (pull-off from the switches).
   // 25 mm from the machine ends leaves room to probe a corner plate's lips from outside.
   const x = Math.max(X.min + 2, Math.min(X.min + 25, X.max - 10 - size.x));
   const y = Math.max(Y.min + 2, Math.min(Y.min + 25, Y.max - 2 - size.y));

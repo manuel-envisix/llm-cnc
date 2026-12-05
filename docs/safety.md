@@ -94,7 +94,10 @@ no longer passes (e.g. the spoilboard was removed after approving a cut-through)
 - Track modal state (units, distance mode, plane, WCS, feed mode).
 - Transform all motion to machine coordinates using the current WCO and check against the profile
   envelope with a configurable margin. The check uses the spindle axis, which machine coordinates
-  describe; the tool radius counts against the stock outline, not against the travel. **The configured Z travel is not trusted as a collision-free
+  describe; the tool radius counts against the stock outline, not against the travel. On the side
+  where an axis has its limit switch (its homing direction), jobs and jogs stay the homing
+  pull-off (`$27`, 5 mm) away from the switch, as GRBL does after homing; closer, the switch can
+  trip and GRBL stops with ALARM:1. **The configured Z travel is not trusted as a collision-free
   envelope** because Z has no limit switch and no absolute reference after start-up.
 - Require rapid moves (`G0`) to be at or above safe Z when moving in X/Y.
 - Require feed rate for every cutting move; check feed/plunge against profile maximums.

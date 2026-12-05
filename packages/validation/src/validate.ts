@@ -2,7 +2,8 @@ import { interpret, type InterpretResult, type Segment } from '@envisix/gcode';
 import {
   AXES,
   axisKey,
-  machineEnvelope,
+  switchSide,
+  workingEnvelope,
   type Bounds3,
   type MachineProfile,
   type Vec3,
@@ -255,7 +256,8 @@ export function validateProgram(
       min: { x: work.min.x + o.x, y: work.min.y + o.y, z: work.min.z + o.z },
       max: { x: work.max.x + o.x, y: work.max.y + o.y, z: work.max.z + o.z },
     };
-    const env = machineEnvelope(profile);
+    // The switch side keeps the pull-off distance (workingEnvelope); the far side the margin.
+    const env = workingEnvelope(profile);
     const margin = profile.safety.envelopeMarginMm;
     for (const axis of AXES) {
       if (axis === 'Z' && !profile.safety.zEnvelopeTrusted) continue;
@@ -264,11 +266,14 @@ export function validateProgram(
       // radius only matters against the stock outline (checked above), not against the travel.
       const lo = machineBounds.min[k];
       const hi = machineBounds.max[k];
-      if (lo < env[axis].min + margin || hi > env[axis].max - margin) {
+      const side = switchSide(profile, axis);
+      const min = env[axis].min + (side === 'min' ? 0 : margin);
+      const max = env[axis].max - (side === 'max' ? 0 : margin);
+      if (lo < min || hi > max) {
         push({
           severity: 'error',
           code: 'OUT_OF_ENVELOPE',
-          message: `${axis} travel ${fmt(lo)}..${fmt(hi)} (machine) exceeds the envelope ${env[axis].min}..${env[axis].max} with ${margin} mm margin`,
+          message: `${axis} travel ${fmt(lo)}..${fmt(hi)} (machine) exceeds the allowed ${fmt(min)}..${fmt(max)}${side ? ` (${profile.homing.pullOffMm} mm from the limit switch, ${margin} mm from the other end)` : ` (${margin} mm margin)`}`,
         });
       }
     }

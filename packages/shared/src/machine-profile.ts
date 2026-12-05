@@ -95,6 +95,31 @@ export function machineEnvelope(profile: MachineProfile): MachineEnvelope {
   return envelope;
 }
 
+/**
+ * The envelope in which the machine may move: on the side of an axis where its limit switch sits
+ * (the homing direction), it stays the pull-off distance away, as GRBL does after homing. Closer,
+ * the switch can trip and GRBL stops with ALARM:1 (seen on the target machine: a rapid to work
+ * X0 Y0 ended 1.2 mm before the Y switch). The other side keeps the full travel.
+ */
+export function workingEnvelope(profile: MachineProfile): MachineEnvelope {
+  const envelope = machineEnvelope(profile);
+  for (const axis of AXES) {
+    const ax = profile.axes[axis];
+    if (!ax.limitSwitch || !ax.homing.enabled) continue;
+    const pullOff = profile.homing.pullOffMm;
+    if (ax.homing.direction === 'positive') envelope[axis].max = -pullOff;
+    else envelope[axis].min = -ax.travelMm + pullOff;
+  }
+  return envelope;
+}
+
+/** True where the envelope bound is the limit-switch side of the axis. */
+export function switchSide(profile: MachineProfile, axis: Axis): 'min' | 'max' | null {
+  const ax = profile.axes[axis];
+  if (!ax.limitSwitch || !ax.homing.enabled) return null;
+  return ax.homing.direction === 'positive' ? 'max' : 'min';
+}
+
 export function envelopeBounds(envelope: MachineEnvelope): Bounds3 {
   return {
     min: { x: envelope.X.min, y: envelope.Y.min, z: envelope.Z.min },

@@ -18,7 +18,7 @@ import {
 import {
   APP_NAME,
   compareProfileWithGrblSettings,
-  machineEnvelope,
+  workingEnvelope,
   type Axis,
 } from '@envisix/shared';
 import pkg from '../package.json' with { type: 'json' };
@@ -785,7 +785,7 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
         if (!(snap.flags.xyHomed && status && (a !== 'Z' || profile.safety.zEnvelopeTrusted))) {
           continue;
         }
-        const range = machineEnvelope(profile)[a];
+        const range = workingEnvelope(profile)[a];
         const pos = status.mpos[a.toLowerCase() as 'x' | 'y' | 'z'];
         const room = d > 0 ? range.max - pos : pos - range.min;
         if (room - HOLD_ENVELOPE_MARGIN_MM < 0.05) {

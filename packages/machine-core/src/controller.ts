@@ -3,7 +3,7 @@ import {
   AXES,
   axisKey,
   homingAxes,
-  machineEnvelope,
+  workingEnvelope,
   type Axis,
   type GrblSettings,
   type MachineProfile,
@@ -685,7 +685,7 @@ export class MachineController {
     const start = this.status?.mpos;
     const wco = this.status?.wco;
     if (!start || !wco) this.reject('probe', 'NOT_READY', 'No machine position', ctx.actor);
-    const env = machineEnvelope(this.profile);
+    const env = workingEnvelope(this.profile);
     if (
       position.x < env.X.min ||
       position.x > env.X.max ||
@@ -813,7 +813,7 @@ export class MachineController {
     if (!start) this.reject('probe', 'NOT_READY', 'No machine position', ctx.actor);
     // The tool goes beside the plate to touch its lips: refuse up front if that is beyond travel.
     if (this.flags.xyHomed && request.operation !== 'rotation') {
-      const env = machineEnvelope(this.profile);
+      const env = workingEnvelope(this.profile);
       const reach = (axis: 'X' | 'Y') => {
         const half = (axis === 'X' ? plate.widthMm : plate.lengthMm) / 2;
         const extra = half + request.toolRadiusMm + 5; // the planned position beside the plate
@@ -1174,7 +1174,7 @@ export class MachineController {
     actor: Actor,
     calibration = false,
   ): void {
-    const env = machineEnvelope(this.profile);
+    const env = workingEnvelope(this.profile);
     // Calibration may go past the far end of the profile travel to find the real one.
     if (calibration)
       for (const a of moving) env[a] = { ...env[a], min: env[a].min - CALIBRATION_EXTRA_MM };

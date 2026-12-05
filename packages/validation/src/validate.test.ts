@@ -59,6 +59,21 @@ describe('validateProgram', () => {
     expect(codes(validateProgram(program, inside), 'error')).not.toContain('OUT_OF_ENVELOPE');
   });
 
+  it('keeps the pull-off distance from a limit switch', () => {
+    // Seen on the target machine: work zero at machine Y -298.8, 1.2 mm before the Y switch
+    // (Y homes toward the front); the closing G0 X0 Y0 tripped it (ALARM:1).
+    const program = ['G0 Z5', 'G0 X10 Y10', 'G0 X0 Y0'];
+    const atSwitch = { ...context, workOffset: { x: -255, y: -298.8, z: -60 } };
+    const r = validateProgram(program, atSwitch);
+    expect(codes(r, 'error')).toContain('OUT_OF_ENVELOPE');
+    expect(r.diagnostics.find((d) => d.code === 'OUT_OF_ENVELOPE')?.message).toContain(
+      'limit switch',
+    );
+    // 5 mm (the pull-off) from the switch is fine.
+    const clear = { ...context, workOffset: { x: -255, y: -295, z: -60 } };
+    expect(codes(validateProgram(program, clear), 'error')).not.toContain('OUT_OF_ENVELOPE');
+  });
+
   it('rejects cuts through the stock, rapids in material and tool changes', () => {
     expect(codes(validateProgram(['G0 X10 Y10 Z5', 'G1 Z-20 F100'], context), 'error')).toContain(
       'CUT_THROUGH_STOCK',

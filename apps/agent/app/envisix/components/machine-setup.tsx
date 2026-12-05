@@ -75,9 +75,10 @@ export function MachineSetup() {
             </tbody>
           </table>
           <p className="text-[11px] text-muted-foreground">
-            Jobs and jogs stay inside 0 … −travel in machine coordinates, with{' '}
-            {travel?.envelopeMarginMm ?? 1} mm margin. GRBL soft limits are off on this machine,
-            so this check is the only one that stops a jog before the end of an axis.
+            Jobs and jogs stay inside 0 … −travel in machine coordinates: 5 mm (the homing
+            pull-off) from the side with the limit switch, {travel?.envelopeMarginMm ?? 1} mm from
+            the other end. GRBL soft limits are off on this machine, so this check is the only one
+            that stops a jog before the end of an axis.
           </p>
         </div>
       </Panel>
