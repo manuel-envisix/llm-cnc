@@ -37,7 +37,9 @@ Status: accepted foundation, 2026-11-29.
    `approve_job`/`start_job` does not bypass anything else: the job approval is still bound to the
    context below, and `start_job` still requires the spindle and work-area confirmations.
 5. **Stopping is never gated.** Feed hold, software stop, jog cancel and rejecting a job are
-   `safety` actions: allowed from the GUI, chat and MCP without approval, in every state.
+   `safety` actions: allowed from the GUI, chat and MCP without approval, in every state. A short
+   stop command in the chat ("stop", "Stopp", "anhalten") sends a feed hold before the model runs,
+   so it does not depend on the model or on the agent's step limit.
 6. **The agent runs locally without login.** Port 4200 is bound to `127.0.0.1`; exposing it would
    let anyone approve chat cards. Remote use needs real authentication first
    ([ADR-0009](adr/0009-agent-native-sidecar-and-shared-actions.md)).

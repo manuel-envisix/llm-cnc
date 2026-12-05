@@ -11,6 +11,7 @@ import {
 } from "../lib/composer-references.js";
 import { ENVISIX_INITIAL_TOOLS, envisixActionModules } from "../envisix/actions.js";
 import { ENVISIX_SYSTEM_PROMPT } from "../envisix/prompt.js";
+import { holdOnStopRequest } from "../envisix/stop-intent.js";
 
 const INITIAL_TOOL_NAMES = [
   "view-screen",
@@ -38,7 +39,9 @@ export default createAgentChatPlugin({
       search: searchConversationReferences,
     },
   },
-  prepareRequest: async ({ references }) => {
+  prepareRequest: async ({ references, message, internalContinuation }) => {
+    // "stop" in the chat holds the machine at once, before the model runs (see stop-intent.ts).
+    if (!internalContinuation) await holdOnStopRequest(message);
     await validateConversationReferences(references);
   },
   // One registry: the chat app's own actions plus every Envisix domain action from the shared
