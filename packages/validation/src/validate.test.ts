@@ -49,6 +49,16 @@ describe('validateProgram', () => {
     expect(codes(r, 'error')).toContain('OUT_OF_ENVELOPE');
   });
 
+  it('checks the spindle axis against the travel, not the cutter edge', () => {
+    // A rapid back to work X0 Y0 with work zero 0.5 mm inside the 1 mm margin fails; 0.2 mm
+    // outside it passes, although the 3 mm cutter's edge reaches past it.
+    const program = ['G0 Z5', 'G0 X10 Y10', 'G0 X0 Y0'];
+    const near = { ...context, workOffset: { x: -269.5, y: -290, z: -60 } };
+    expect(codes(validateProgram(program, near), 'error')).toContain('OUT_OF_ENVELOPE');
+    const inside = { ...context, workOffset: { x: -268.8, y: -290, z: -60 } };
+    expect(codes(validateProgram(program, inside), 'error')).not.toContain('OUT_OF_ENVELOPE');
+  });
+
   it('rejects cuts through the stock, rapids in material and tool changes', () => {
     expect(codes(validateProgram(['G0 X10 Y10 Z5', 'G1 Z-20 F100'], context), 'error')).toContain(
       'CUT_THROUGH_STOCK',

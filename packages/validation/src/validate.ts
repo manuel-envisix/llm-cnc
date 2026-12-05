@@ -260,8 +260,10 @@ export function validateProgram(
     for (const axis of AXES) {
       if (axis === 'Z' && !profile.safety.zEnvelopeTrusted) continue;
       const k = axisKey(axis);
-      const lo = machineBounds.min[k] - (axis === 'Z' ? 0 : toolRadius);
-      const hi = machineBounds.max[k] + (axis === 'Z' ? 0 : toolRadius);
+      // Machine coordinates are the spindle axis, and the travel limits the spindle axis: the tool
+      // radius only matters against the stock outline (checked above), not against the travel.
+      const lo = machineBounds.min[k];
+      const hi = machineBounds.max[k];
       if (lo < env[axis].min + margin || hi > env[axis].max - margin) {
         push({
           severity: 'error',

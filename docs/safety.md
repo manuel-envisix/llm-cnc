@@ -91,7 +91,8 @@ no longer passes (e.g. the spoilboard was removed after approving a cut-through)
   changes become sender-managed workflow steps.
 - Track modal state (units, distance mode, plane, WCS, feed mode).
 - Transform all motion to machine coordinates using the current WCO and check against the profile
-  envelope with a configurable margin. **The configured Z travel is not trusted as a collision-free
+  envelope with a configurable margin. The check uses the spindle axis, which machine coordinates
+  describe; the tool radius counts against the stock outline, not against the travel. **The configured Z travel is not trusted as a collision-free
   envelope** because Z has no limit switch and no absolute reference after start-up.
 - Require rapid moves (`G0`) to be at or above safe Z when moving in X/Y.
 - Require feed rate for every cutting move; check feed/plunge against profile maximums.
