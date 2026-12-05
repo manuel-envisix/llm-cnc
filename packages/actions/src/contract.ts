@@ -1,5 +1,11 @@
 import { MachiningSpecSchema } from '@envisix/cam';
-import { ProbeProfileSchema, JobBundleSchema, WorkpieceSchema, ToolSchema } from '@envisix/shared';
+import {
+  ProbeProfileSchema,
+  JobBundleSchema,
+  WorkpieceSchema,
+  ToolSchema,
+  MaterialSchema,
+} from '@envisix/shared';
 import { z } from 'zod';
 
 /**
@@ -210,6 +216,32 @@ export const ACTIONS = {
       'Add or update a tool in the library: default cutting values (feed, plunge feed, depth per pass, stepover, spindle speed note) and per material overrides in materials [{material, …}], where an empty value falls back to the tool default. V-bits need angleDeg (the current setting of an adjustable bit) and tipDiameterMm (0 = sharp). Send the whole tool: fields left out are cleared.',
     safety: 'write',
     schema: ToolSchema,
+  }),
+  list_materials: action({
+    name: 'list_materials',
+    title: 'Material library',
+    description:
+      'The material library: the names that the workpiece and the material rows of the tools use, with starting values (feedFactor of the tool feed, depthPerPassOfDiameter, stepoverPercent, spindleRpm note, notes) that "Add presets" turns into tool rows.',
+    safety: 'read',
+    schema: z.object({}),
+  }),
+  save_material: action({
+    name: 'save_material',
+    title: 'Save material',
+    description:
+      'Add a material to the library or change one. To change one, give previousName (its current name; the same as name unless it is renamed): every tool row and the workpiece follow a new name. Without previousName an existing name is refused. Values are starting points relative to the defaults of a tool; the cutting data that applies stays in the tool rows.',
+    safety: 'write',
+    schema: MaterialSchema.extend({
+      previousName: z.string().trim().min(1).max(50).optional(),
+    }),
+  }),
+  delete_material: action({
+    name: 'delete_material',
+    title: 'Delete material',
+    description:
+      'Remove a material from the library and its rows from every tool. Refused while the workpiece uses it.',
+    safety: 'write',
+    schema: z.object({ name: z.string().trim().min(1).max(50) }),
   }),
   delete_tool: action({
     name: 'delete_tool',

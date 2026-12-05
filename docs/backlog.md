@@ -175,6 +175,17 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Open: with a zero on the drawing the 3D view still draws the workpiece from X0 Y0 to the
   workpiece size, which may not match where the board really lies.
 
+### B-23 Material library — done
+- One library of materials for all tools (Tools page → Materials): name, feed factor, depth per
+  pass as a share of the diameter, stepover, spindle speed note, notes. It starts from MDF,
+  Plywood, Softwood, Hardwood, Acrylic and HDPE once; everything can be changed or deleted.
+- "Add presets" in a tool and the material suggestions use the library. Renaming a material
+  renames it in every tool row and on the workpiece; deleting removes its tool rows and is
+  refused while the workpiece uses it.
+- Actions: `list_materials`, `save_material` (`previousName` to change one),
+  `delete_material`.
+- Acceptance: `apps/server/src/cutting-data.test.ts` (material library).
+
 ## P2 — Hardware fidelity and diagnostics
 
 ### B-10 GRBL session recorder and replay — done (real-machine fixture pending, open question S5)

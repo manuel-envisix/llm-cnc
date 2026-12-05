@@ -145,49 +145,105 @@ export function cuttingData(
 }
 
 /**
- * Starting values per material, relative to a tool's defaults (feed factor, depth per pass as a
- * share of the diameter, spindle note). Seeds only: test on scrap and adjust them in the library.
+ * A material in the library: its name and starting values relative to a tool's defaults (feed
+ * factor, depth per pass as a share of the diameter, stepover, spindle note). "Add presets" in a
+ * tool turns them into material rows; they are starting points, to test on scrap.
  */
-export const MATERIAL_PRESETS = [
-  { material: 'MDF', feed: 1, dppOfDiameter: 0.5, stepover: 45, rpm: 18_000 },
-  { material: 'Plywood', feed: 1, dppOfDiameter: 0.33, stepover: 40, rpm: 18_000 },
-  { material: 'Softwood', feed: 1, dppOfDiameter: 0.33, stepover: 40, rpm: 18_000 },
-  { material: 'Hardwood', feed: 0.65, dppOfDiameter: 0.2, stepover: 35, rpm: 16_000 },
+export const MaterialSchema = z.object({
+  name: z.string().trim().min(1).max(50),
+  /** Feed and plunge feed as a factor of the tool's defaults. */
+  feedFactor: z.number().min(0.05).max(3).default(1),
+  /** Depth per pass as a share of the tool diameter. */
+  depthPerPassOfDiameter: z.number().min(0.02).max(2).default(0.33),
+  stepoverPercent: z.number().min(5).max(95).default(40),
+  /** Recommended spindle speed (note only: the spindle is switched by hand). */
+  spindleRpm: z.number().positive().max(100_000).nullable().default(null),
+  notes: z.string().max(300).nullable().default(null),
+});
+export type Material = z.infer<typeof MaterialSchema>;
+export type MaterialInput = z.input<typeof MaterialSchema>;
+
+/** The library a new installation starts with; everything in it can be edited or deleted. */
+export const DEFAULT_MATERIALS: Material[] = [
   {
-    material: 'Acrylic',
-    feed: 0.75,
-    dppOfDiameter: 0.2,
-    stepover: 35,
-    rpm: 14_000,
+    name: 'MDF',
+    feedFactor: 1,
+    depthPerPassOfDiameter: 0.5,
+    stepoverPercent: 45,
+    spindleRpm: 18_000,
+    notes: null,
+  },
+  {
+    name: 'Plywood',
+    feedFactor: 1,
+    depthPerPassOfDiameter: 0.33,
+    stepoverPercent: 40,
+    spindleRpm: 18_000,
+    notes: null,
+  },
+  {
+    name: 'Softwood',
+    feedFactor: 1,
+    depthPerPassOfDiameter: 0.33,
+    stepoverPercent: 40,
+    spindleRpm: 18_000,
+    notes: null,
+  },
+  {
+    name: 'Hardwood',
+    feedFactor: 0.65,
+    depthPerPassOfDiameter: 0.2,
+    stepoverPercent: 35,
+    spindleRpm: 16_000,
+    notes: null,
+  },
+  {
+    name: 'Acrylic',
+    feedFactor: 0.75,
+    depthPerPassOfDiameter: 0.2,
+    stepoverPercent: 35,
+    spindleRpm: 14_000,
     notes: 'Single-flute bits melt less; keep the feed up so the chips carry the heat away.',
   },
-  { material: 'HDPE', feed: 0.9, dppOfDiameter: 0.3, stepover: 40, rpm: 14_000 },
-] as const;
+  {
+    name: 'HDPE',
+    feedFactor: 0.9,
+    depthPerPassOfDiameter: 0.3,
+    stepoverPercent: 40,
+    spindleRpm: 14_000,
+    notes: null,
+  },
+];
 
-/** Material rows for a tool from the presets (rounded; V-bits keep their depth per pass). */
-export function presetMaterials(tool: {
-  type: string;
-  diameterMm: number;
-  feedRateMmPerMin?: number | null | undefined;
-  plungeRateMmPerMin?: number | null | undefined;
-  depthPerPassMm?: number | null | undefined;
-}): MaterialSetting[] {
+/**
+ * Material rows for a tool from the material library (rounded; V-bits keep their depth per pass).
+ */
+export function presetMaterials(
+  tool: {
+    type: string;
+    diameterMm: number;
+    feedRateMmPerMin?: number | null | undefined;
+    plungeRateMmPerMin?: number | null | undefined;
+    depthPerPassMm?: number | null | undefined;
+  },
+  library: readonly Material[] = DEFAULT_MATERIALS,
+): MaterialSetting[] {
   const round = (v: number, step: number) =>
     Math.max(step, Number((Math.round(v / step) * step).toFixed(3)));
-  return MATERIAL_PRESETS.map((p) => ({
-    material: p.material,
+  return library.map((p) => ({
+    material: p.name,
     ...(tool.feedRateMmPerMin
-      ? { feedRateMmPerMin: round(tool.feedRateMmPerMin * p.feed, 10) }
+      ? { feedRateMmPerMin: round(tool.feedRateMmPerMin * p.feedFactor, 10) }
       : {}),
     ...(tool.plungeRateMmPerMin
-      ? { plungeRateMmPerMin: round(tool.plungeRateMmPerMin * p.feed, 10) }
+      ? { plungeRateMmPerMin: round(tool.plungeRateMmPerMin * p.feedFactor, 10) }
       : {}),
     depthPerPassMm:
       tool.type === 'v-bit'
         ? (tool.depthPerPassMm ?? 1)
-        : Math.min(tool.diameterMm, round(tool.diameterMm * p.dppOfDiameter, 0.1)),
-    stepoverPercent: p.stepover,
-    spindleRpm: p.rpm,
-    ...('notes' in p ? { notes: p.notes } : {}),
+        : Math.min(tool.diameterMm, round(tool.diameterMm * p.depthPerPassOfDiameter, 0.1)),
+    stepoverPercent: p.stepoverPercent,
+    ...(p.spindleRpm ? { spindleRpm: p.spindleRpm } : {}),
+    ...(p.notes ? { notes: p.notes } : {}),
   }));
 }

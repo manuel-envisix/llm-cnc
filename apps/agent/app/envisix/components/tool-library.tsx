@@ -1,15 +1,15 @@
-import { MATERIAL_PRESETS, normalizeMaterial, presetMaterials } from '@envisix/shared';
+import { DEFAULT_MATERIALS, normalizeMaterial, presetMaterials } from '@envisix/shared';
 import { useState } from 'react';
 import { Button } from '@/envisix/components/ui/button';
 import { Badge, Input, Label, Select } from '@/envisix/components/ui/input';
 import { api } from '@/envisix/lib/api';
-import type { MaterialSetting, Tool } from '@/envisix/lib/types';
+import type { Material, MaterialSetting, Tool } from '@/envisix/lib/types';
 import { useStore } from '@/envisix/state/store';
 
-/** Material names offered as suggestions (the presets plus what the tools already use). */
-export function materialSuggestions(tools: Tool[]): string[] {
+/** Material names offered as suggestions: the library first, then names only tools use. */
+export function materialSuggestions(tools: Tool[], library: readonly Material[] = []): string[] {
   const names = new Map<string, string>();
-  for (const p of MATERIAL_PRESETS) names.set(normalizeMaterial(p.material), p.material);
+  for (const m of library) names.set(normalizeMaterial(m.name), m.name);
   for (const t of tools)
     for (const m of t.materials ?? []) names.set(normalizeMaterial(m.material), m.material);
   return [...names.values()];
@@ -132,6 +132,7 @@ function ToolEditor({
 }) {
   const { state, act } = useStore();
   const tools = state?.workspace.tools ?? [];
+  const library = state?.workspace.materials ?? DEFAULT_MATERIALS;
   const [d, setD] = useState<Draft>(() => toDraft(tool));
   const set = (patch: Partial<Draft>) => setD({ ...d, ...patch });
   const setRow = (i: number, patch: Partial<Draft['materials'][number]>) =>
@@ -164,7 +165,7 @@ function ToolEditor({
       feedRateMmPerMin: num(d.feedRateMmPerMin),
       plungeRateMmPerMin: num(d.plungeRateMmPerMin),
       depthPerPassMm: num(d.depthPerPassMm),
-    }).filter((m) => !have.has(normalizeMaterial(m.material)));
+    }, library).filter((m) => !have.has(normalizeMaterial(m.material)));
     set({ materials: [...d.materials, ...rows.map(rowDraft)] });
   };
 
@@ -373,7 +374,7 @@ export function ToolLibrary() {
         Tool library
       </h3>
       <datalist id="material-suggestions">
-        {materialSuggestions(ws.tools).map((m) => (
+        {materialSuggestions(ws.tools, ws.materials ?? DEFAULT_MATERIALS).map((m) => (
           <option key={m} value={m} />
         ))}
       </datalist>

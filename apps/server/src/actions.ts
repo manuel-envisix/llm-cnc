@@ -611,6 +611,9 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       return tool ? { ...tool, cutting: workspace.cuttingData({ toolId: tool.id }) } : null;
     },
     save_tool: (args) => workspace.saveTool(args),
+    list_materials: () => workspace.listMaterials(),
+    save_material: (args) => workspace.saveMaterial(args),
+    delete_material: ({ name }) => workspace.deleteMaterial(name),
     delete_tool: ({ id }) => {
       workspace.deleteTool(id);
       return { deleted: id };

@@ -1,6 +1,6 @@
-import type { MaterialSetting, ProbeProfile } from '@envisix/shared';
+import type { Material, MaterialSetting, ProbeProfile } from '@envisix/shared';
 
-export type { MaterialSetting } from '@envisix/shared';
+export type { Material, MaterialSetting } from '@envisix/shared';
 // UI-side view types mirroring the server's JSON (kept loose on purpose: the server validates).
 export interface Vec3 {
   x: number;
@@ -81,6 +81,8 @@ export interface WorkspaceState {
   touchPlateThicknessMm: number | null;
   probes?: ProbeProfile[];
   activeProbeId?: string | null;
+  /** The material library (editable under Tools → Materials). */
+  materials?: Material[];
 }
 
 export interface SimState {

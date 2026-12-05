@@ -95,3 +95,53 @@ describe('cutting data per tool and material', () => {
     expect((await summary()).passes).toBe(1);
   });
 });
+
+describe('material library', () => {
+  type Mat = { name: string; feedFactor: number };
+  type Tool = { id: string; materials: { material: string; depthPerPassMm?: number }[] };
+  const names = async (h: ReturnType<typeof harness>) =>
+    ((await h.act('list_materials')).json as Mat[]).map((m) => m.name);
+  const rowsOf = async (h: ReturnType<typeof harness>, id: string) =>
+    ((await h.act('list_tools')).json as Tool[])
+      .find((t) => t.id === id)!
+      .materials.map((r) => r.material);
+
+  it('starts from the defaults and adds, renames and deletes materials', async () => {
+    const h = harness();
+    expect(await names(h)).toEqual(['MDF', 'Plywood', 'Softwood', 'Hardwood', 'Acrylic', 'HDPE']);
+
+    const added = await h.act('save_material', {
+      name: 'Birch plywood',
+      feedFactor: 0.9,
+      depthPerPassOfDiameter: 0.3,
+      stepoverPercent: 40,
+    });
+    expect(added.status, JSON.stringify(added.json)).toBe(200);
+    expect(await names(h)).toContain('Birch plywood');
+    const dup = await h.act('save_material', { name: 'mdf' });
+    expect(dup.status).not.toBe(200);
+
+    // Rename: every tool row and the workpiece follow.
+    await h.act('set_workpiece', { widthMm: 100, depthMm: 80, thicknessMm: 10, material: 'MDF' });
+    const renamed = await h.act('save_material', {
+      name: 'MDF board',
+      previousName: 'MDF',
+      feedFactor: 1,
+      depthPerPassOfDiameter: 0.5,
+    });
+    expect(renamed.status, JSON.stringify(renamed.json)).toBe(200);
+    expect(await rowsOf(h, 'em-3')).toContain('MDF board');
+    expect(await rowsOf(h, 'em-3')).not.toContain('MDF');
+    expect((await h.act('get_workpiece')).json.material).toBe('MDF board');
+    const c = await h.act('get_cutting_data', {});
+    expect(c.json).toMatchObject({ material: 'MDF board', depthPerPassMm: 1.5 });
+
+    // Not while the workpiece uses it; otherwise also its tool rows.
+    expect((await h.act('delete_material', { name: 'MDF board' })).status).not.toBe(200);
+    const del = await h.act('delete_material', { name: 'Acrylic' });
+    expect(del.status, JSON.stringify(del.json)).toBe(200);
+    expect(del.json.toolRowsRemoved).toBeGreaterThan(0);
+    expect(await names(h)).not.toContain('Acrylic');
+    expect(await rowsOf(h, 'em-3')).not.toContain('Acrylic');
+  });
+});

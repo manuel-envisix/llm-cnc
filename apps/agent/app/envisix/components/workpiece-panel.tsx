@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ProbeLibrary } from '@/envisix/components/probe-library';
 import { ToolLibrary } from '@/envisix/components/tool-library';
+import { MaterialLibrary } from '@/envisix/components/material-library';
 import { Button } from '@/envisix/components/ui/button';
 import { Input, Label } from '@/envisix/components/ui/input';
 import { api } from '@/envisix/lib/api';
@@ -107,6 +108,7 @@ export function WorkpiecePanel() {
           Save workpiece
         </Button>
       </section>
+      <MaterialLibrary />
       <ToolLibrary />
       <ProbeLibrary />
     </div>

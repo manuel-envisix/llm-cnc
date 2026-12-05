@@ -12,7 +12,12 @@ import {
   type ToolInput,
   cuttingData,
   presetMaterials,
+  DEFAULT_MATERIALS,
+  MaterialSchema,
+  normalizeMaterial,
+  type Material,
 } from '@envisix/shared';
+import { z } from 'zod';
 import type { SimProbe, StockPlacement } from '@envisix/simulator';
 import { stockPlacementFor, SYSTEM_ACTOR, type MachineRuntime } from '../runtime.ts';
 import type { EventHub } from './events.ts';
@@ -78,7 +83,13 @@ const KEYS = {
   workpiece: 'workspace.workpiece',
   toolsSeeded: 'tools.seeded',
   materialsSeeded: 'tools.materialsSeeded',
+  materials: 'materials.library',
 } as const;
+
+/** save_material: a material, plus its old name when it is renamed. */
+export const SaveMaterialSchema = MaterialSchema.extend({
+  previousName: z.string().trim().min(1).max(50).optional(),
+});
 
 const MEASURED_Z_PLATE_ID = 'z-plate-measured';
 
@@ -117,6 +128,8 @@ export interface WorkspaceState {
   touchPlateThicknessMm: number | null;
   probes: ProbeProfile[];
   activeProbeId: string | null;
+  /** The material library (names and starting values for tool rows). */
+  materials: Material[];
 }
 
 /** Workpiece setup, tool library, installed tool and touch plate — shared by UI, AI and MCP. */
@@ -144,11 +157,15 @@ export class WorkspaceService {
       }
       this.store.setSetting(KEYS.toolsSeeded, true);
     }
-    // Material presets (MDF, plywood, …) are added once to tools that have none yet.
+    // The material library starts from the defaults once; the operator edits it afterwards.
+    if (this.store.getSetting(KEYS.materials) === null) {
+      this.store.setSetting(KEYS.materials, DEFAULT_MATERIALS);
+    }
+    // Material rows (MDF, plywood, …) are added once to tools that have none yet.
     if (!this.store.getSetting<boolean>(KEYS.materialsSeeded)) {
       for (const tool of this.store.listTools()) {
         if (tool.materials?.length) continue;
-        this.store.upsertTool({ ...tool, materials: presetMaterials(tool) });
+        this.store.upsertTool({ ...tool, materials: presetMaterials(tool, this.listMaterials()) });
       }
       this.store.setSetting(KEYS.materialsSeeded, true);
     }
@@ -186,7 +203,89 @@ export class WorkspaceService {
       touchPlateThicknessMm: this.getActiveProbe()?.offsets.zMm ?? null,
       probes: this.listProbes(),
       activeProbeId: this.getActiveProbe()?.id ?? null,
+      materials: this.listMaterials(),
     };
+  }
+
+  // ---- material library -------------------------------------------------------------------
+
+  listMaterials(): Material[] {
+    const stored = this.store.getSetting<unknown[]>(KEYS.materials);
+    if (!Array.isArray(stored)) return DEFAULT_MATERIALS;
+    return stored.flatMap((m) => {
+      const r = MaterialSchema.safeParse(m);
+      return r.success ? [r.data] : [];
+    });
+  }
+
+  /**
+   * Adds or updates a material. A rename (previousName) also renames the material in every tool's
+   * rows and on the workpiece, so cutting data keeps applying.
+   */
+  saveMaterial(input: unknown): Material {
+    const { previousName, ...rest } = SaveMaterialSchema.parse(input);
+    const material = MaterialSchema.parse(rest);
+    const list = this.listMaterials();
+    const key = normalizeMaterial(material.name);
+    const oldKey = normalizeMaterial(previousName ?? material.name);
+    // A new material (no previousName) never replaces one of the same name.
+    const clash = list.some((m) => normalizeMaterial(m.name) === key);
+    if (clash && (!previousName || key !== oldKey)) {
+      throw new Error(`A material named '${material.name}' already exists`);
+    }
+    const index = list.findIndex((m) => normalizeMaterial(m.name) === oldKey);
+    if (previousName && index < 0) throw new Error(`Unknown material '${previousName}'`);
+    const next = [...list];
+    if (index >= 0) next[index] = material;
+    else next.push(material);
+    if (key !== oldKey || (previousName && previousName !== material.name)) {
+      this.assertNotRunning();
+      for (const tool of this.store.listTools()) {
+        if (!tool.materials?.some((r) => normalizeMaterial(r.material) === oldKey)) continue;
+        this.store.upsertTool({
+          ...tool,
+          materials: tool.materials.map((r) =>
+            normalizeMaterial(r.material) === oldKey ? { ...r, material: material.name } : r,
+          ),
+        });
+      }
+      const wp = this.getWorkpiece();
+      if (normalizeMaterial(wp.material) === oldKey) {
+        this.store.setSetting(KEYS.workpiece, { ...wp, material: material.name });
+      }
+    }
+    this.store.setSetting(KEYS.materials, next);
+    this.publish();
+    return material;
+  }
+
+  /**
+   * Removes a material from the library and its rows from every tool. Refused while the
+   * workpiece uses it.
+   */
+  deleteMaterial(name: string): { deleted: string; toolRowsRemoved: number } {
+    const key = normalizeMaterial(name);
+    const list = this.listMaterials();
+    if (!list.some((m) => normalizeMaterial(m.name) === key)) {
+      throw new Error(`Unknown material '${name}'`);
+    }
+    if (normalizeMaterial(this.getWorkpiece().material) === key) {
+      throw new Error(`The workpiece uses ${name}. Choose another material for it first.`);
+    }
+    let removed = 0;
+    for (const tool of this.store.listTools()) {
+      const rows = tool.materials ?? [];
+      const kept = rows.filter((r) => normalizeMaterial(r.material) !== key);
+      if (kept.length === rows.length) continue;
+      removed += rows.length - kept.length;
+      this.store.upsertTool({ ...tool, materials: kept });
+    }
+    this.store.setSetting(
+      KEYS.materials,
+      list.filter((m) => normalizeMaterial(m.name) !== key),
+    );
+    this.publish();
+    return { deleted: name, toolRowsRemoved: removed };
   }
 
   getWorkpiece(): Workpiece {
