@@ -576,9 +576,17 @@ export const ACTIONS = {
   set_feed_override: action({
     name: 'set_feed_override',
     title: 'Feed override',
-    description: 'Set the feed override (10–200 %).',
+    description:
+      'Set the feed override (10–200 %): either to a value (percent) or by a change from the current value (deltaPercent, for example 10 or -10). A change is computed on the server from the override it knows, so it stays right while the displayed value lags. The feed steps there directly and never dips to 100 % on the way.',
     safety: 'guarded',
-    schema: z.object({ percent: z.number().min(10).max(200) }),
+    schema: z
+      .object({
+        percent: z.number().min(10).max(200).optional(),
+        deltaPercent: z.number().min(-190).max(190).optional(),
+      })
+      .refine((v) => (v.percent === undefined) !== (v.deltaPercent === undefined), {
+        message: 'Give either percent or deltaPercent',
+      }),
   }),
   console_command: action({
     name: 'console_command',

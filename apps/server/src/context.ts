@@ -157,7 +157,7 @@ function publishRuntimeEvents(runtime: MachineRuntime, hub: EventHub): () => voi
   // State changes (hold, resume, stop, end of a job) go out at once; positions stay throttled.
   let lastStateKey = '';
   const unsubscribe = runtime.controller.subscribe((snap) => {
-    const stateKey = `${snap.state}|${snap.status?.subState ?? ''}|${snap.status?.overrides.feed ?? ''}`;
+    const stateKey = `${snap.state}|${snap.status?.subState ?? ''}|${snap.feedOverridePercent}`;
     const stateChanged = stateKey !== lastStateKey;
     lastStateKey = stateKey;
     if (snap.state !== lastState) {

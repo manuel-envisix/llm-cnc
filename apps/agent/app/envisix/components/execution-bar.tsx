@@ -236,9 +236,9 @@ export function ExecutionBar() {
             <RotateCcw /> Reset
           </Button>
           <FeedOverride
-            current={m?.status?.overrides.feed ?? 100}
+            current={m?.feedOverridePercent ?? m?.status?.overrides.feed ?? 100}
             disabled={!connected}
-            onChange={(p) => act(() => api.action('set_feed_override', { percent: p }))}
+            onChange={(delta) => act(() => api.action('set_feed_override', { deltaPercent: delta }))}
           />
         </div>
         <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
@@ -251,28 +251,17 @@ export function ExecutionBar() {
 }
 
 function FeedOverride({
-  current: reported,
+  current,
   disabled,
   onChange,
 }: {
+  /** The feed override as the server knows it: it updates at once after each click. */
   current: number;
   disabled: boolean;
-  onChange: (p: number) => void;
+  /** A change in percent: the server adds it to the override it knows. */
+  onChange: (deltaPercent: number) => void;
 }) {
-  // The requested value shows at once (dimmed) until the machine reports it.
-  const [requested, setRequested] = useState<{ value: number; since: number } | null>(null);
-  useEffect(() => {
-    if (!requested) return;
-    if (reported === requested.value) return setRequested(null);
-    const id = window.setTimeout(() => setRequested(null), ANSWER_TIMEOUT_MS);
-    return () => window.clearTimeout(id);
-  }, [requested, reported]);
-  const current = requested?.value ?? reported;
-  const step = (delta: number) => {
-    const value = Math.min(200, Math.max(10, current + delta));
-    setRequested({ value, since: Date.now() });
-    onChange(value);
-  };
+  const step = (delta: number) => onChange(delta);
   return (
     <div role="group" aria-label="Feed override" className="flex items-center gap-1 text-xs">
       <span className="text-muted-text">Feed</span>
@@ -285,11 +274,7 @@ function FeedOverride({
       >
         <Minus />
       </Button>
-      <span
-        className={'w-12 text-center font-mono text-sm' + (requested ? ' opacity-60' : '')}
-        data-testid="feed-override"
-        title={requested ? `Requested; the machine reports ${reported} %` : undefined}
-      >
+      <span className="w-12 text-center font-mono text-sm" data-testid="feed-override">
         {current}%
       </span>
       <Button

@@ -51,6 +51,11 @@ export interface CommandContext {
 }
 
 export interface MachineSnapshot {
+  /**
+   * Feed override in percent as Envisix knows it: what it commanded last, or what GRBL reports once
+   * it has settled. GRBL reports its override only now and then, so the reported value lags.
+   */
+  feedOverridePercent: number;
   state: MachineState;
   flags: ReferenceFlags;
   /** Derived READY predicate (docs/machine-state-model.md §2). */
@@ -164,6 +169,9 @@ export interface MachineControllerOptions {
 
 type Listener = (snapshot: MachineSnapshot) => void;
 
+/** After a feed override command, GRBL's report is ignored for this long (it lags the command). */
+const FEED_OVERRIDE_SETTLE_MS = 3000;
+
 /** Software stop resets after this long at the latest, also if the hold never reports complete. */
 const SOFT_STOP_MAX_WAIT_MS = 5000;
 const SOFT_STOP_POLL_MS = 100;
@@ -201,6 +209,9 @@ export class MachineController {
   private lastError: MachineSnapshot['lastError'] = null;
   /** Set by a soft reset issued at rest: GRBL keeps its position, so the references stay valid. */
   private keepReferencesAtReset = false;
+  /** Feed override as commanded last, until GRBL's report has caught up (see the status event). */
+  private feedOverrideTracked: number | null = null;
+  private feedOverrideCommandAt = -Infinity;
   private xZeroed = false;
   private yZeroed = false;
   private activeWcs: WorkCoordinateSystemId = 'G54';
@@ -262,6 +273,7 @@ export class MachineController {
       installedToolId: this.installedToolId,
       program: this.program,
       executionContextKey: this.executionContextKey(),
+      feedOverridePercent: this.currentFeedOverride(),
     };
   }
 
@@ -615,19 +627,27 @@ export class MachineController {
     this.adapter.softReset();
   }
 
-  /** Steps GRBL's feed override towards `percent` (10–200 %, GRBL limits). */
+  /** The feed override as Envisix knows it (see MachineSnapshot.feedOverridePercent). */
+  private currentFeedOverride(): number {
+    return this.feedOverrideTracked ?? this.status?.overrides?.feed ?? 100;
+  }
+
+  /**
+   * Steps GRBL's feed override to `percent` (10–200 %, GRBL limits) from the value Envisix knows,
+   * with the real-time steps of 10 % (coarse) and 1 % (fine) and no detour: the feed never dips to
+   * 100 % on the way, which matters while a job runs. 100 % is an exact reset.
+   */
   setFeedOverride(ctx: CommandContext, percent: number): void {
     this.authorize('feedOverride', ctx);
     if (!Number.isFinite(percent) || percent < 10 || percent > 200) {
       this.reject('feedOverride', 'INVALID_REQUEST', 'Feed override must be 10–200 %', ctx.actor);
     }
     const target = Math.round(percent);
+    const from = this.currentFeedOverride();
     if (target === 100) {
       this.adapter.feedOverride('reset');
     } else {
-      // Start from 100 % for determinism, then apply coarse (10 %) and fine (1 %) steps.
-      this.adapter.feedOverride('reset');
-      let delta = target - 100;
+      let delta = target - from;
       while (Math.abs(delta) >= 10) {
         this.adapter.feedOverride(delta > 0 ? 'coarse+' : 'coarse-');
         delta += delta > 0 ? -10 : 10;
@@ -637,7 +657,23 @@ export class MachineController {
         delta += delta > 0 ? -1 : 1;
       }
     }
-    this.record(ctx.actor, 'feedOverride', 'accepted', { percent: target });
+    this.feedOverrideTracked = target;
+    this.feedOverrideCommandAt = this.clock.now();
+    this.record(ctx.actor, 'feedOverride', 'accepted', { percent: target, from });
+    this.emit();
+  }
+
+  /** Raises or lowers the feed override by `deltaPercent` from the value Envisix knows. */
+  adjustFeedOverride(ctx: CommandContext, deltaPercent: number): void {
+    if (!Number.isFinite(deltaPercent) || deltaPercent === 0) {
+      this.authorize('feedOverride', ctx);
+      this.reject('feedOverride', 'INVALID_REQUEST', 'Give a change in percent', ctx.actor);
+    }
+    const target = Math.min(
+      200,
+      Math.max(10, this.currentFeedOverride() + Math.round(deltaPercent)),
+    );
+    this.setFeedOverride(ctx, target);
   }
 
   /** Local operator console. Non-query lines invalidate work references conservatively. */
@@ -1320,6 +1356,14 @@ export class MachineController {
       case 'status': {
         this.status = event.status;
         this.statusAt = this.clock.now();
+        // GRBL's report lags a command; trust it again once the last command has settled.
+        const reported = event.status.overrides?.feed;
+        if (
+          typeof reported === 'number' &&
+          this.clock.now() - this.feedOverrideCommandAt > FEED_OVERRIDE_SETTLE_MS
+        ) {
+          this.feedOverrideTracked = reported;
+        }
         this.flags.statusFresh = true;
         if (this.state === 'DISCONNECTED' || this.state === 'CONNECTION_LOST') return;
         if (this.state === 'CONNECTING') return void this.emit();
@@ -1344,6 +1388,9 @@ export class MachineController {
         this.emit();
         return;
       case 'reset': {
+        // GRBL puts the overrides back to 100 % on a soft reset.
+        this.feedOverrideTracked = 100;
+        this.feedOverrideCommandAt = this.clock.now();
         const keep = this.keepReferencesAtReset;
         this.keepReferencesAtReset = false;
         this.record(null, 'controller.reset', 'event', { referencesKept: keep });
@@ -1355,6 +1402,7 @@ export class MachineController {
       }
       case 'disconnected':
         this.stopPolling();
+        this.feedOverrideTracked = null;
         this.resetReferences();
         if (event.reason === 'lost') {
           this.record(

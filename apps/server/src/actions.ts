@@ -1033,9 +1033,10 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       controller.softReset(cmd(actor));
       return { ok: true };
     },
-    set_feed_override: ({ percent }, actor) => {
-      controller.setFeedOverride(cmd(actor), percent);
-      return { percent };
+    set_feed_override: ({ percent, deltaPercent }, actor) => {
+      if (percent !== undefined) controller.setFeedOverride(cmd(actor), percent);
+      else controller.adjustFeedOverride(cmd(actor), deltaPercent!);
+      return { percent: controller.getSnapshot().feedOverridePercent };
     },
     console_command: async ({ line }, actor) => {
       hub.publish({ type: 'console', line, direction: 'out' });

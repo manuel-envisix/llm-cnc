@@ -205,6 +205,16 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Open: the workpiece must lie where it did; a fixture or stop block that makes this repeatable
   is the operator's job.
 
+### B-26 Feed override that follows the clicks — done
+- Feed +/- sends a change (`set_feed_override` `deltaPercent`); the server adds it to the override
+  it knows (commanded last, or reported once 3 s after a command) and steps GRBL there directly
+  with coarse (10 %) and fine (1 %) steps. 100 % is an exact reset. The workspace shows that
+  value (`feedOverridePercent` in the machine snapshot) and it updates at once.
+- Before, the target came from the displayed value, which lags GRBL's occasional report: the
+  audit log of one job shows 170, 130, 140, 150, 120, 130, 120, 120 for ten clicks on +/-. Every
+  command also reset to 100 % first, so the feed dipped to 100 % on each click during the job.
+- Acceptance: `packages/machine-core/src/controller.test.ts`, `apps/server/src/feed-override.test.ts`.
+
 ## P2 — Hardware fidelity and diagnostics
 
 ### B-10 GRBL session recorder and replay — done (real-machine fixture pending, open question S5)

@@ -20,6 +20,8 @@ export interface MachineStatus {
 }
 
 export interface MachineSnapshot {
+  /** Feed override in percent as the server knows it (commanded last, or reported once settled). */
+  feedOverridePercent?: number;
   state: string;
   flags: { xyHomed: boolean; zReferenced: boolean; workOffsetValid: boolean; statusFresh: boolean };
   ready: boolean;
