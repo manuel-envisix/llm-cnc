@@ -164,6 +164,10 @@ export interface MachineControllerOptions {
 
 type Listener = (snapshot: MachineSnapshot) => void;
 
+/** Software stop resets after this long at the latest, also if the hold never reports complete. */
+const SOFT_STOP_MAX_WAIT_MS = 5000;
+const SOFT_STOP_POLL_MS = 100;
+
 /** Console lines that only read state; anything else invalidates work references. */
 const READ_ONLY_CONSOLE = /^\s*(\$\$|\$#|\$G|\$I|\$N|\$C|\?)\s*$/i;
 
@@ -195,6 +199,8 @@ export class MachineController {
   private statusAt: number | null = null;
   private alarm: MachineSnapshot['alarm'] = null;
   private lastError: MachineSnapshot['lastError'] = null;
+  /** Set by a soft reset issued at rest: GRBL keeps its position, so the references stay valid. */
+  private keepReferencesAtReset = false;
   private xZeroed = false;
   private yZeroed = false;
   private activeWcs: WorkCoordinateSystemId = 'G54';
@@ -511,24 +517,51 @@ export class MachineController {
   }
 
   /**
-   * Software stop: feed hold, then soft reset once motion has decelerated. Position and work
-   * references are treated as lost. This is NOT an emergency stop.
+   * Software stop: feed hold, then soft reset once the machine has come to rest (GRBL reports
+   * the hold as complete; at least the settle time, at most SOFT_STOP_MAX_WAIT_MS). Reset at rest
+   * keeps GRBL's position, so homing, work zero and the Z reference stay valid; a reset in motion
+   * loses it (GRBL raises ALARM:3) and they are dropped. This is NOT an emergency stop.
    */
   softStop(ctx: CommandContext): void {
     this.authorize('softStop', ctx);
     this.adapter.feedHold();
     this.record(ctx.actor, 'softStop', 'accepted');
     this.adapter.requestStatus();
-    this.clock.setTimeout(() => {
-      if (this.state !== 'DISCONNECTED' && this.state !== 'CONNECTION_LOST')
-        this.adapter.softReset();
-    }, this.softStopSettleMs);
+    const started = this.clock.now();
+    const step = () => {
+      if (this.state === 'DISCONNECTED' || this.state === 'CONNECTION_LOST') return;
+      const waited = this.clock.now() - started;
+      const settled = waited >= this.softStopSettleMs;
+      if ((settled && this.atRest()) || waited >= SOFT_STOP_MAX_WAIT_MS) {
+        this.resetNow();
+        return;
+      }
+      this.adapter.requestStatus();
+      this.clock.setTimeout(step, SOFT_STOP_POLL_MS);
+    };
+    this.clock.setTimeout(step, this.softStopSettleMs);
   }
 
   softReset(ctx: CommandContext): void {
     this.authorize('softReset', ctx);
-    this.adapter.softReset();
+    this.resetNow();
     this.record(ctx.actor, 'softReset', 'accepted');
+  }
+
+  /** The machine is standing still: idle, or a feed hold that has finished decelerating. */
+  private atRest(): boolean {
+    const status = this.status;
+    if (!status || !this.flags.statusFresh) return false;
+    return (
+      status.activeState === 'Idle' ||
+      (status.activeState === 'Hold' && (status.subState ?? 0) === 0)
+    );
+  }
+
+  /** Soft reset; remembers whether the position survives it (see the 'reset' event). */
+  private resetNow(): void {
+    this.keepReferencesAtReset = this.atRest();
+    this.adapter.softReset();
   }
 
   /** Steps GRBL's feed override towards `percent` (10–200 %, GRBL limits). */
@@ -1259,11 +1292,16 @@ export class MachineController {
         });
         this.emit();
         return;
-      case 'reset':
-        this.record(null, 'controller.reset', 'event');
-        this.resetReferences({ keepFresh: true });
+      case 'reset': {
+        const keep = this.keepReferencesAtReset;
+        this.keepReferencesAtReset = false;
+        this.record(null, 'controller.reset', 'event', { referencesKept: keep });
+        // A reset at rest keeps GRBL's position; if GRBL disagrees it raises ALARM:3 next and the
+        // references go then.
+        if (!keep) this.resetReferences({ keepFresh: true });
         if (this.state !== 'CONNECTING') this.setState('CONNECTED_UNKNOWN');
         return;
+      }
       case 'disconnected':
         this.stopPolling();
         this.resetReferences();
