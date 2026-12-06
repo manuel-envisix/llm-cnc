@@ -105,3 +105,24 @@ describe('tabs and the zero point of an artwork job', () => {
     });
   }, 60_000);
 });
+
+describe('a job made for another stock thickness', () => {
+  it('fails validation until it is generated again', async () => {
+    const h = await staged();
+    const job = await h.act('create_engraving_job', {});
+    expect(job.status, JSON.stringify(job.json)).toBe(200);
+    const codes = async (revisionId: string) =>
+      ((await h.act('validate_job', { revisionId })).json.report.diagnostics as Diagnostic[])
+        .filter((d) => d.severity === 'error')
+        .map((d) => d.code);
+    expect(await codes(job.json.revisionId)).not.toContain('STOCK_THICKNESS_CHANGED');
+
+    // The board turns out to be 8 mm, not 9 mm: the old job (through depth 6.2, tabs) is stale.
+    await h.act('set_workpiece', { ...STOCK, thicknessMm: 8 });
+    expect(await codes(job.json.revisionId)).toContain('STOCK_THICKNESS_CHANGED');
+
+    const again = await h.act('create_engraving_job', {});
+    expect(again.status, JSON.stringify(again.json)).toBe(200);
+    expect(await codes(again.json.revisionId)).not.toContain('STOCK_THICKNESS_CHANGED');
+  }, 60_000);
+});
