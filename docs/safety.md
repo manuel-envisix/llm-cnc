@@ -120,7 +120,7 @@ no longer passes (e.g. the spoilboard was removed after approving a cut-through)
 | Control | What it does | What it does **not** do |
 |---|---|---|
 | **Feed hold** | GRBL `!` — decelerates motion, keeps position, resumable with cycle start `~` | Does not stop the spindle on this machine |
-| **Software stop** | Feed hold, then flush the stream, then soft reset (Ctrl-X); job ends | Does not cut power; position may need re-homing |
+| **Software stop** | Feed hold, then flush the stream, then soft reset (Ctrl-X); job ends | Does not cut power. After a complete hold the position is kept; a reset in motion needs re-homing |
 | **Physical emergency stop** | Hardware circuit cutting power to motors/spindle | Not controlled by software. Installed on the target machine and verified by the operator (2026-12-06); what exactly it cuts is still open question H1. |
 
 The UI must never label a software control as "Emergency stop".

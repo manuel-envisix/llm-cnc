@@ -134,3 +134,27 @@ describe('travel calibration', () => {
     }
   });
 });
+
+describe('software stop', () => {
+  it('keeps the homed position and full jog speed when the machine came to rest', async () => {
+    const h = harness();
+    await homed(h);
+    await h.act('jog_machine', { distance: { X: -60 }, feedRateMmPerMin: 600 });
+    await h.advance(300);
+    expect((await state(h)).machine.state).toBe('JOGGING');
+
+    const stop = await h.act('software_stop', {});
+    expect(stop.status, JSON.stringify(stop.json)).toBe(200);
+    await h.advance(1_500);
+    const after = (await state(h)).machine;
+    expect(after.state).toBe('IDLE');
+    expect(after.flags.xyHomed).toBe(true);
+    expect(after.alarm).toBeNull();
+
+    // No slow mode: a fast jog keeps its feed (unhomed jogs are capped at a quarter of the top speed).
+    const hold = await h.act('jog_hold_start', { axis: 'X', direction: 1, feedRateMmPerMin: 3000 });
+    await h.act('cancel_jog');
+    expect(hold.status, JSON.stringify(hold.json)).toBe(200);
+    expect(hold.json.feedRateMmPerMin).toBeGreaterThan(1500);
+  }, 120_000);
+});

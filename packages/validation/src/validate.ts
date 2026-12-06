@@ -26,6 +26,11 @@ export interface ValidationContext {
   installedTool: { id: string; diameterMm: number; angleDeg?: number | null } | null;
   /** Tool the job was programmed for, if known (CAM jobs). */
   expectedTool?: { diameterMm: number; angleDeg?: number | null } | null;
+  /**
+   * Thickness of the stock the program was generated for (CAM jobs). Through-cut depths and tab
+   * heights depend on it, so a program made for another thickness must be generated again.
+   */
+  programStockThicknessMm?: number | null;
   /** Stock in work coordinates (origin at the front-left top corner). */
   stock?: {
     /**
@@ -200,6 +205,17 @@ export function validateProgram(
 
   // Stock.
   const cut = result.cutBounds;
+  if (
+    context.stock &&
+    typeof context.programStockThicknessMm === 'number' &&
+    Math.abs(context.programStockThicknessMm - context.stock.thicknessMm) > 0.01
+  ) {
+    push({
+      severity: 'error',
+      code: 'STOCK_THICKNESS_CHANGED',
+      message: `The job was generated for ${fmt(context.programStockThicknessMm)} mm stock, the workpiece is ${fmt(context.stock.thicknessMm)} mm. Through-cut depth and tab height depend on it: generate the job again (CAM page, Update job).`,
+    });
+  }
   if (context.stock && cut) {
     const st = context.stock;
     const sb = st.spoilboard ?? null;

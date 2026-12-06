@@ -326,7 +326,11 @@ export class SimulatedMachineAdapter implements MachineAdapter {
 
   softReset(): void {
     if (!this.connected) return;
-    const moving = this.active !== null || this.queue.length > 0 || this.pendingHome !== null;
+    // GRBL loses its position only when it is reset while the axes move; after a feed hold has
+    // come to rest (Hold:0) the reset keeps it.
+    const held = this.activeState === 'Hold';
+    const moving =
+      !held && (this.active !== null || this.queue.length > 0 || this.pendingHome !== null);
     this.resetController(moving);
   }
 

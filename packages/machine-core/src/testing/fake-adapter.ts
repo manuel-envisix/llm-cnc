@@ -138,7 +138,9 @@ export class FakeMachineAdapter implements MachineAdapter {
 
   softReset(): void {
     if (!this.connected) return;
-    const wasMoving = this.motion !== null || this.pendingHome !== null;
+    // Like GRBL: a reset after a feed hold came to rest keeps the position.
+    const wasMoving =
+      this.activeState !== 'Hold' && (this.motion !== null || this.pendingHome !== null);
     this.stopEverything(new AdapterCommandError('Soft reset', 'reset'));
     // GRBL: reset during motion loses position -> ALARM 3.
     this.activeState = wasMoving ? 'Alarm' : 'Idle';

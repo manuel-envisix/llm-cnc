@@ -355,6 +355,7 @@ export class JobService {
       ? (JSON.parse(revision.spec) as {
           tool?: { diameterMm: number; angleDeg?: number };
           operations?: { zeroOnDrawing?: boolean }[];
+          stock?: { thicknessMm?: number };
         })
       : null;
     // A zero point on the drawing (Estlcam style): where the stock lies relative to X0 Y0 is
@@ -364,6 +365,7 @@ export class JobService {
     return validateProgram(revision.gcode, {
       profile: this.profile,
       workOffset,
+      programStockThicknessMm: spec?.stock?.thicknessMm ?? null,
       installedTool: tool
         ? { id: tool.id, diameterMm: tool.diameterMm, angleDeg: tool.angleDeg ?? null }
         : null,

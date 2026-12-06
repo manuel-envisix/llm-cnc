@@ -303,7 +303,7 @@ describe('MachineController: motion safety', () => {
     expect(t.controller.getSnapshot().flags.zReferenced).toBe(false);
   });
 
-  it('software stop holds, then resets and invalidates references', async () => {
+  it('software stop holds, waits for rest, then resets and keeps the references', async () => {
     const t = setup();
     await makeReady(t);
     await t.run(t.controller.jog(t.ctx, { distance: { X: -100 }, feedRateMmPerMin: 600 }), 100);
@@ -312,11 +312,41 @@ describe('MachineController: motion safety', () => {
     t.controller.softStop(t.ctx);
     expect(hold).toHaveBeenCalledOnce();
     expect(reset).not.toHaveBeenCalled();
-    await t.settle(600);
+    await t.settle(1_000);
     expect(reset).toHaveBeenCalledOnce();
+    // GRBL keeps its position after a reset at rest: homing, work zero and Z reference stay.
     const snap = t.controller.getSnapshot();
-    expect(snap.ready).toBe(false);
+    expect(snap.state).toBe('IDLE');
+    expect(snap.flags).toMatchObject({ xyHomed: true, workOffsetValid: true, zReferenced: true });
+    expect(snap.ready).toBe(true);
+  });
+
+  it('a reset while the axes move loses the position and the references', async () => {
+    const t = setup();
+    await makeReady(t);
+    await t.run(t.controller.jog(t.ctx, { distance: { X: -100 }, feedRateMmPerMin: 600 }), 100);
+    expect(t.controller.getSnapshot().status?.activeState).toBe('Jog');
+    t.controller.softReset(t.ctx);
+    await t.settle(1_000);
+    const snap = t.controller.getSnapshot();
+    expect(snap.state).toBe('ALARM');
     expect(snap.flags.xyHomed).toBe(false);
+    expect(snap.flags.zReferenced).toBe(false);
+  });
+
+  it('a stop whose hold never completes resets after five seconds and drops the references', async () => {
+    const t = setup();
+    await makeReady(t);
+    await t.run(t.controller.jog(t.ctx, { distance: { X: -100 }, feedRateMmPerMin: 600 }), 100);
+    // The controller ignores the hold (as if it could not decelerate): still moving.
+    vi.spyOn(t.adapter, 'feedHold').mockImplementation(() => undefined);
+    const reset = vi.spyOn(t.adapter, 'softReset');
+    t.controller.softStop(t.ctx);
+    await t.settle(4_800);
+    expect(reset).not.toHaveBeenCalled();
+    await t.settle(500);
+    expect(reset).toHaveBeenCalledOnce();
+    expect(t.controller.getSnapshot().flags.xyHomed).toBe(false);
   });
 
   it('steps feed override deterministically', async () => {

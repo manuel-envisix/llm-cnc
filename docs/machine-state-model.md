@@ -51,7 +51,7 @@ IDLE ──probe──▶ PROBING ──ok──▶ IDLE (zReferenced=true) | fa
 IDLE & READY & approval ──start──▶ RUNNING
 RUNNING ──hold──▶ HOLD ──resume──▶ RUNNING
 RUNNING ──tool boundary──▶ TOOL_CHANGE ──confirmed──▶ RUNNING
-RUNNING/HOLD ──stop──▶ CONNECTED_UNKNOWN (after soft reset)
+RUNNING/HOLD ──stop──▶ IDLE (hold complete, position kept) or ALARM 3 (reset in motion)
 any connected ──watchdog──▶ BLOCKED ──fresh status──▶ previous safe state re-evaluated
 any connected ──transport lost──▶ CONNECTION_LOST ──reconnect──▶ CONNECTING
 any ──reset──▶ CONNECTED_UNKNOWN
@@ -94,8 +94,11 @@ AI/MCP can additionally only *read* state and *request* operations that end in a
   rejected (`OUT_OF_ENVELOPE`); Z is not checked while `safety.zEnvelopeTrusted` is false.
 - **Homing** clears the work-offset and Z-reference flags; X/Y must be zeroed again afterwards.
   X/Y work zero set before homing does not count as valid when the profile requires homing.
-- **Software stop** = feed hold, then soft reset after a settle time (default 500 ms). References
-  are lost; a reset during motion puts GRBL into ALARM 3.
+- **Software stop** = feed hold, then soft reset once GRBL reports the hold as complete (`Hold:0`
+  or Idle; after the settle time of 500 ms at the earliest, after 5 s at the latest). A reset at
+  rest keeps GRBL's position, so homing, work zero and Z reference stay valid and the machine is
+  ready again at once. A reset while the axes move (the Reset button during a job, or a hold that
+  never completes) loses the position: GRBL raises ALARM 3 and the references are dropped.
 - **Console.** Any console line other than a pure query (`$$ $# $G $I $N $C ?`) invalidates the
   Z reference and work offsets, because Envisix cannot know what it changed.
 - **Alarm** is cleared from the snapshot when a later status report is not `Alarm`.
