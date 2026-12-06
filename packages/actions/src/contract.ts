@@ -468,10 +468,11 @@ export const ACTIONS = {
     name: 'go_to_work_zero',
     title: 'Go to X/Y work zero',
     description:
-      'Raise the tool to the safe height above the work Z zero (if it is lower), then move to X/Y work zero. Never lowers Z. Needs a READY machine. Moves the machine.',
+      'Raise the tool to the safe height above the work Z zero (if it is lower), then move to X/Y work zero. Never lowers Z. Needs a READY machine. Without a Z reference (right after homing and restoring the zero) there is no safe height: the operator must have raised the tool clear of the workpiece and clamps and confirms it with confirmToolClear; the machine then moves in X and Y only. Moves the machine.',
     safety: 'guarded',
     schema: z.object({
       feedRateMmPerMin: z.number().positive().max(5000).optional(),
+      confirmToolClear: z.boolean().optional(),
     }),
   }),
   trace_job_outline: action({

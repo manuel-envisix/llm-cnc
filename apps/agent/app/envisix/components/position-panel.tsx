@@ -20,6 +20,7 @@ import { Button } from '@/envisix/components/ui/button';
 import { Select } from '@/envisix/components/ui/input';
 import { api } from '@/envisix/lib/api';
 import { cn } from '@/envisix/lib/utils';
+import { goToZero, goToZeroMode } from '@/envisix/lib/go-to-zero';
 import { useStore } from '@/envisix/state/store';
 
 const AXES = ['x', 'y', 'z'] as const;
@@ -33,6 +34,7 @@ export function PositionPanel() {
     ? { x: s.mpos.x - s.wco.x, y: s.mpos.y - s.wco.y, z: s.mpos.z - s.wco.z }
     : undefined;
   const flags = state?.machine.flags;
+  const goToMode = goToZeroMode(state);
   const sim = state?.simulation;
   const off = sim?.physicalToMachineOffset;
   const lost =
@@ -104,8 +106,10 @@ export function PositionPanel() {
         }
         onCancel={() => act(() => api.action('cancel_jog'))}
         onError={(err) => notify('error', err instanceof Error ? err.message : String(err))}
-        canGoToZero={Boolean(state?.machine.ready && state.machine.state === 'IDLE')}
-        onGoToZero={() => act(() => api.action('go_to_work_zero'))}
+        canGoToZero={goToMode !== 'no'}
+        onGoToZero={() => {
+          if (goToMode !== 'no') void act(async () => goToZero(goToMode));
+        }}
       />
     </Panel>
   );
@@ -579,7 +583,7 @@ function JogPad({
           variant="outline"
           disabled={!canGoToZero}
           onClick={onGoToZero}
-          title="Raise to the safe height (if lower), then move to X/Y work zero. Never lowers Z."
+          title="Raise to the safe height (if lower), then move to X/Y work zero. Never lowers Z. Without a Z reference you confirm that the tool is clear and it moves in X and Y only."
         >
           <LocateFixed /> Go to X0 Y0
         </Button>

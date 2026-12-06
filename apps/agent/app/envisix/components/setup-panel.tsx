@@ -4,6 +4,7 @@ import { Panel } from '@/envisix/components/panel';
 import { Button } from '@/envisix/components/ui/button';
 import { Input, Select } from '@/envisix/components/ui/input';
 import { api } from '@/envisix/lib/api';
+import { restoreAndGo } from '@/envisix/lib/go-to-zero';
 import type { ServerState } from '@/envisix/lib/types';
 import { cn } from '@/envisix/lib/utils';
 import { useStore } from '@/envisix/state/store';
@@ -405,6 +406,15 @@ function SavedZero({ state, idle }: { state: ServerState; idle: boolean }) {
         }
       >
         Restore saved zero
+      </Button>
+      <Button
+        size="sm"
+        className="h-6"
+        disabled={!idle || !homed || !saved}
+        onClick={() => act(() => restoreAndGo(m.flags.zReferenced), 'Moved to the saved zero')}
+        title="Set the saved X/Y zero again and move there, in X and Y only. Raise the tool first: Z is not referenced yet."
+      >
+        Restore and go
       </Button>
       <Button
         size="sm"

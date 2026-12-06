@@ -807,7 +807,33 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       };
     },
     jog_hold_keepalive: async () => ({ active: await hold.keepAlive() }),
-    go_to_work_zero: async ({ feedRateMmPerMin }, actor) => {
+    go_to_work_zero: async ({ feedRateMmPerMin, confirmToolClear }, actor) => {
+      const snap = controller.getSnapshot();
+      if (!snap.ready && !snap.flags.zReferenced) {
+        // Right after homing and restoring the zero: no Z reference, so no safe height to lift to.
+        if (
+          snap.state !== 'IDLE' ||
+          !snap.status ||
+          !snap.flags.xyHomed ||
+          !snap.flags.workOffsetValid ||
+          !snap.flags.statusFresh
+        ) {
+          requireReadyPosition('go to work zero');
+        }
+        if (confirmToolClear !== true) {
+          throw new ActionError(
+            'TOOL_CLEARANCE_UNCONFIRMED',
+            'Z is not referenced, so there is no safe height. Raise the tool clear of the workpiece and clamps, then confirm it (confirmToolClear).',
+            409,
+          );
+        }
+        const status = snap.status!;
+        const feed = controller.effectiveJogFeed(['X', 'Y'], feedRateMmPerMin ?? 2000);
+        await runSequence(actor, 'Go to work zero (Z not referenced)', [
+          xyMove(status.wco.x, status.wco.y, feed),
+        ]);
+        return machineStatus();
+      }
       const status = requireReadyPosition('go to work zero');
       const feed = controller.effectiveJogFeed(['X', 'Y'], feedRateMmPerMin ?? 2000);
       await runSequence(actor, 'Go to work zero', [
