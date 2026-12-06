@@ -349,22 +349,55 @@ describe('MachineController: motion safety', () => {
     expect(t.controller.getSnapshot().flags.xyHomed).toBe(false);
   });
 
-  it('steps feed override deterministically', async () => {
+  it('steps the feed override straight to the target, without a detour through 100 %', async () => {
     const t = setup();
     await t.run(t.controller.connect(t.ctx));
     const steps = vi.spyOn(t.adapter, 'feedOverride');
+    const sent = () => steps.mock.calls.map((c) => c[0]);
     t.controller.setFeedOverride(t.ctx, 125);
-    expect(steps.mock.calls.map((c) => c[0])).toEqual([
-      'reset',
-      'coarse+',
-      'coarse+',
-      'fine+',
-      'fine+',
-      'fine+',
-      'fine+',
-      'fine+',
-    ]);
+    // From 100 %: two coarse and five fine steps, no reset first.
+    expect(sent()).toEqual(['coarse+', 'coarse+', 'fine+', 'fine+', 'fine+', 'fine+', 'fine+']);
+    expect(t.controller.getSnapshot().feedOverridePercent).toBe(125);
+    steps.mockClear();
+    t.controller.setFeedOverride(t.ctx, 100);
+    expect(sent()).toEqual(['reset']);
+    steps.mockClear();
     expect(() => t.controller.setFeedOverride(t.ctx, 250)).toThrow(CommandRejectedError);
+    expect(sent()).toEqual([]);
+  });
+
+  it('changes the feed override by a delta from the value it knows, not from a lagging report', async () => {
+    const t = setup();
+    await t.run(t.controller.connect(t.ctx));
+    const steps = vi.spyOn(t.adapter, 'feedOverride');
+    // Three quick clicks on +: 110, 120, 130, even though GRBL still reports 100 in between.
+    for (let i = 0; i < 3; i++) {
+      t.controller.adjustFeedOverride(t.ctx, 10);
+      await t.settle(200);
+    }
+    expect(steps.mock.calls.map((c) => c[0])).toEqual(['coarse+', 'coarse+', 'coarse+']);
+    expect(t.controller.getSnapshot().feedOverridePercent).toBe(130);
+    // Lowering steps down directly: 120, 110, then the exact reset at 100.
+    steps.mockClear();
+    for (let i = 0; i < 3; i++) t.controller.adjustFeedOverride(t.ctx, -10);
+    expect(steps.mock.calls.map((c) => c[0])).toEqual(['coarse-', 'coarse-', 'reset']);
+    // At the limits it stays inside GRBL's range.
+    t.controller.setFeedOverride(t.ctx, 200);
+    steps.mockClear();
+    t.controller.adjustFeedOverride(t.ctx, 10);
+    expect(t.controller.getSnapshot().feedOverridePercent).toBe(200);
+    expect(steps.mock.calls.length).toBe(0);
+  });
+
+  it('trusts the machine again once a feed override command has settled', async () => {
+    const t = setup();
+    await t.run(t.controller.connect(t.ctx));
+    t.controller.setFeedOverride(t.ctx, 150);
+    // The operator changes it on the controller itself (or a reset happened): after the settle
+    // time the reported value replaces the remembered one.
+    t.adapter.feedOverride('reset');
+    await t.settle(4_000);
+    expect(t.controller.getSnapshot().feedOverridePercent).toBe(100);
   });
 
   it('invalidates work references after non-query console commands', async () => {
