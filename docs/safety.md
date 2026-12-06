@@ -49,6 +49,10 @@ Status: accepted foundation, 2026-11-29.
    without validation errors), never move below the safe height above work Z zero (they only raise
    Z), and run as individual jogs. Feed hold, jog cancel, software stop and soft reset end the
    sequence before its next move; a move that does not reach its target ends it too.
+   One exception: right after homing and restoring a saved zero, Z has no reference and there is
+   no safe height to lift to. *Go to X/Y work zero* then needs the operator's confirmation that
+   the tool is clear of the workpiece and clamps (`confirmToolClear`; the workspace asks, the
+   agent needs the approval card) and moves in X and Y only, with the tool where it is.
 
 8. **Travel calibration stays inside a fixed range.** The machine setup page measures the real
    travel of an axis. Its calibration jogs (`calibration_jog`, `uiOnly`) may go up to 50 mm past
