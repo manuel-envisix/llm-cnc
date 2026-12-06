@@ -201,6 +201,11 @@ export const MachiningSpecSchema = z.object({
     leadInMm: z.number().min(0).max(50).default(0),
     /** Full circles (contours of circles) as one G2 or G3 arc instead of short lines. */
     arcs: z.boolean().default(false),
+    /**
+     * Rings of one hole are joined at depth instead of lifting to the safe height between them.
+     * Turn off to lift every time (the removed material is the same).
+     */
+    linkRings: z.boolean().default(true),
   }),
   operations: z.array(OperationSchema).min(1).max(20),
 });

@@ -155,6 +155,11 @@ export interface ArtworkPath {
   tabTopDepthMm?: number;
   /** A drilled hole: one point, pecked (CAM-05). */
   drill?: boolean;
+  /**
+   * The area in which the tool centre may move while this path belongs to the clearing of one
+   * hole: consecutive paths of the same area are joined at depth, with no lift in between.
+   */
+  clearArea?: { id: number; loops: Pt[][] };
 }
 
 export interface ArtworkDiagnostic {
@@ -819,6 +824,9 @@ function cutOut(
         levels.push(loops);
       }
       if (levels.length) {
+        // The outermost ring is the edge of the area the tool centre may roam: inside it the tool
+        // only removes waste of this hole.
+        const area = { id: region.index * 1000 + h, loops: levels[0]! };
         const passes: number[] = [];
         for (let z = options.depthPerPassMm; z < through - 1e-9; z += options.depthPerPassMm) {
           passes.push(z);
@@ -837,6 +845,7 @@ function cutOut(
                   stage: stage + order + p * 1e3 + l,
                   singlePass: true,
                   through: true,
+                  clearArea: area,
                 });
               }
             });
@@ -1097,7 +1106,7 @@ function bbox(loop: Pt[]) {
   return { minX, minY, maxX, maxY };
 }
 
-function pointInPolygon([x, y]: Pt, poly: Pt[]): boolean {
+export function pointInPolygon([x, y]: Pt, poly: Pt[]): boolean {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const [xi, yi] = poly[i]!;

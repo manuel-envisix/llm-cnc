@@ -186,6 +186,15 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   `delete_material`.
 - Acceptance: `apps/server/src/cutting-data.test.ts` (material library).
 
+### B-24 Fewer Z moves while clearing holes — done
+- The rings of a hole milled out by "Part" are joined at depth (feed move inside the hole) instead
+  of lifting to the safe height, rapid to the next ring, down to Z 1 and plunging from there.
+  Spielfiguren (40 holes, 3 mm tool, 1 mm per pass): 419 → 27 lifts, 210 → 14 rapids to a new
+  XY position, estimated 30 → 23 min, the same material removed on every 0.25 mm cell.
+- `cutting.linkRings` (default on) switches it off.
+- Open: engraving pockets with a flat tool still lift between rings; the lift between shapes
+  still goes to the safe height.
+
 ## P2 — Hardware fidelity and diagnostics
 
 ### B-10 GRBL session recorder and replay — done (real-machine fixture pending, open question S5)

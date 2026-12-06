@@ -7,7 +7,7 @@ import {
   type Operation,
   type Shape,
 } from './spec.ts';
-import { artworkGeometry, artworkToolpaths, layoutGeometry } from './artwork.ts';
+import { artworkGeometry, artworkToolpaths, layoutGeometry, pointInPolygon } from './artwork.ts';
 import { svgToPolylines } from './svg.ts';
 
 export interface CamDiagnostic {
@@ -38,6 +38,11 @@ export interface CutPath {
   circle?: { cx: number; cy: number; r: number };
   /** A drilled hole: one point, pecked, retracting between pecks. */
   drill?: boolean;
+  /**
+   * Area (work coordinates) in which the tool centre only removes waste of one hole. Paths with
+   * the same area id that follow each other are joined at depth without lifting.
+   */
+  clearArea?: { id: number; loops: Point2[][] };
   /** Depth of one peck (drill paths); the job's depth per pass when omitted. */
   peckMm?: number;
 }
@@ -318,6 +323,17 @@ function operationPaths(
         ...(p.through ? { through: true } : {}),
         ...(p.cutSide ? { cutSide: p.cutSide } : {}),
         ...(p.tabs ? { tabs: p.tabs, tabTopDepthMm: p.tabTopDepthMm! } : {}),
+        ...(p.clearArea
+          ? {
+              clearArea: {
+                // Unique per operation as well as per hole.
+                id: index * 1e6 + p.clearArea.id,
+                loops: p.clearArea.loops.map((loop) =>
+                  loop.map(([x, y]) => [x + origin.x, y + origin.y] as Point2),
+                ),
+              },
+            }
+          : {}),
       }));
     }
   }
@@ -410,6 +426,35 @@ function leadInPoint(path: CutPath, lead: number): Point2 | null {
   const nx = wasteLeft ? -ty : ty;
   const ny = wasteLeft ? tx : -tx;
   return [a[0] + nx * lead, a[1] + ny * lead];
+}
+
+/** Spacing of the points tested along a joining move (mm). */
+const LINK_SAMPLE_MM = 0.2;
+
+/**
+ * Whether `next` can continue `previous` without lifting: both are closed single-level rings of
+ * the same hole, `next` is not shallower, and the straight move between them stays inside the
+ * area where the tool centre only removes waste of that hole.
+ */
+function canLink(previous: CutPath, next: CutPath): boolean {
+  const area = previous.clearArea;
+  if (!area || next.clearArea?.id !== area.id) return false;
+  if (!previous.closed || !next.closed || !previous.singlePass || !next.singlePass) return false;
+  if (next.depthMm < previous.depthMm - 1e-9) return false;
+  const from = previous.points[0];
+  const to = next.points[0];
+  if (!from || !to) return false;
+  const length = dist(from, to);
+  const steps = Math.ceil(length / LINK_SAMPLE_MM);
+  // The ends lie on rings (valid tool positions); the points between must lie in the area.
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    const p: Point2 = [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
+    // Even-odd over the loops of the area, so a separate island stays out.
+    const inside = area.loops.filter((loop) => pointInPolygon(p, loop)).length % 2 === 1;
+    if (!inside) return false;
+  }
+  return true;
 }
 
 function orderPaths(paths: CutPath[]): CutPath[] {
@@ -573,7 +618,9 @@ export function generateJob(input: MachiningSpecInput): CamResult {
   let rapidLength = 0;
   let plungeLength = 0;
   let cursor: Point2 = [0, 0];
-  for (const path of paths) {
+  // Which paths continue the previous one at depth (rings of one hole): no lift, no rapid.
+  const linked = paths.map((p, i) => cutting.linkRings && i > 0 && canLink(paths[i - 1]!, p));
+  for (const [pathIndex, path] of paths.entries()) {
     const levels: number[] = [];
     if (!path.singlePass) {
       const step = path.drill ? (path.peckMm ?? cutting.depthPerPassMm) : cutting.depthPerPassMm;
@@ -583,13 +630,21 @@ export function generateJob(input: MachiningSpecInput): CamResult {
     let pts = path.points;
     const start = pts[0];
     if (!start) continue;
-    rapidLength += dist(cursor, start) + 2 * safe;
-    lines.push(`G0 X${fmt(start[0])} Y${fmt(start[1])}`);
-    lines.push(`G0 Z${fmt(Math.min(1, safe))}`);
-    let previousDepth = 0;
+    const joined = linked[pathIndex] === true;
+    const previous = joined ? paths[pathIndex - 1]! : null;
+    if (previous) {
+      // Step to the start of this ring at the depth of the last one, inside the cleared hole.
+      lines.push(`G1 X${fmt(start[0])} Y${fmt(start[1])} F${fmt(cutting.feedRateMmPerMin)}`);
+      cutLength += dist(cursor, start);
+    } else {
+      rapidLength += dist(cursor, start) + 2 * safe;
+      lines.push(`G0 X${fmt(start[0])} Y${fmt(start[1])}`);
+      lines.push(`G0 Z${fmt(Math.min(1, safe))}`);
+    }
+    let previousDepth = previous ? previous.depthMm : 0;
     const canRamp =
       cutting.rampMm > 0 && path.closed && !path.tabs && !path.drill && !path.singlePass;
-    const leadPoint = canRamp ? null : leadInPoint(path, cutting.leadInMm);
+    const leadPoint = canRamp || joined ? null : leadInPoint(path, cutting.leadInMm);
     for (const level of levels) {
       passes++;
       const here = pts[0];
@@ -655,6 +710,8 @@ export function generateJob(input: MachiningSpecInput): CamResult {
         lines.push(`G1 X${fmt(here[0])} Y${fmt(here[1])} F${fmt(cutting.feedRateMmPerMin)}`);
         cutLength += cutting.leadInMm;
         plungeLength += level - previousDepth + (previousDepth === 0 ? Math.min(1, safe) : 0);
+      } else if (joined && Math.abs(level - previousDepth) < 1e-9) {
+        // Same depth as the ring before: already there.
       } else {
         lines.push(`G1 Z${fmt(-level)} F${fmt(cutting.plungeRateMmPerMin)}`);
         plungeLength += level - previousDepth + (previousDepth === 0 ? Math.min(1, safe) : 0);
@@ -700,7 +757,8 @@ export function generateJob(input: MachiningSpecInput): CamResult {
       // Open paths: next pass runs back the other way; closed paths start where they ended.
       if (!path.closed) pts = [...pts].reverse();
     }
-    lines.push(`G0 Z${fmt(safe)}`);
+    // The next ring of the same hole continues from here at depth: no lift.
+    if (linked[pathIndex + 1] !== true) lines.push(`G0 Z${fmt(safe)}`);
     cursor = pts[0] ?? cursor;
   }
   if (cutting.spindleRpm) lines.push('M5');
