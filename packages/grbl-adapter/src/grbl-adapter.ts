@@ -195,7 +195,8 @@ export class GrblMachineAdapter implements MachineAdapter {
   }
 
   async setWorkOffset(request: WorkOffsetRequest): Promise<void> {
-    await this.command(`G10 L20 P${WCS_P[request.wcs]} ${formatAxes(request.values)}`);
+    const l = request.mode === 'machine' ? 'L2' : 'L20';
+    await this.command(`G10 ${l} P${WCS_P[request.wcs]} ${formatAxes(request.values)}`);
   }
 
   async readSettings(): Promise<GrblSettings> {

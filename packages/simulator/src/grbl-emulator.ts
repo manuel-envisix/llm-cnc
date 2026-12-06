@@ -131,7 +131,7 @@ export class GrblEmulatorTransport implements MachineTransport {
         await this.sim.unlock();
       } else if (upper.startsWith('$J=')) {
         await this.sim.jog(parseJog(line.slice(3)));
-      } else if (/^G10\s*L20/i.test(line)) {
+      } else if (/^G10\s*L20?\b/i.test(line)) {
         await this.sim.setWorkOffset(parseG10(line));
       } else if (/^(G91\s*)?G38\.2/i.test(line)) {
         // Envisix sends incremental probes ("G91 G38.2 X-15 F50").
@@ -202,5 +202,8 @@ function parseJog(body: string) {
 function parseG10(line: string): WorkOffsetRequest {
   const p = Number(/P\s*(\d)/i.exec(line)?.[1] ?? '1');
   const wcs = WCS[p - 1] ?? 'G54';
-  return { wcs, values: axes(line.replace(/G10|L20|P\s*\d/gi, '')) };
+  // L20: the current position gets these work coordinates. L2: the origin lies at these machine
+  // coordinates.
+  const mode = /L20\b/i.test(line) ? 'here' : 'machine';
+  return { wcs, mode, values: axes(line.replace(/G10|L20|L2\b|P\s*\d/gi, '')) };
 }

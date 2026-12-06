@@ -83,6 +83,8 @@ export interface WorkspaceState {
   activeProbeId?: string | null;
   /** The material library (editable under Tools → Materials). */
   materials?: Material[];
+  /** The usual X/Y work zero as machine coordinates, restored after homing. */
+  savedZero?: { x: number; y: number; savedAt: string } | null;
 }
 
 export interface SimState {

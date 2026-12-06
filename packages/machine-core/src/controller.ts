@@ -501,6 +501,57 @@ export class MachineController {
     });
   }
 
+  /**
+   * Sets the X/Y work zero at saved machine coordinates, without moving: the operator's usual
+   * zero after homing. Needs X/Y homed (the machine coordinates are only meaningful then) and an
+   * idle machine. Z is not touched: it follows the tool, so it is referenced by touching off.
+   */
+  async restoreWorkZero(ctx: CommandContext, machine: { x: number; y: number }): Promise<void> {
+    this.authorize('setWorkZero', ctx);
+    if (!this.flags.xyHomed) {
+      this.reject(
+        'setWorkZero',
+        'NOT_READY',
+        'Home X/Y first: a saved zero is a machine position and means nothing before homing',
+        ctx.actor,
+      );
+    }
+    if (!Number.isFinite(machine.x) || !Number.isFinite(machine.y)) {
+      this.reject('setWorkZero', 'INVALID_REQUEST', 'Invalid saved zero', ctx.actor);
+    }
+    const env = workingEnvelope(this.profile);
+    if (
+      machine.x < env.X.min ||
+      machine.x > env.X.max ||
+      machine.y < env.Y.min ||
+      machine.y > env.Y.max
+    ) {
+      this.reject(
+        'setWorkZero',
+        'OUT_OF_ENVELOPE',
+        `The saved zero (X ${machine.x}, Y ${machine.y}) lies outside the machine travel`,
+        ctx.actor,
+      );
+    }
+    return this.serialize(
+      'setWorkZero',
+      ctx,
+      async () => {
+        await this.adapter.setWorkOffset({
+          wcs: this.activeWcs,
+          values: { X: machine.x, Y: machine.y },
+          mode: 'machine',
+        });
+        this.xZeroed = this.yZeroed = true;
+        this.flags.workOffsetValid = true;
+        this.workOffsetId = ++this.referenceSeq;
+        this.adapter.requestStatus();
+        this.emit();
+      },
+      { restoredMachineX: machine.x, restoredMachineY: machine.y },
+    );
+  }
+
   feedHold(ctx: CommandContext): void {
     this.authorize('feedHold', ctx);
     this.adapter.feedHold();

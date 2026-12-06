@@ -214,7 +214,9 @@ export class FakeMachineAdapter implements MachineAdapter {
       throw new AdapterCommandError('Fake adapter supports G54 only', 'error');
     for (const axis of AXES) {
       const value = request.values[axis];
-      if (value !== undefined) this.wco[axisKey(axis)] = this.mpos[axisKey(axis)] - value;
+      if (value === undefined) continue;
+      this.wco[axisKey(axis)] =
+        request.mode === 'machine' ? value : this.mpos[axisKey(axis)] - value;
     }
   }
 

@@ -91,6 +91,12 @@ export type WorkCoordinateSystemId = 'G54' | 'G55' | 'G56' | 'G57' | 'G58' | 'G5
 export interface WorkOffsetRequest {
   wcs: WorkCoordinateSystemId;
   values: Partial<Record<Axis, number>>;
+  /**
+   * `here` (default): the current position gets these work coordinates (`G10 L20`).
+   * `machine`: the origin of the work coordinate system lies at these machine coordinates
+   * (`G10 L2`); the machine does not move and needs a known position.
+   */
+  mode?: 'here' | 'machine';
 }
 
 /** GRBL feed override real-time commands (0x90–0x94). */

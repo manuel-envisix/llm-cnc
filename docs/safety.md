@@ -134,6 +134,12 @@ The UI must never label a software control as "Emergency stop".
   makes the device available for the operator to connect.
 - Changing operating mode or serial port invalidates pending and approved jobs. Tool and touch-plate
   records are scoped to the selected live port or simulator.
+- A saved X/Y work zero (`save_work_zero`) is kept as machine coordinates per machine.
+  `restore_work_zero` (`guarded`) sets it again after homing with `G10 L2`, without moving. It
+  needs X/Y homed (before that, machine coordinates mean nothing), an idle machine and a saved
+  position inside the travel. It is right only while the workpiece lies where it did when the zero
+  was saved: the operator confirms that by pressing the button, and the set offset changes the
+  execution context, so earlier approvals become invalid. Z is not restored.
 - Manual Z zero requires an installed tool, a fresh idle position, and the operator's explicit
   confirmation that the tool tip is at the intended work Z zero. It writes the work offset.
 - Tests and CI never use hardware mode; a test helper asserts this.

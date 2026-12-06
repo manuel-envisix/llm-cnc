@@ -195,6 +195,16 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Open: engraving pockets with a flat tool still lift between rings; the lift between shapes
   still goes to the safe height.
 
+### B-25 Saved X/Y work zero — done
+- Prepare → "Save as default" keeps the current X/Y work zero as machine coordinates (per machine:
+  live port or simulator); "Restore saved zero" sets it again after homing without moving
+  (`G10 L2`). "Forget" clears it. Z stays a separate step (touch off or probe).
+- Actions `save_work_zero` (`write`, `clear: true` to forget) and `restore_work_zero`
+  (`guarded`). Needs homed X/Y and an idle machine; refused outside the travel.
+- Acceptance: `apps/server/src/saved-zero.test.ts`.
+- Open: the workpiece must lie where it did; a fixture or stop block that makes this repeatable
+  is the operator's job.
+
 ## P2 — Hardware fidelity and diagnostics
 
 ### B-10 GRBL session recorder and replay — done (real-machine fixture pending, open question S5)

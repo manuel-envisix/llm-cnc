@@ -865,6 +865,31 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
         position: machineStatus(),
       };
     },
+    save_work_zero: ({ clear }) => {
+      if (clear) {
+        workspace.clearSavedZero();
+        return { savedZero: null };
+      }
+      const snapshot = controller.getSnapshot();
+      const wco = snapshot.status?.wco;
+      if (!snapshot.flags.workOffsetValid || !snapshot.flags.xyHomed || !wco) {
+        throw new ActionError(
+          'WORK_ZERO_NOT_SET',
+          'Home X/Y and set the X/Y work zero first; then it can be saved as the default',
+          409,
+        );
+      }
+      // The G54 origin in machine coordinates equals the work offset.
+      return { savedZero: workspace.saveZero({ x: wco.x, y: wco.y }) };
+    },
+    restore_work_zero: async (_args, actor) => {
+      const saved = workspace.getSavedZero();
+      if (!saved) {
+        throw new ActionError('NO_SAVED_ZERO', 'No work zero is saved yet', 409);
+      }
+      await controller.restoreWorkZero(cmd(actor), { x: saved.x, y: saved.y });
+      return { restored: saved };
+    },
     set_work_zero: async ({ axes }, actor) => {
       if (axes.includes('Z')) {
         const snapshot = controller.getSnapshot();

@@ -459,7 +459,11 @@ export class SimulatedMachineAdapter implements MachineAdapter {
     const current = { ...(this.wcoTable.get(request.wcs) ?? ZERO) };
     for (const axis of AXES) {
       const value = request.values[axis];
-      if (value !== undefined) current[axisKey(axis)] = this.grbl[axisKey(axis)] - value;
+      if (value === undefined) continue;
+      // 'machine': the origin lies at that machine coordinate; otherwise the current position
+      // gets that work coordinate.
+      current[axisKey(axis)] =
+        request.mode === 'machine' ? value : this.grbl[axisKey(axis)] - value;
     }
     this.wcoTable.set(request.wcs, current);
   }

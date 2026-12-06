@@ -133,6 +133,7 @@ export function SetupPanel() {
             Zero X/Y
           </Button>
         </Step>
+        <SavedZero state={state} idle={idle} />
         <ZReference
           key={state.mode === 'hardware' ? `live:${state.live.serialPort}` : 'simulation'}
           state={state}
@@ -371,5 +372,59 @@ function ToolSetter({ state, available }: { state: ServerState; available: boole
         The tool travels at its current height: raise it above clamps and the stock first.
       </p>
     </div>
+  );
+}
+
+/**
+ * The usual X/Y work zero, kept as machine coordinates: after homing, one click sets it again
+ * without moving. Only valid while the workpiece lies where it did when the zero was saved.
+ */
+function SavedZero({ state, idle }: { state: ServerState; idle: boolean }) {
+  const { act } = useStore();
+  const saved = state.workspace.savedZero ?? null;
+  const m = state.machine;
+  const homed = m.flags.xyHomed;
+  return (
+    <li
+      className="flex flex-wrap items-center gap-x-2 gap-y-1 pb-1 pl-6 text-xs text-muted-foreground"
+      data-testid="saved-zero"
+    >
+      <span className="font-mono">
+        {saved ? `Saved zero: X ${saved.x.toFixed(2)}  Y ${saved.y.toFixed(2)}` : 'No default zero saved'}
+      </span>
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-6"
+        disabled={!idle || !homed || !saved}
+        onClick={() => act(() => api.action('restore_work_zero'), 'X/Y work zero restored')}
+        title={
+          homed
+            ? 'Set the saved X/Y zero again without moving. Only right if the workpiece did not move.'
+            : 'Home X/Y first'
+        }
+      >
+        Restore saved zero
+      </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-6"
+        disabled={!idle || !homed || !m.flags.workOffsetValid}
+        onClick={() => act(() => api.action('save_work_zero', {}), 'Work zero saved as default')}
+        title="Keep the current X/Y zero as the default for this machine"
+      >
+        Save as default
+      </Button>
+      {saved && (
+        <button
+          type="button"
+          className="underline hover:text-foreground"
+          onClick={() => act(() => api.action('save_work_zero', { clear: true }))}
+        >
+          Forget
+        </button>
+      )}
+    </li>
   );
 }

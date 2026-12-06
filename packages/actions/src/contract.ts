@@ -484,6 +484,22 @@ export const ACTIONS = {
       feedRateMmPerMin: z.number().positive().max(5000).optional(),
     }),
   }),
+  save_work_zero: action({
+    name: 'save_work_zero',
+    title: 'Save work zero',
+    description:
+      'Keep the current X/Y work zero as the default for this machine (stored as machine coordinates). Needs a valid X/Y work zero. After homing, restore_work_zero sets it again without moving. clear: true forgets the saved zero.',
+    safety: 'write',
+    schema: z.object({ clear: z.boolean().optional() }),
+  }),
+  restore_work_zero: action({
+    name: 'restore_work_zero',
+    title: 'Restore work zero',
+    description:
+      'Set the X/Y work zero at the saved default (machine coordinates) without moving the machine. Needs X/Y homed and an idle machine. Valid only if the workpiece still lies where it did when the zero was saved. Z stays unreferenced: touch off or probe it afterwards.',
+    safety: 'guarded',
+    schema: z.object({}),
+  }),
   set_work_zero: action({
     name: 'set_work_zero',
     title: 'Set work zero',

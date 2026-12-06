@@ -130,6 +130,15 @@ export interface WorkspaceState {
   activeProbeId: string | null;
   /** The material library (names and starting values for tool rows). */
   materials: Material[];
+  /** The operator's usual X/Y work zero (machine coordinates), restored after homing. */
+  savedZero: SavedZero | null;
+}
+
+/** An X/Y work zero kept as machine coordinates; valid only after homing, same workpiece place. */
+export interface SavedZero {
+  x: number;
+  y: number;
+  savedAt: string;
 }
 
 /** Workpiece setup, tool library, installed tool and touch plate — shared by UI, AI and MCP. */
@@ -137,6 +146,7 @@ export class WorkspaceService {
   private readonly installedToolKey: string;
   private readonly touchPlateKey: string;
   private readonly activeProbeKey: string;
+  private readonly savedZeroKey: string;
 
   constructor(
     private readonly store: Store,
@@ -150,6 +160,7 @@ export class WorkspaceService {
     this.installedToolKey = `${scope}.installedTool`;
     this.touchPlateKey = `${scope}.touchPlateThicknessMm`;
     this.activeProbeKey = `${scope}.activeProbe`;
+    this.savedZeroKey = `${scope}.savedZero`;
     // Default tools are seeded once; the operator may change or delete them afterwards.
     if (!this.store.getSetting<boolean>(KEYS.toolsSeeded)) {
       for (const tool of DEFAULT_TOOLS) {
@@ -204,7 +215,28 @@ export class WorkspaceService {
       probes: this.listProbes(),
       activeProbeId: this.getActiveProbe()?.id ?? null,
       materials: this.listMaterials(),
+      savedZero: this.getSavedZero(),
     };
+  }
+
+  // ---- saved work zero --------------------------------------------------------------------
+
+  getSavedZero(): SavedZero | null {
+    const z = this.store.getSetting<SavedZero>(this.savedZeroKey);
+    return z && Number.isFinite(z.x) && Number.isFinite(z.y) ? z : null;
+  }
+
+  /** Keeps the current X/Y work zero (the G54 origin in machine coordinates) as the default. */
+  saveZero(origin: { x: number; y: number }): SavedZero {
+    const saved: SavedZero = { x: origin.x, y: origin.y, savedAt: new Date().toISOString() };
+    this.store.setSetting(this.savedZeroKey, saved);
+    this.publish();
+    return saved;
+  }
+
+  clearSavedZero(): void {
+    this.store.setSetting(this.savedZeroKey, null);
+    this.publish();
   }
 
   // ---- material library -------------------------------------------------------------------
