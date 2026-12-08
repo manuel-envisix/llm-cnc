@@ -250,7 +250,18 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   Rounded tabs are optional. Automatic tabs place tabs by distance. A click near a tab removes it.
 - Acceptance: `packages/cam/src/estlcam-parity.test.ts`, `apps/server/src/scenarios.test.ts`
   (autoTabs, rampAngleDeg, round), `apps/server/src/zero-and-tabs.test.ts` (tab top).
-- Open: compare a regenerated Spielfiguren job with the Estlcam export (C7).
+- Compared with the Estlcam export of the Spielfiguren (C7): same depth steps and tab top.
+
+### B-31 Further Estlcam CAM functions — done
+- Holes and inner cut-outs of all parts before any part is released.
+- Finishing allowance with one finishing pass at full depth, per job and per object.
+- Pockets and holes enter on a ramp that winds down; contours with tabs ramp too.
+- Island mode, lead-in point, mirror, scale and tile of the selection, mirrored stamps.
+- Feed override warning above 100 % while the running job cuts deep passes.
+- Acceptance: `packages/cam/src/estlcam-parity.test.ts`, `packages/cam/src/generate.test.ts`
+  (mirror, scale), `apps/agent/app/envisix/components/cam/transform.test.ts`,
+  `apps/server/src/feed-override.test.ts`.
+- Open: open manual engraving (C4), helical and thread drilling, Ref point, Kacheln (C8).
 
 ## P2 — Hardware fidelity and diagnostics
 

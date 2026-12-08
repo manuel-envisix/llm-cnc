@@ -108,3 +108,28 @@ had. They now work the same way.
 Existing jobs keep their stored G-code. A new revision of a job with tabs has a tab top that is
 lower by the cut into the spoilboard.
 
+## Amendment 2026-12-08: cut order, finishing, ramps, islands, lead-in, placements
+
+The second round follows the same Estlcam traces:
+
+- Order: the holes of all parts and the cut-outs inside a part run before any outer contour
+  releases a part. Before, each part was finished before the next began.
+- Finishing (`finishMm`, per object in `shapeSettings`, Estlcam "Schlichten"): the walls of
+  parts, cut-outs, holes and pockets are roughed `finishMm` away from the line. One pass at full
+  depth then cuts them to size, with the tabs.
+- Ramps: the innermost ring of each depth of a pocket or hole ramps down from the depth cleared
+  before and winds round as often as the plunge angle needs. Contours with tabs ramp too. A ramp
+  never runs over a tab below its top, and a deeper pass never starts on a tab.
+- Islands (mode `island`, Estlcam "Insel"): the shape is not cut, and pockets and V-carves around
+  it leave it standing.
+- Lead-in point (`leadPoints`, Estlcam "Anfahrpunkt"): the tool goes down at that point and cuts
+  straight to the start of the nearest contour of the shape, on every pass. The page takes two
+  clicks: the start on the contour, then the plunge point.
+- Placement (`layout`): besides move and turn, `mirror` flips a shape left to right before the
+  turn, and `scale` sizes it about its centre. Top to bottom is a mirror plus 180°. The Select
+  flyout has Mirror, Scale and Tile for the selection; the stamp can mirror its copies.
+  Tile repeats the selection in columns and rows. Estlcam's Kacheln splits a job that is larger
+  than the machine into tiles; that is not built (open question C8).
+
+The comparison with the Estlcam export of the Spielfiguren (open question C7) found the same
+depth steps and tab top, and a cut length within 1.1 %.
