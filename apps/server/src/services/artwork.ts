@@ -78,6 +78,8 @@ export interface StagedArtwork {
   leadInMm?: number | null;
   /** Start of the contours of a shape (shape index to one drawing point). */
   startPoints?: Record<string, [number, number][]> | null;
+  /** Lead-in point of the contours of a shape (Estlcam "Anfahrpunkt"). */
+  leadPoints?: Record<string, [number, number][]> | null;
   /** Cutting order of parts and cut-outs, as shape indexes (CAM-02). */
   partOrder?: number[] | null;
   /** Jobs per tool group when a drawing is cut as several jobs. */
@@ -375,6 +377,7 @@ export class ArtworkService {
       arcs?: boolean | undefined;
       leadInMm?: number | undefined;
       startPoints?: Record<string, [number, number][]> | undefined;
+      leadPoints?: Record<string, [number, number][]> | undefined;
       partOrder?: number[] | undefined;
       tabPoints?: Record<string, [number, number][]> | undefined;
       copies?: AddedShape[] | undefined;
@@ -413,6 +416,14 @@ export class ArtworkService {
       }
       item.startPoints = next;
     }
+    if (change.leadPoints !== undefined) {
+      const next = { ...(item.leadPoints ?? {}) };
+      for (const [shape, points] of Object.entries(change.leadPoints)) {
+        if (points.length === 0) delete next[shape];
+        else next[shape] = points;
+      }
+      item.leadPoints = next;
+    }
     if (change.tabPoints !== undefined) {
       const next = { ...(item.tabPoints ?? {}) };
       for (const [shape, points] of Object.entries(change.tabPoints)) {
@@ -447,6 +458,7 @@ export class ArtworkService {
       if (item.widthMm !== change.widthMm && change.tabPoints === undefined) item.tabPoints = {};
       if (item.widthMm !== change.widthMm && change.startPoints === undefined)
         item.startPoints = {};
+      if (item.widthMm !== change.widthMm && change.leadPoints === undefined) item.leadPoints = {};
       item.widthMm = change.widthMm;
     }
     const { geometry, analysis, modes } = this.analyze(item, stock, tool);
@@ -692,6 +704,7 @@ export class ArtworkService {
       arcs: item.arcs ?? false,
       leadInMm: item.leadInMm ?? 0,
       startPoints: item.startPoints ?? {},
+      leadPoints: item.leadPoints ?? {},
       partOrder: this.partOrder(item, modes),
       tabPoints: item.tabPoints ?? {},
       /**
@@ -837,6 +850,7 @@ export class ArtworkService {
           partOrder: this.partOrder(item, modes),
           tabPoints: item.tabPoints ?? {},
           startPoints: item.startPoints ?? {},
+          leadPoints: item.leadPoints ?? {},
           copies: item.copies ?? [],
           layout: item.layout ?? {},
           ...(placement ? { placement, zeroOnDrawing: true } : {}),

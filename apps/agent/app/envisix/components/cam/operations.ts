@@ -389,10 +389,9 @@ export const PALETTE: readonly PaletteTool[] = [
     id: 'lead-in',
     label: 'Lead-in point',
     estlcam: 'Anfahrpunkt',
-    hint: 'Where the tool enters the contour from outside.',
+    hint: 'Two clicks: first the start on the contour, then where the tool goes down (in the waste or a drilled hole). It cuts straight from there to the start.',
     icon: LogIn,
     kind: 'place',
-    status: 'planned',
   }),
   path({
     id: 'overcut',

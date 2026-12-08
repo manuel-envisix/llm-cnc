@@ -148,6 +148,11 @@ export const OperationSchema = z.discriminatedUnion('type', [
     startPoints: z
       .record(z.string(), z.array(z.tuple([z.number(), z.number()])).max(1))
       .default({}),
+    /**
+     * Lead-in point per shape index (Estlcam "Anfahrpunkt"): the tool goes down there and cuts
+     * straight to the start of the contour. One point in drawing coordinates.
+     */
+    leadPoints: z.record(z.string(), z.array(z.tuple([z.number(), z.number()])).max(1)).default({}),
     /** Tab centres placed by hand, by shape index: points in drawing coordinates (mm, Y up). */
     tabPoints: z.record(z.string(), z.array(z.tuple([z.number(), z.number()])).max(50)).default({}),
     stepoverPercent: z.number().min(10).max(90).default(40),

@@ -418,3 +418,33 @@ describe('islands (Insel)', () => {
     expect(crosses(paths)).toBe(false);
   });
 });
+
+describe('lead-in point (Anfahrpunkt)', () => {
+  it('plunges at the lead-in point and cuts straight to the chosen start', () => {
+    const op = (extra: Record<string, unknown>) =>
+      generateJob(
+        job([
+          {
+            type: 'engrave-artwork',
+            svg: `<svg>${square(0, 0, 40)}</svg>`,
+            widthMm: 40,
+            depthMm: 1,
+            regionModes: ['part'],
+            tabs: { count: 0, widthMm: 6, heightMm: 3 },
+            placement: { anchor: 'point', xMm: 60, yMm: 60 },
+            ...extra,
+          },
+        ]),
+      );
+    // The square spans 40..80 in work coordinates; the outside contour runs 1.5 mm outside.
+    const r = op({ startPoints: { '0': [[20, -1.5]] }, leadPoints: { '0': [[20, -6]] } });
+    expect(r.ok).toBe(true);
+    expect(hasErrors(interpret(r.gcode))).toBe(false);
+    const at = r.gcode.indexOf('G0 X60 Y34');
+    expect(at).toBeGreaterThan(0);
+    expect(r.gcode[at + 1]).toMatch(/^G1 Z-3 /);
+    expect(r.gcode[at + 2]).toMatch(/^G1 X60 Y38.5 /);
+    // Every pass comes in from the lead-in point.
+    expect(r.gcode.filter((l) => l === 'G0 X60 Y34')).toHaveLength(4);
+  });
+});

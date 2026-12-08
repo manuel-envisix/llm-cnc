@@ -205,6 +205,10 @@ export interface ArtworkPath {
   finish?: boolean;
   /** Innermost ring of a depth of a pocket or hole: the tool enters there on a spiral ramp. */
   entryRamp?: boolean;
+  /** The shape the path belongs to (contours that take a start or lead-in point). */
+  region?: number;
+  /** Lead-in point: plunge here, then cut straight to the start of the contour. */
+  leadFrom?: Pt;
   /** Depth cleared by the pass before (the ramp starts there). */
   rampFromMm?: number;
   /** A drilled hole: one point, pecked (CAM-05). */
@@ -516,6 +520,11 @@ export interface ArtworkCutOptions {
   finishMm?: number;
   /** Finishing allowance per shape index; missing ones use `finishMm`. */
   regionFinishMm?: Readonly<Record<number, number>>;
+  /**
+   * Lead-in points (Estlcam "Anfahrpunkt"), by shape index: the tool goes down there and cuts
+   * straight to the start of the shape's contour nearest to the point.
+   */
+  leadPoints?: Readonly<Record<number, readonly Pt[]>>;
 }
 
 /** The finishing allowance of a shape: its own, its source's (copies), or the job's. */
@@ -644,6 +653,7 @@ export function artworkToolpaths(
           depthMm,
           stage: base,
           singlePass: false,
+          region: region.index,
           ...(start ? { fixedStart: true } : {}),
         });
       }
@@ -757,6 +767,32 @@ export function artworkToolpaths(
         });
       }
     }
+  }
+  // Lead-in points: the contour of the shape whose start lies nearest to the point takes it; it
+  // starts at the point of the contour nearest to the lead-in point unless a start was chosen.
+  for (const [key, points] of Object.entries(options.leadPoints ?? {})) {
+    const at = points[0];
+    if (!at) continue;
+    const own = paths.filter((p) => p.region === Number(key) && p.closed && !p.finish);
+    const pick = own.reduce<ArtworkPath | undefined>((best, p) => {
+      const d = (q: ArtworkPath) => Math.hypot(q.points[0]![0] - at[0], q.points[0]![1] - at[1]);
+      return !best || d(p) < d(best) ? p : best;
+    }, undefined);
+    if (!pick) continue;
+    if (!pick.fixedStart) {
+      const turned = startLoopAt(pick.points, at);
+      if (pick.tabs) {
+        const length = pathLength(pick.points);
+        const s = arcPositionOf(pick.points, at);
+        pick.tabs = pick.tabs.map(([a, b]): [number, number] => {
+          const from = (((a - s) % length) + length) % length;
+          return [from, from + (b - a)];
+        });
+      }
+      pick.points = turned;
+      pick.fixedStart = true;
+    }
+    pick.leadFrom = [at[0], at[1]];
   }
   return { paths, diagnostics };
 }
@@ -978,6 +1014,7 @@ function cutOut(
       stage: (releases ? releaseStage : stage) + order + (finishing ? 1 : 0),
       singlePass: finishing,
       through: true,
+      region: region.index,
       ...(finishing ? { finish: true } : {}),
       ...(start ? { fixedStart: true } : {}),
       ...(holds ? withTabs(loop) : {}),

@@ -40,6 +40,8 @@ export interface CutPath {
   finish?: boolean;
   /** First ring of a depth of a pocket or hole: with a ramp set it enters on a spiral. */
   entryRamp?: boolean;
+  /** Lead-in point (Estlcam "Anfahrpunkt"): plunge here, then cut straight to the start. */
+  leadFrom?: Point2;
   /** Depth already cleared above this ring (the pass before): the ramp starts there. */
   rampFromMm?: number;
   /** Where the tool runs relative to the closed loop it follows; used for the cut direction. */
@@ -321,6 +323,9 @@ function operationPaths(
           ]),
         ),
         partOrder: op.partOrder,
+        leadPoints: Object.fromEntries(
+          Object.entries(op.leadPoints).map(([k, v]) => [Number(k), v as Point2[]]),
+        ),
         finishMm: op.finishMm,
         regionFinishMm: Object.fromEntries(
           Object.entries(op.regionFinishMm).map(([k, v]) => [Number(k), v]),
@@ -350,6 +355,9 @@ function operationPaths(
         ...(p.fixedStart ? { fixedStart: true } : {}),
         ...(p.finish ? { finish: true } : {}),
         ...(p.entryRamp ? { entryRamp: true } : {}),
+        ...(p.leadFrom
+          ? { leadFrom: [p.leadFrom[0] + origin.x, p.leadFrom[1] + origin.y] as Point2 }
+          : {}),
         ...(p.rampFromMm !== undefined ? { rampFromMm: p.rampFromMm } : {}),
         ...(p.clearArea
           ? {
@@ -771,8 +779,13 @@ export function generateJob(input: MachiningSpecInput): CamResult {
     // Contours cut in steps ramp; so does the first ring of each depth of a pocket or hole
     // (Estlcam enters a pocket on a spiral instead of plunging).
     const canRamp =
-      rampOn && path.closed && !path.drill && (!path.singlePass || path.entryRamp === true);
-    const leadPoint = canRamp || joined ? null : leadInPoint(path, cutting.leadInMm);
+      rampOn &&
+      path.closed &&
+      !path.drill &&
+      !path.leadFrom &&
+      (!path.singlePass || path.entryRamp === true);
+    const leadPoint =
+      path.leadFrom ?? (canRamp || joined ? null : leadInPoint(path, cutting.leadInMm));
     /** Tab intervals on `pts` as it turns from pass to pass. */
     let tabsNow = path.tabs;
     const total = path.closed ? pathLength(pts) : 0;
@@ -867,7 +880,7 @@ export function generateJob(input: MachiningSpecInput): CamResult {
         lines.push(`G0 X${fmt(leadPoint[0])} Y${fmt(leadPoint[1])}`);
         lines.push(`G1 Z${fmt(-level)} F${fmt(cutting.plungeRateMmPerMin)}`);
         lines.push(`G1 X${fmt(here[0])} Y${fmt(here[1])} F${fmt(cutting.feedRateMmPerMin)}`);
-        cutLength += cutting.leadInMm;
+        cutLength += dist(leadPoint, here);
         plungeLength += level - previousDepth + (previousDepth === 0 ? Math.min(1, safe) : 0);
       } else if (joined && Math.abs(level - previousDepth) < 1e-9) {
         // Same depth as the ring before: already there.

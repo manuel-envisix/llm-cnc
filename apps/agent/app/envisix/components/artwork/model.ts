@@ -99,6 +99,8 @@ export interface Artwork {
   arcs: boolean;
   leadInMm: number;
   startPoints: Record<string, [number, number][]>;
+  /** Lead-in point per shape (Estlcam Anfahrpunkt). */
+  leadPoints?: Record<string, [number, number][]>;
   partOrder: number[];
   /** Added shapes: a drawing shape index (a copy) or a drawn contour; shape N + k. */
   copies: AddedShape[];

@@ -708,6 +708,12 @@ export const ACTIONS = {
         .record(z.string().min(1).max(8), z.array(z.tuple([z.number(), z.number()])).max(1))
         .optional(),
       partOrder: z.array(z.number().int().min(0)).max(2000).optional(),
+      leadPoints: z
+        .record(z.string().min(1).max(8), z.array(z.tuple([z.number(), z.number()])).max(1))
+        .optional()
+        .describe(
+          'Lead-in point per shape (Estlcam Anfahrpunkt), {"<shape index>": [[x, y]]} in drawing mm: the tool goes down there, away from the line, and cuts straight to the start of the contour nearest to it (set the start with startPoints). An empty list removes it. Use it to enter through a drilled hole or from outside the material.',
+        ),
       copies: z.array(AddedShapeSchema).max(100).optional(),
       layout: z
         .record(

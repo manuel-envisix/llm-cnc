@@ -55,6 +55,9 @@ export function CamWorkbench() {
   const [arrange, setArrange] = useState(false);
   const [jobOpen, setJobOpen] = useState(false);
   const [grid, setGrid] = useState(0);
+  /** Lead-in point (Estlcam two clicks): the shape whose start was clicked, waiting for the plunge point. */
+  const [leadShape, setLeadShape] = useState<number | null>(null);
+  useEffect(() => setLeadShape(null), [activeId]);
   const toolpath = useToolpath(model.revisionId, showPath, data);
   const active = toolById(activeId);
   const draw = useDrawTools({
@@ -212,7 +215,13 @@ export function CamWorkbench() {
       void update({ originPoint: [x, y] });
       return;
     }
-    const starting = activeId === 'start';
+    if (activeId === 'lead-in' && leadShape !== null) {
+      // Second click: where the tool goes down.
+      void update({ leadPoints: { [leadShape]: [[x, y]] } });
+      setLeadShape(null);
+      return;
+    }
+    const starting = activeId === 'start' || activeId === 'lead-in';
     const hit = data.shapes
       .filter(
         (s) =>
@@ -228,6 +237,12 @@ export function CamWorkbench() {
           (b.bounds[2] - b.bounds[0]) * (b.bounds[3] - b.bounds[1]),
       )[0];
     if (!hit) return;
+    if (activeId === 'lead-in') {
+      // First click: the start on the contour.
+      void update({ startPoints: { [hit.index]: [[x, y]] } });
+      setLeadShape(hit.index);
+      return;
+    }
     if (starting) return void update({ startPoints: { [hit.index]: [[x, y]] } });
     // Estlcam (Add_Anbindung): a click within twice the tab length of a tab removes it.
     const points = tabPointsOf(hit.index);
@@ -272,6 +287,7 @@ export function CamWorkbench() {
 
   const escape = () => {
     if (jobOpen) return setJobOpen(false);
+    if (leadShape !== null) return setLeadShape(null);
     if (draw.cancel()) return;
     if (activeId !== 'select') {
       setActiveId('select');
@@ -409,6 +425,9 @@ export function CamWorkbench() {
           <span className="font-semibold">{active.label}:</span>
           <span className="truncate text-muted-foreground">
             {draw.status ??
+              (leadShape !== null
+                ? 'Now click where the tool goes down (in the waste or a drilled hole). Escape cancels.'
+                : null) ??
               (hovered
               ? `${hovered.label}, ${hovered.mode === 'skip' ? 'no operation' : MODE_LABEL[hovered.mode]}${
                   active.kind === 'assign' && active.mode && active.mode !== hovered.mode
