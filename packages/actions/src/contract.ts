@@ -597,7 +597,7 @@ export const ACTIONS = {
     name: 'set_feed_override',
     title: 'Feed override',
     description:
-      'Set the feed override (10–200 %): either to a value (percent) or by a change from the current value (deltaPercent, for example 10 or -10). A change is computed on the server from the override it knows, so it stays right while the displayed value lags. The feed steps there directly and never dips to 100 % on the way.',
+      'Set the feed override (10–200 %): either to a value (percent) or by a change from the current value (deltaPercent, for example 10 or -10). A change is computed on the server from the override it knows, so it stays right while the displayed value lags. The feed steps there directly and never dips to 100 % on the way. warning is set when the override is above 100 % while the running job cuts deep passes (depth per pass at least half the tool diameter); tell the operator.',
     safety: 'guarded',
     schema: z
       .object({

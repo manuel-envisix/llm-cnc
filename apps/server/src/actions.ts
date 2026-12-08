@@ -18,6 +18,7 @@ import {
 import {
   APP_NAME,
   compareProfileWithGrblSettings,
+  feedOverrideWarning,
   workingEnvelope,
   type Axis,
 } from '@envisix/shared';
@@ -457,6 +458,7 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
     const exec = jobs.currentExecution();
     return {
       mode: runtime.mode,
+      feedWarning: feedOverrideWarning(s.feedOverridePercent, jobs.runningCut()),
       armed: runtime.armed,
       state: s.state,
       ready: s.ready,
@@ -1071,7 +1073,8 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
     set_feed_override: ({ percent, deltaPercent }, actor) => {
       if (percent !== undefined) controller.setFeedOverride(cmd(actor), percent);
       else controller.adjustFeedOverride(cmd(actor), deltaPercent!);
-      return { percent: controller.getSnapshot().feedOverridePercent };
+      const now = controller.getSnapshot().feedOverridePercent;
+      return { percent: now, warning: feedOverrideWarning(now, jobs.runningCut()) };
     },
     console_command: async ({ line }, actor) => {
       hub.publish({ type: 'console', line, direction: 'out' });

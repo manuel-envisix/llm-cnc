@@ -1,4 +1,5 @@
-import { Hand, Minus, OctagonX, Pause, Play, Plus, RotateCcw } from 'lucide-react';
+import { feedOverrideWarning } from '@envisix/shared';
+import { Hand, Minus, OctagonX, Pause, Play, Plus, RotateCcw, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/envisix/components/ui/button';
 import { api } from '@/envisix/lib/api';
@@ -72,6 +73,9 @@ export function ExecutionBar() {
   // whenever the machine is connected, and above all while a job runs, whatever state GRBL reports.
   const canStop = Boolean(connected) || active || Boolean(program);
   const now = useNow(active);
+  const cut = useRunningCut(active ? exec : null);
+  const feedPercent = m?.feedOverridePercent ?? m?.status?.overrides.feed ?? 100;
+  const feedWarning = feedOverrideWarning(feedPercent, cut);
 
   // A click shows at once what it asked for, until the machine reports the new state.
   const [pending, setPending] = useState<{ kind: Pending; since: number } | null>(null);
@@ -236,11 +240,20 @@ export function ExecutionBar() {
             <RotateCcw /> Reset
           </Button>
           <FeedOverride
-            current={m?.feedOverridePercent ?? m?.status?.overrides.feed ?? 100}
+            current={feedPercent}
             disabled={!connected}
             onChange={(delta) => act(() => api.action('set_feed_override', { deltaPercent: delta }))}
           />
         </div>
+        {feedWarning && (
+          <span
+            role="status"
+            className="flex items-center gap-1 text-[11px] text-amber-700"
+            data-testid="feed-warning"
+          >
+            <TriangleAlert className="size-3.5 shrink-0" /> {feedWarning}
+          </span>
+        )}
         <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
           <Hand className="size-3.5" /> Emergency: the physical E-stop on the machine. Software stop
           is not an emergency stop.
@@ -248,6 +261,40 @@ export function ExecutionBar() {
       </div>
     </section>
   );
+}
+
+type RunningCut = { toolType: string; diameterMm: number; depthPerPassMm: number };
+
+/** Tool and depth per pass of the running job, read once per revision from its spec. */
+function useRunningCut(exec: { jobId: string; revisionId: string } | null | undefined) {
+  const [cut, setCut] = useState<{ revisionId: string; cut: RunningCut | null } | null>(null);
+  const revisionId = exec?.revisionId ?? null;
+  const jobId = exec?.jobId ?? null;
+  useEffect(() => {
+    if (!revisionId || !jobId || cut?.revisionId === revisionId) return;
+    let live = true;
+    void api
+      .action<{
+        spec: { tool?: { type?: string; diameterMm?: number }; cutting?: { depthPerPassMm?: number } } | null;
+      }>('get_job', { jobId })
+      .then((job) => {
+        const d = job.spec?.tool?.diameterMm;
+        const depth = job.spec?.cutting?.depthPerPassMm;
+        if (live)
+          setCut({
+            revisionId,
+            cut:
+              typeof d === 'number' && typeof depth === 'number'
+                ? { toolType: job.spec?.tool?.type ?? 'flat-end-mill', diameterMm: d, depthPerPassMm: depth }
+                : null,
+          });
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [revisionId, jobId, cut?.revisionId]);
+  return revisionId && cut?.revisionId === revisionId ? cut.cut : null;
 }
 
 function FeedOverride({

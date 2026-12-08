@@ -625,6 +625,26 @@ export class JobService {
     return this.activeExecution ? this.store.getExecution(this.activeExecution.id) : null;
   }
 
+  /** Tool and depth per pass of the running job; null without a running job or a spec. */
+  runningCut(): { toolType: string; diameterMm: number; depthPerPassMm: number } | null {
+    const exec = this.currentExecution();
+    if (!exec || exec.status !== 'running') return null;
+    const spec = this.store.getRevision(exec.revisionId)?.spec;
+    if (!spec) return null;
+    try {
+      const s = JSON.parse(spec) as {
+        tool?: { type?: string; diameterMm?: number };
+        cutting?: { depthPerPassMm?: number };
+      };
+      const diameterMm = s.tool?.diameterMm;
+      const depthPerPassMm = s.cutting?.depthPerPassMm;
+      if (typeof diameterMm !== 'number' || typeof depthPerPassMm !== 'number') return null;
+      return { toolType: s.tool?.type ?? 'flat-end-mill', diameterMm, depthPerPassMm };
+    } catch {
+      return null;
+    }
+  }
+
   listExecutions(): ExecutionRecord[] {
     return this.store.listExecutions().slice(0, 50);
   }

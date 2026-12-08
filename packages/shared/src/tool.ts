@@ -247,3 +247,20 @@ export function presetMaterials(
     ...(p.notes ? { notes: p.notes } : {}),
   }));
 }
+
+/** Depth per pass, as a share of the tool diameter, from which a pass counts as deep. */
+export const DEEP_PASS_OF_DIAMETER = 0.5;
+
+/**
+ * Warning for a feed override above 100 % while the running job cuts deep passes (depth per
+ * pass at least half the tool diameter). The load on the tool rises with the feed; V-bits are
+ * left out, their depth follows the drawing. Null when there is nothing to warn about.
+ */
+export function feedOverrideWarning(
+  percent: number,
+  cut: { toolType: string; diameterMm: number; depthPerPassMm: number } | null,
+): string | null {
+  if (!cut || percent <= 100 || cut.toolType === 'v-bit') return null;
+  if (cut.depthPerPassMm < DEEP_PASS_OF_DIAMETER * cut.diameterMm) return null;
+  return `Feed ${percent} % on deep passes: ${cut.depthPerPassMm} mm per pass with a ${cut.diameterMm} mm tool. The load on the tool rises with the feed. Watch the cut and lower the feed if the tool chatters or the machine loses steps.`;
+}

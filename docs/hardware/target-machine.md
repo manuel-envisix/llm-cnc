@@ -89,3 +89,22 @@ $130=270    X max travel, mm
 $131=300    Y max travel, mm
 $132=100    Z max travel, mm
 ```
+
+### X travel: profile 278.5 mm, controller 270 mm
+
+The machine setup page measured the X travel at 278.5 mm and saved it in the machine profile.
+The controller still has `$130=270`. Envisix validates jobs against the profile, so jobs may use
+the measured 278.5 mm. "Compare settings" (`compare_machine_settings`) reports the difference
+until both values agree. Soft limits are off (`$20=0`), so GRBL itself does not stop at `$130`.
+`$130` only sets how far the homing cycle searches for the X switch, which is 1.5 × `$130`.
+
+Envisix never writes GRBL settings. To make both agree, the operator does this at the machine:
+
+1. Back up the settings first: `$$` in the Console, save the output (open question H9).
+2. Measure again if in doubt: home, jog X to the far end by hand in 1 mm steps, read machine X.
+   The travel is that distance plus the 5 mm pull-off (`$27`).
+3. Type `$130=278.5` in the Console. GRBL stores it in its EEPROM.
+4. Run "Compare settings" again: it must report no mismatch for X.
+5. Home again before the next job.
+
+Y is not measured yet (open question H11).
