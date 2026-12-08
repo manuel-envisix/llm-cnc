@@ -33,6 +33,21 @@ export interface Shape {
   notes: string[];
   bounds: [number, number, number, number];
   loops: [number, number][][];
+  /** Depth this object is cut to (through modes: stock plus overcut); null when not cut. */
+  depthMm?: number | null;
+  /** Where the depth comes from: its own value, the job, the stock (through) or nowhere yet. */
+  depthSource?: 'none' | 'through' | 'missing' | 'shape' | 'job';
+  /** The object's own depth (or the one of the shape it was copied from); null = job depth. */
+  ownDepthMm?: number | null;
+  /** Through modes: the tabs this part gets and its own overrides. */
+  tabs?: Tabs;
+  ownTabs?: Partial<Tabs> | null;
+}
+
+/** Per-object settings stored with the artwork (keys: shape index). */
+export interface ShapeSettings {
+  depthMm?: number;
+  tabs?: Partial<Tabs>;
 }
 
 export interface Artwork {
@@ -77,6 +92,7 @@ export interface Artwork {
   /** Every tab (hand-placed and evenly spaced): centre on the tool path, drawing coordinates. */
   tabMarks?: { region: number; x: number; y: number }[];
   depthRequired: boolean;
+  shapeSettings?: Record<string, ShapeSettings>;
   /** Job overrides; null = the tool and material setting. */
   depthPerPassMm?: number | null;
   feedRateMmPerMin?: number | null;

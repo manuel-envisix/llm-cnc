@@ -215,6 +215,15 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   command also reset to 100 % first, so the feed dipped to 100 % on each click during the job.
 - Acceptance: `packages/machine-core/src/controller.test.ts`, `apps/server/src/feed-override.test.ts`.
 
+### B-27 CAM workbench with per-object depth and tabs — done
+- The CAM page has the Estlcam layout: tool row, palette, drawing, properties of the selected
+  objects, job settings and an object list (ADR-0012). Pick an operation (Part T, Cutout A,
+  Engrave G, Pocket R, Carve C, Drill B) and click contours; Select (W) selects, Shift adds.
+- Each object can have its own depth and tabs (`shapeSettings` on `update_artwork`); copies
+  inherit them. Objects without a depth are yellow and block the job until they or the job get one.
+- Planned tools and fields show disabled in their place (`operations.ts`, `properties.ts`).
+- Acceptance: `packages/cam/src/region-settings.test.ts`, `apps/server/src/shape-settings.test.ts`.
+
 ## P2 — Hardware fidelity and diagnostics
 
 ### B-10 GRBL session recorder and replay — done (real-machine fixture pending, open question S5)

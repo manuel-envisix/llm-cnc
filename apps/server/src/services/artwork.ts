@@ -16,6 +16,25 @@ import {
 import type { ToolRecord } from '@envisix/persistence';
 import type { Workpiece } from './workspace.ts';
 
+/** Own settings of one object (shape). */
+export interface ShapeSettings {
+  depthMm?: number;
+  tabs?: Partial<TabSettings>;
+}
+
+/** What update_artwork accepts per shape: null clears a value. */
+export interface ShapeSettingsChange {
+  depthMm?: number | null | undefined;
+  tabs?:
+    | {
+        count?: number | undefined;
+        widthMm?: number | undefined;
+        heightMm?: number | undefined;
+      }
+    | null
+    | undefined;
+}
+
 /** A traced drawing waiting to become (or already backing) an engraving job. */
 export interface StagedArtwork {
   id: string;
@@ -68,6 +87,12 @@ export interface StagedArtwork {
   origin?: ArtworkOrigin | null;
   /** The clicked zero point (drawing coordinates) for origin 'point'. */
   originPoint?: [number, number] | null;
+  /**
+   * Settings of single objects (shape index → own depth and tab settings), like the properties of
+   * a CAM object. Missing values come from the job (depthMm, tabs); a copy without its own uses
+   * its source shape's.
+   */
+  shapeSettings?: Record<string, ShapeSettings> | null;
 }
 
 export type ArtworkOrigin = 'stock' | 'front-left' | 'centre' | 'point';
@@ -201,6 +226,47 @@ export class ArtworkService {
     return { ...DEFAULT_TABS, ...(item.tabs ?? {}) };
   }
 
+  /** Own depths per shape index (for the CAM). */
+  shapeDepths(item: StagedArtwork): Record<number, number> {
+    const out: Record<number, number> = {};
+    for (const [k, v] of Object.entries(item.shapeSettings ?? {})) {
+      if (typeof v.depthMm === 'number') out[Number(k)] = v.depthMm;
+    }
+    return out;
+  }
+
+  /** Own tab settings per shape index (for the CAM). */
+  shapeTabs(item: StagedArtwork): Record<number, Partial<TabSettings>> {
+    const out: Record<number, Partial<TabSettings>> = {};
+    for (const [k, v] of Object.entries(item.shapeSettings ?? {})) {
+      if (v.tabs && Object.keys(v.tabs).length > 0) out[Number(k)] = v.tabs;
+    }
+    return out;
+  }
+
+  /**
+   * Engraving shapes that have no depth: neither their own (or their source's, for copies) nor
+   * the job's. The job cannot be generated while any is left.
+   */
+  missingDepth(
+    item: StagedArtwork,
+    geometry: ArtworkGeometry,
+    modes: readonly RegionMode[],
+    jobDepth: number | null,
+  ): number[] {
+    if (jobDepth !== null) return [];
+    const own = this.shapeDepths(item);
+    return geometry.regions
+      .filter((r) => {
+        const m = modes[r.index]!;
+        if (m === 'skip' || THROUGH_MODES.includes(m)) return false;
+        return (
+          own[r.index] === undefined && (r.copyOf === undefined || own[r.copyOf] === undefined)
+        );
+      })
+      .map((r) => r.index);
+  }
+
   /** Only engraving modes need an engraving depth; parts go through the stock. */
   needsDepth(modes: readonly RegionMode[]): boolean {
     return modes.some((m) => m !== 'skip' && !THROUGH_MODES.includes(m));
@@ -291,6 +357,7 @@ export class ArtworkService {
       feedRateMmPerMin?: number | null | undefined;
       origin?: ArtworkOrigin | undefined;
       originPoint?: [number, number] | undefined;
+      shapeSettings?: Record<string, ShapeSettingsChange> | undefined;
     },
   ): void {
     if (change.name) item.name = change.name;
@@ -403,6 +470,31 @@ export class ArtworkService {
         );
       }
     }
+    if (change.shapeSettings) {
+      const settings: Record<string, ShapeSettings> = { ...(item.shapeSettings ?? {}) };
+      for (const [index, set] of Object.entries(change.shapeSettings)) {
+        const i = Number(index);
+        if (!(Number.isInteger(i) && i >= 0 && i < geometry.regions.length)) {
+          throw new ArtworkError(
+            'SHAPE_UNKNOWN',
+            `Shape ${index} does not exist (0..${geometry.regions.length - 1})`,
+          );
+        }
+        const current: ShapeSettings = { ...(settings[String(i)] ?? {}) };
+        if (set.depthMm === null) delete current.depthMm;
+        else if (set.depthMm !== undefined) current.depthMm = set.depthMm;
+        if (set.tabs === null) delete current.tabs;
+        else if (set.tabs !== undefined) {
+          const fields = Object.fromEntries(
+            Object.entries(set.tabs).filter(([, v]) => v !== undefined),
+          ) as Partial<TabSettings>;
+          current.tabs = { ...(current.tabs ?? {}), ...fields };
+        }
+        if (current.depthMm === undefined && !current.tabs) delete settings[String(i)];
+        else settings[String(i)] = current;
+      }
+      item.shapeSettings = settings;
+    }
     item.modes = next;
     this.save();
   }
@@ -464,6 +556,46 @@ export class ArtworkService {
     const { width, geometry, analysis, modes } = this.analyze(item, stock, tool);
     const depth = this.depth(item, analysis, tool);
     const suggested = this.suggested(item, analysis, tool);
+    const ownDepths = this.shapeDepths(item);
+    const ownTabs = this.shapeTabs(item);
+    const jobTabs = this.tabs(item);
+    const sb = stock.spoilboard ?? null;
+    const throughDepth = sb
+      ? stock.thicknessMm + Math.min(item.overcutMm ?? DEFAULT_OVERCUT_MM, sb.cutThroughAllowanceMm)
+      : null;
+    const missing = new Set(this.missingDepth(item, geometry, modes, depth));
+    /** The depth and tabs one object gets, and where its depth comes from. */
+    const objectSettings = (index: number) => {
+      const region = geometry.regions[index]!;
+      const mode = modes[index]!;
+      const own =
+        ownDepths[index] ?? (region.copyOf !== undefined ? ownDepths[region.copyOf] : undefined);
+      const through = THROUGH_MODES.includes(mode);
+      const tabsOwn =
+        ownTabs[index] ?? (region.copyOf !== undefined ? ownTabs[region.copyOf] : undefined);
+      return {
+        depthMm:
+          mode === 'skip'
+            ? null
+            : through
+              ? throughDepth === null
+                ? null
+                : r2(throughDepth)
+              : (own ?? depth),
+        depthSource:
+          mode === 'skip'
+            ? ('none' as const)
+            : through
+              ? ('through' as const)
+              : missing.has(index)
+                ? ('missing' as const)
+                : own !== undefined
+                  ? ('shape' as const)
+                  : ('job' as const),
+        ownDepthMm: own ?? null,
+        ...(through ? { tabs: { ...jobTabs, ...(tabsOwn ?? {}) }, ownTabs: tabsOwn ?? null } : {}),
+      };
+    };
     return {
       artworkId: item.id,
       name: item.name,
@@ -495,6 +627,7 @@ export class ArtworkService {
         modes,
         defaultMode: this.defaultMode(tool, item),
         tabs: this.tabs(item),
+        regionTabs: ownTabs,
         tabPoints: (item.tabPoints ?? {}) as Record<number, [number, number][]>,
         startPoints: (item.startPoints ?? {}) as Record<number, [number, number][]>,
       }).map((t) => ({ region: t.region, x: r2(t.x), y: r2(t.y) })),
@@ -505,7 +638,10 @@ export class ArtworkService {
       /** Job overrides; null = the tool and material setting. */
       depthPerPassMm: item.depthPerPassMm ?? null,
       feedRateMmPerMin: item.feedRateMmPerMin ?? null,
-      depthRequired: this.needsDepth(modes),
+      /** Only while some engraving object has no depth (neither its own nor the job's). */
+      depthRequired: missing.size > 0,
+      /** Object settings by shape index (own depth, own tabs). */
+      shapeSettings: item.shapeSettings ?? {},
       widthMm: r2(width),
       heightMm: r2(analysis.heightMm),
       maxWidthMm: Math.floor(this.maxWidth(item, stock, tool)),
@@ -535,6 +671,7 @@ export class ArtworkService {
         holes: r.holes,
         notes: r.notes,
         layer: geometry.regions[r.index]!.layer,
+        ...objectSettings(r.index),
         ...(includeGeometry
           ? {
               bounds: [r2(r.minX), r2(r.minY), r2(r.maxX), r2(r.maxY)],
@@ -566,14 +703,17 @@ export class ArtworkService {
       (item.origin ?? 'stock') === 'stock'
         ? undefined
         : { anchor: 'point' as const, xMm: width / 2 - zx, yMm: analysis.heightMm / 2 - zy };
-    // Parts only: the engraving depth is not used (any positive value).
-    const depth = this.needsDepth(modes) ? this.depth(item, analysis, at) : 1;
-    if (depth === null) {
+    // The job depth applies to engraving objects without their own; parts go through the stock.
+    const jobDepth = this.needsDepth(modes) ? this.depth(item, analysis, at) : 1;
+    const missing = this.missingDepth(item, analyzed.geometry, modes, jobDepth);
+    if (missing.length > 0) {
       throw new ArtworkError(
         'DEPTH_REQUIRED',
-        'Choose an engraving depth first (ask the operator).',
+        `Choose a depth for the job or for shape(s) ${missing.map((i) => i + 1).join(', ')} first (ask the operator).`,
       );
     }
+    // Every engraving object has its own depth: the job depth is only a placeholder.
+    const depth = jobDepth ?? 1;
     return {
       version: 1,
       name: group ? `${item.name} · ${GROUP_LABEL[group]}` : item.name,
@@ -595,6 +735,12 @@ export class ArtworkService {
           regionModes: modes,
           defaultMode: this.defaultMode(at, item),
           tabs: this.tabs(item),
+          regionDepthMm: Object.fromEntries(
+            Object.entries(this.shapeDepths(item)).map(([k, v]) => [k, v]),
+          ),
+          regionTabs: Object.fromEntries(
+            Object.entries(this.shapeTabs(item)).map(([k, v]) => [k, v]),
+          ),
           ...(stepoverPercent ? { stepoverPercent } : {}),
           overcutMm: item.overcutMm ?? DEFAULT_OVERCUT_MM,
           partOrder: this.partOrder(item, modes),

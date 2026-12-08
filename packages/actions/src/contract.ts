@@ -701,6 +701,25 @@ export const ACTIONS = {
         .tuple([z.number().min(-5000).max(5000), z.number().min(-5000).max(5000)])
         .optional()
         .describe('X0 Y0 at this drawing point (mm, drawing coordinates); sets origin to point'),
+      shapeSettings: z
+        .record(
+          z.string(),
+          z.object({
+            depthMm: z.number().positive().max(50).nullable().optional(),
+            tabs: z
+              .object({
+                count: z.number().int().min(0).max(20).optional(),
+                widthMm: z.number().positive().max(50).optional(),
+                heightMm: z.number().positive().max(50).optional(),
+              })
+              .nullable()
+              .optional(),
+          }),
+        )
+        .optional()
+        .describe(
+          'Settings of single objects by shape index (0-based), like the properties of a CAM object: depthMm is the depth of an engraving object (outline, pocket, drill; V-carve: its depth cap) instead of the job depth; tabs {count, widthMm, heightMm} are the tabs of a part or cut-out instead of the job tabs (missing fields keep the job value). null clears a value. Example: {"3": {"depthMm": 4}} pockets shape 4 four millimetres deep while the rest keeps the job depth.',
+        ),
       artworkId: z.uuid().optional(),
       allModes: regionMode.optional(),
       useSuggestions: z.boolean().optional(),

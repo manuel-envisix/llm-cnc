@@ -243,7 +243,7 @@ Each phase is one reviewable change, ends green on `pnpm check` and leaves the a
 | UI-07 | Jobs page with progress stepper. Approval logic unchanged. |
 | UI-08 | Done. Large position readout and 48 px jog buttons. |
 | UI-09 | Tools page moved (path `/workshop`). |
-| UI-10 | `artwork-panel.tsx` split into model, image open, shape view and cutting controls (1021 lines in five files). Canvas and shape table (a collapsible drawer) on the left, job properties in a 320 px column on the right. |
+| UI-10 | Rebuilt as an Estlcam-like workbench in `components/cam/` (ADR-0012): tool row, palette, drawing, property panel, job panel, object list. `artwork-panel.tsx` is gone. |
 | UI-11 | Done. 1280 × 680 project in Playwright, screenshots at 1280 × 680, 1536 × 830 and 1920 × 1080 reviewed, keyboard-only test for navigation, machine menu and console. |
 | UI-12 | Done. `apps/web`, the iframe, the static serving of the machine server and port 5173 are gone. Dev, Docker, compose, Playwright and docs use one URL. |
 

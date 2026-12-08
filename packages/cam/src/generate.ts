@@ -301,6 +301,15 @@ function operationPaths(
           : null,
         stockThicknessMm: spec.stock.thicknessMm,
         tabs: op.tabs,
+        regionDepthMm: Object.fromEntries(
+          Object.entries(op.regionDepthMm).map(([k, v]) => [Number(k), v]),
+        ),
+        regionTabs: Object.fromEntries(
+          Object.entries(op.regionTabs).map(([k, v]) => [
+            Number(k),
+            Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined)),
+          ]),
+        ),
         partOrder: op.partOrder,
         startPoints: Object.fromEntries(
           Object.entries(op.startPoints).map(([k, v]) => [Number(k), v as Point2[]]),

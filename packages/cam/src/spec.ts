@@ -140,6 +140,22 @@ export const OperationSchema = z.discriminatedUnion('type', [
         heightMm: positiveMm.max(50).default(3),
       })
       .default({ count: 3, widthMm: 6, heightMm: 3 }),
+    /**
+     * Depth per shape index (engraving modes; V-carve: the depth cap), for objects that do not use
+     * `depthMm`. A copy without one uses its source shape's.
+     */
+    regionDepthMm: z.record(z.string(), positiveMm.max(50)).default({}),
+    /** Tab settings per shape index (through modes); missing fields come from `tabs`. */
+    regionTabs: z
+      .record(
+        z.string(),
+        z.object({
+          count: z.number().int().min(0).max(20).optional(),
+          widthMm: positiveMm.max(50).optional(),
+          heightMm: positiveMm.max(50).optional(),
+        }),
+      )
+      .default({}),
     /** How far parts are cut into the spoilboard (capped by its cut-through allowance). */
     overcutMm: z.number().min(0).max(3).default(0.5),
     placement: PlacementSchema.default({ anchor: 'center' }),
