@@ -76,5 +76,8 @@ answer into the relevant doc or ADR and delete the entry.
 | # | Question |
 |---|---|
 | C1 | What each flyout of Estlcam's palette does in each work mode. The page follows the operator's screenshots: Select with Move, Mirror, Scale, Tile, Stamp, Ref and the selection filters; Part, Cutout and Engrave with Auto and Manual; Drill with drill, helical and thread. A second analysis of the Estlcam CAM editor is running; adjust `operations.ts` when it reports. |
-| C2 | Estlcam's Auto (gear) opens a dialog with diameter ranges and open or closed contours. Here Auto gives every contour without an operation the operation of its main tool, without a dialog. |
+| C2 | Answered by the analysis (`estlcam_rea/tool-mode-ui-map.md`): the gear recognises the contour under the pointer; the dialog with diameter ranges is the separate Automatik menu. Built that way. |
+| C4 | Manual contours close; an open manual engraving (Estlcam's checkmark for Engraving and Carve) is not built, because shapes are closed regions. |
+| C5 | Stamping with H or V held mirrors the copy in Estlcam. Placements have no mirror yet, so the page does not mirror. The Ref tool (another reference point than the selection centre) is still planned. |
+| C6 | Estlcam's manual route search is time-limited and branches from both ends; the page uses a shortest-way search with the same five-times limit. Check with a drawing that has gaps and crossings without shared points whether the suggestions match. |
 | C3 | Estlcam removes a tab when the click lands within twice the tab length of it. Here a click on the tab mark removes it and a click elsewhere on the part adds one. Check whether a click near a tab should remove it. |

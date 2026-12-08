@@ -18,6 +18,9 @@ export interface Tabs {
   heightMm: number;
 }
 
+/** An added shape: a copy of a drawing shape, or a contour drawn on the CAM page. */
+export type AddedShape = number | { points: [number, number][]; layer?: string | null };
+
 export interface Shape {
   index: number;
   label: string;
@@ -33,6 +36,8 @@ export interface Shape {
   notes: string[];
   bounds: [number, number, number, number];
   loops: [number, number][][];
+  /** The centre a placement turns the shape about (its centre before placement). */
+  pivot?: [number, number];
   /** Depth this object is cut to (through modes: stock plus overcut); null when not cut. */
   depthMm?: number | null;
   /** Where the depth comes from: its own value, the job, the stock (through) or nowhere yet. */
@@ -79,7 +84,10 @@ export interface Artwork {
   leadInMm: number;
   startPoints: Record<string, [number, number][]>;
   partOrder: number[];
-  copies: number[];
+  /** Added shapes: a drawing shape index (a copy) or a drawn contour; shape N + k. */
+  copies: AddedShape[];
+  /** Open lines of the drawing (mm), for manual contours. */
+  lines?: [number, number][][];
   groupJobs: Partial<Record<'vcarve' | 'through', string>>;
   toolPlan: {
     installed: 'v-bit' | 'flat';

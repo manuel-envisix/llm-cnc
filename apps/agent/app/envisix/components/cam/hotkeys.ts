@@ -10,6 +10,8 @@ export interface CamKeys {
   onRemove(): void;
   onUndo(): void;
   onRedo(): void;
+  /** Enter: finish what is being drawn (a manual contour). */
+  onEnter?(): void;
 }
 
 /** True while the operator types somewhere (chat, a field, a menu). */
@@ -55,6 +57,11 @@ export function useCamHotkeys(keys: CamKeys) {
       if (ctrl || e.altKey) return;
       if (key === 'Escape') {
         k.onEscape();
+        return;
+      }
+      if (key === 'Enter' && k.onEnter) {
+        e.preventDefault();
+        k.onEnter();
         return;
       }
       if (key === 'Delete') {

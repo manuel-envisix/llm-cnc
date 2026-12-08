@@ -3,7 +3,9 @@ import {
   analyzeArtwork,
   artworkGeometry,
   artworkTabMarks,
+  drawnRegion,
   layoutGeometry,
+  type AddedShape,
   type ShapePlacement,
   type ArtworkAnalysis,
   type ArtworkGeometry,
@@ -73,7 +75,7 @@ export interface StagedArtwork {
   /** Tabs placed by hand: shape index to drawing points (CAM-03). */
   tabPoints?: Record<string, [number, number][]> | null;
   /** Copies of shapes (source indexes) and per shape placement (CAM-09). */
-  copies?: number[] | null;
+  copies?: AddedShape[] | null;
   layout?: Record<string, ShapePlacement> | null;
   /** Depth per pass for this job; null = the tool and material setting. */
   depthPerPassMm?: number | null;
@@ -352,7 +354,7 @@ export class ArtworkService {
       startPoints?: Record<string, [number, number][]> | undefined;
       partOrder?: number[] | undefined;
       tabPoints?: Record<string, [number, number][]> | undefined;
-      copies?: number[] | undefined;
+      copies?: AddedShape[] | undefined;
       layout?: Record<string, ShapePlacement> | undefined;
       depthPerPassMm?: number | null | undefined;
       feedRateMmPerMin?: number | null | undefined;
@@ -423,13 +425,17 @@ export class ArtworkService {
       item.widthMm = change.widthMm;
     }
     const { geometry, analysis, modes } = this.analyze(item, stock, tool);
-    const originals = geometry.regions.filter((r) => r.copyOf === undefined).length;
-    if (change.copies?.some((c) => c >= originals)) {
+    const originals = this.drawing?.geometry.regions.length ?? 0;
+    if (change.copies?.some((c) => typeof c === 'number' && c >= originals)) {
       item.copies = previousCopies ?? null;
       throw new ArtworkError(
         'SHAPE_UNKNOWN',
         `A copy needs an existing shape of the drawing (0..${originals - 1})`,
       );
+    }
+    if (change.copies?.some((c) => typeof c !== 'number' && !drawnRegion(c, 0))) {
+      item.copies = previousCopies ?? null;
+      throw new ArtworkError('SHAPE_UNKNOWN', 'A drawn contour needs an area (3 points or more)');
     }
     if (change.copies) {
       // Placements of copies that no longer exist go away.
@@ -676,12 +682,23 @@ export class ArtworkService {
         ...(includeGeometry
           ? {
               bounds: [r2(r.minX), r2(r.minY), r2(r.maxX), r2(r.maxY)],
+              /** The centre a placement turns the shape about (its centre before placement). */
+              pivot: (
+                geometry.regions[r.index]!.pivot ?? [(r.minX + r.maxX) / 2, (r.minY + r.maxY) / 2]
+              ).map(r2),
               loops: geometry.regions[r.index]!.loops.map((loop) =>
                 loop.map(([x, y]) => [r2(x), r2(y)]),
               ),
             }
           : {}),
       })),
+      /**
+       * Open lines of the drawing (mm). With the shape loops they are what a manual contour
+       * follows on the CAM page.
+       */
+      ...(includeGeometry
+        ? { lines: geometry.lines.map((line) => line.map(([x, y]) => [r2(x), r2(y)])) }
+        : {}),
     };
   }
 

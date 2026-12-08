@@ -1,4 +1,5 @@
 import {
+  type ReactNode,
   useMemo,
   useRef,
   useState,
@@ -54,6 +55,8 @@ export function CamCanvas({
   onTabMove,
   onBox,
   workArea = null,
+  onCursor,
+  overlay,
 }: {
   data: Artwork;
   groove: number;
@@ -64,8 +67,11 @@ export function CamCanvas({
   onHover(index: number | null): void;
   onObjectClick(shape: Shape, additive: boolean): void;
   onBackgroundClick(): void;
-  /** Click with a place tool, in drawing millimetres (Y up). */
-  onPoint(x: number, y: number): void;
+  /**
+   * Click with a place, trace or stamp tool, in drawing millimetres (Y up). `right` is a right
+   * click without dragging (a manual contour takes it as a straight point).
+   */
+  onPoint(x: number, y: number, right?: boolean): void;
   /** Grid spacing in mm; 0 = about 20 lines across the drawing. */
   gridMm?: number;
   /** Tabs tool active: tab marks can be clicked (remove) and dragged (move). */
@@ -79,8 +85,12 @@ export function CamCanvas({
   onBox?(indexes: number[], additive: boolean): void;
   /** The workpiece (Arbeitsbereich), in drawing millimetres; null = the drawing's own size. */
   workArea?: { x: number; y: number; w: number; h: number } | null;
+  /** Pointer position in drawing millimetres and the size of one screen pixel in mm. */
+  onCursor?(at: [number, number] | null, mmPerPx: number): void;
+  /** Drawn over the objects in drawing coordinates (Y up): manual contour, stamp preview. */
+  overlay?: ReactNode;
 }) {
-  const placing = tool.kind === 'place';
+  const placing = tool.kind === 'place' || tool.kind === 'trace' || tool.kind === 'stamp';
   const widthMm = data.widthMm;
   const heightMm = data.heightMm;
   const area = workArea ?? { x: 0, y: 0, w: widthMm, h: heightMm };
@@ -104,6 +114,16 @@ export function CamCanvas({
     null,
   );
   const swallowClick = useRef(false);
+  const rightDown = useRef<{ cx: number; cy: number } | null>(null);
+  /** Drawing millimetres (Y up) of a screen point, rounded to 0.01 mm. */
+  const toDrawing = (svg: SVGSVGElement, cx: number, cy: number): [number, number] => {
+    const p = toSvg(svg, cx, cy);
+    return [Math.round(p.x * 100) / 100, Math.round((heightMm - p.y) * 100) / 100];
+  };
+  const mmPerPx = (svg: SVGSVGElement) => {
+    const m = svg.getScreenCTM();
+    return m && m.a ? 1 / m.a : 1;
+  };
   const toSvg = (svg: SVGSVGElement, cx: number, cy: number) => {
     const m = svg.getScreenCTM();
     const p = m ? new DOMPoint(cx, cy).matrixTransform(m.inverse()) : { x: 0, y: 0 };
@@ -113,12 +133,14 @@ export function CamCanvas({
     onPointerDown: (e: ReactPointerEvent<SVGSVGElement>) => {
       zoom.handlers.onPointerDown(e);
       swallowClick.current = false;
+      rightDown.current = e.button === 2 ? { cx: e.clientX, cy: e.clientY } : null;
       if (e.button !== 0 || placing || !onBox) return;
       const p = toSvg(e.currentTarget, e.clientX, e.clientY);
       boxStart.current = { ...p, cx: e.clientX, cy: e.clientY, moved: false };
     },
     onPointerMove: (e: ReactPointerEvent<SVGSVGElement>) => {
       zoom.handlers.onPointerMove(e);
+      if (onCursor) onCursor(toDrawing(e.currentTarget, e.clientX, e.clientY), mmPerPx(e.currentTarget));
       const s = boxStart.current;
       if (!s) return;
       if (!s.moved && Math.hypot(e.clientX - s.cx, e.clientY - s.cy) < 6) return;
@@ -129,6 +151,13 @@ export function CamCanvas({
     },
     onPointerUp: (e: ReactPointerEvent<SVGSVGElement>) => {
       zoom.handlers.onPointerUp();
+      const r = rightDown.current;
+      rightDown.current = null;
+      if (r && e.button === 2 && placing && Math.hypot(e.clientX - r.cx, e.clientY - r.cy) < 5) {
+        const [x, y] = toDrawing(e.currentTarget, e.clientX, e.clientY);
+        onPoint(x, y, true);
+        return;
+      }
       const s = boxStart.current;
       boxStart.current = null;
       if (!s?.moved || !box) return;
@@ -151,7 +180,10 @@ export function CamCanvas({
         .map((sh) => sh.index);
       onBox?.(hit, e.shiftKey || e.ctrlKey || e.metaKey);
     },
-    onPointerLeave: zoom.handlers.onPointerLeave,
+    onPointerLeave: (e: ReactPointerEvent<SVGSVGElement>) => {
+      onCursor?.(null, mmPerPx(e.currentTarget));
+      zoom.handlers.onPointerLeave();
+    },
     onContextMenu: zoom.handlers.onContextMenu,
     onClickCapture: (e: ReactMouseEvent<SVGSVGElement>) => {
       if (swallowClick.current) {
@@ -165,10 +197,9 @@ export function CamCanvas({
   };
 
   const click = (e: ReactMouseEvent<SVGSVGElement>) => {
-    const m = e.currentTarget.getScreenCTM();
-    if (placing && m) {
-      const at = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
-      onPoint(Math.round(at.x * 100) / 100, Math.round((heightMm - at.y) * 100) / 100);
+    if (placing) {
+      const [x, y] = toDrawing(e.currentTarget, e.clientX, e.clientY);
+      onPoint(x, y);
       return;
     }
     onBackgroundClick();
@@ -254,6 +285,18 @@ export function CamCanvas({
               vectorEffect="non-scaling-stroke"
             />
           </g>
+          {/* Open lines of the drawing: engraved as lines, followed by manual contours. */}
+          {data.lines && data.lines.length > 0 && (
+            <path
+              data-testid="cam-open-lines"
+              d={data.lines.map((l) => `M${l.map(([x, y]) => `${x},${y}`).join('L')}`).join('')}
+              fill="none"
+              stroke={STATE_COLOUR.none}
+              strokeWidth={1}
+              vectorEffect="non-scaling-stroke"
+              pointerEvents="none"
+            />
+          )}
           {data.shapes.map((s) => (
             <ObjectPath
               key={s.index}
@@ -296,6 +339,7 @@ export function CamCanvas({
                 <title>Start point</title>
               </rect>
             ))}
+          {overlay}
           {toolpath && <ToolpathLayer preview={toolpath} origin={data.originMm} groove={groove} />}
           {/* The job's X0 Y0 (Nullpunkt): X axis orange, Y axis violet as on the machine pages. */}
           {data.zeroMm && (

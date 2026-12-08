@@ -413,6 +413,40 @@ describe('CAM-09 placing shapes', () => {
     });
     expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(70);
   });
+
+  it('adds a drawn contour as a shape and cuts it', () => {
+    const drawn = {
+      points: [
+        [50, 0],
+        [60, 0],
+        [55, 8],
+      ] as [number, number][],
+    };
+    const g = layoutGeometry(geometry, [drawn], {});
+    expect(g.regions).toHaveLength(2);
+    expect(g.regions[1]).toMatchObject({ index: 1, minX: 50, maxX: 60, maxY: 8 });
+    expect(g.regions[1]!.copyOf).toBeUndefined();
+    const r = generateJob(
+      withOps([
+        {
+          type: 'engrave-artwork',
+          svg,
+          widthMm: 40,
+          depthMm: 1,
+          regionModes: ['skip', 'outline'],
+          defaultMode: 'skip',
+          copies: [drawn],
+        },
+      ]),
+    );
+    expect(r.ok).toBe(true);
+    const xs = r.gcode.flatMap((l) => {
+      const m = /^G1 X([\d.]+)/.exec(l);
+      return m ? [Number(m[1])] : [];
+    });
+    // Only the drawn triangle is cut: X from 50 to 60 in drawing coordinates.
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(10, 0);
+  });
 });
 
 describe('CAM-05 drilling shapes', () => {

@@ -234,6 +234,15 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   `apps/server/src/cam-selection.test.ts`.
 - Open: flyout behaviour per Estlcam mode (open question C1).
 
+### B-29 Auto and Manual contours, stamping — done
+- Auto lights up the contour under the pointer and gives it the operation on a click; Manual
+  draws a new contour along the drawing (suggested way, right click straight, Enter, Backspace,
+  Escape). Stamp puts copies of the selection at clicked points, turned by the stamp angle.
+- Drawn contours are `copies` entries `{points}` (ADR-0012 amendment).
+- Acceptance: `apps/agent/app/envisix/components/cam/trace.test.ts`,
+  `packages/cam/src/generate.test.ts` (drawn contour cut), `apps/server/src/scenarios.test.ts`.
+- Open: open manual engravings (C4), mirror while stamping and Ref (C5).
+
 ## P2 — Hardware fidelity and diagnostics
 
 ### B-10 GRBL session recorder and replay — done (real-machine fixture pending, open question S5)

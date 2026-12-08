@@ -34,8 +34,11 @@ import type { Mode } from '@/envisix/components/artwork/model';
 /**
  * What a palette tool does when it is picked:
  * - `select`: clicks select objects;
- * - `assign`: clicks give the contour an operation (its `mode`);
- * - `auto`: gives every contour without operation the parent's operation, once;
+ * - `assign`: Estlcam's Auto (gear): the contour under the pointer lights up, a click gives it the
+ *   operation (its `mode`);
+ * - `trace`: Estlcam's Manual (hand): the operator draws a contour along the drawing, it becomes a
+ *   new object with the operation;
+ * - `stamp`: each click puts a copy of the selection at the pointer;
  * - `place`: clicks put something on a contour or in the drawing (tabs, start, zero point);
  * - `panel`: opens a panel (move, rotate, copy);
  * - `toggle`: shows or hides an overlay (toolpath preview);
@@ -45,12 +48,13 @@ import type { Mode } from '@/envisix/components/artwork/model';
 export type PaletteKind =
   | 'select'
   | 'assign'
-  | 'auto'
   | 'place'
   | 'panel'
   | 'toggle'
   | 'filter'
-  | 'apply';
+  | 'apply'
+  | 'trace'
+  | 'stamp';
 
 export type PaletteId =
   // main column
@@ -83,6 +87,7 @@ export type PaletteId =
   | 'cutout-manual'
   | 'engrave-auto'
   | 'engrave-manual'
+  | 'carve-auto'
   | 'carve-manual'
   | 'drill-plain'
   | 'drill-helix'
@@ -114,7 +119,7 @@ export interface PaletteTool {
   parent?: PaletteId;
   column?: 1 | 2;
   kind: PaletteKind;
-  /** For `assign`, `auto` and `apply` tools: the operation the contours get. */
+  /** For `assign`, `trace` and `apply` tools: the operation the contours get. */
   mode?: Mode;
   /** `planned` tools are listed in place but disabled until they are built. */
   status: 'ready' | 'planned';
@@ -131,24 +136,28 @@ const fly = (parent: PaletteId, t: Entry): PaletteTool => ({
 });
 const path = (t: Entry): PaletteTool => ({ place: 'path', status: 'ready', ...t });
 
-/** Auto and manual for one operation (Estlcam: gear and hand). */
+/**
+ * Auto and manual for one operation (Estlcam: gear and hand). Auto recognises the contour under
+ * the pointer; Manual draws a new contour along the drawing, for drawings whose lines do not
+ * form the wanted contour by themselves.
+ */
 const autoManual = (parent: PaletteId, mode: Mode, name: string): PaletteTool[] => [
   fly(parent, {
     id: `${parent}-auto` as PaletteId,
     label: 'Auto',
     estlcam: 'Automatisch',
-    hint: `Every contour without an operation becomes ${name}.`,
+    hint: `Point at a contour: it lights up. A click makes it ${name}, a box makes all contours inside ${name}.`,
     icon: Cog,
-    kind: 'auto',
+    kind: 'assign',
     mode,
   }),
   fly(parent, {
     id: `${parent}-manual` as PaletteId,
     label: 'Manual',
     estlcam: 'Manuell',
-    hint: `Click contours to make them ${name}.`,
+    hint: 'Click a start point and move along the drawing. Left click takes the suggested way, right click a straight line. Back at the start the contour closes; Enter closes it straight, Backspace takes back a step.',
     icon: Hand,
-    kind: 'assign',
+    kind: 'trace',
     mode,
   }),
 ];
@@ -299,10 +308,9 @@ export const PALETTE: readonly PaletteTool[] = [
     id: 'stamp',
     label: 'Stamp',
     estlcam: 'Stempeln',
-    hint: 'Repeat the selection at clicked points.',
+    hint: 'Select objects, then click in the drawing: every click puts a copy there, centred on the pointer and turned by the stamp angle.',
     icon: Stamp,
-    kind: 'place',
-    status: 'planned',
+    kind: 'stamp',
   }),
   fly('select', {
     id: 'ref',
@@ -330,15 +338,7 @@ export const PALETTE: readonly PaletteTool[] = [
   }),
   ...autoManual('cutout', 'cutout', 'cutouts'),
   ...autoManual('engrave', 'outline', 'engravings'),
-  fly('carve', {
-    id: 'carve-manual',
-    label: 'Manual',
-    estlcam: 'Manuell',
-    hint: 'Click contours to carve them with the V-bit.',
-    icon: Hand,
-    kind: 'assign',
-    mode: 'vcarve',
-  }),
+  ...autoManual('carve', 'vcarve', 'V-carvings'),
   fly('drill', {
     id: 'drill-plain',
     label: 'Drill',
@@ -432,7 +432,7 @@ export const flyout = (parent: PaletteId, column: 1 | 2) =>
 
 export const toolById = (id: PaletteId) => PALETTE.find((t) => t.id === id)!;
 
-/** The tool a main tile picks: the first ready click tool of its flyout (Manual), else itself. */
+/** The tool a main tile picks: the first ready click tool of its flyout (Auto), else itself. */
 export function defaultChild(tile: PaletteTool): PaletteTool {
   return (
     flyout(tile.id, 1).find(

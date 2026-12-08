@@ -30,7 +30,7 @@ export function Tile({
     <button
       type="button"
       data-testid={`cam-tool-${tool.id}`}
-      aria-pressed={tool.kind === 'auto' || tool.kind === 'apply' ? undefined : on}
+      aria-pressed={tool.kind === 'apply' ? undefined : on}
       disabled={tool.status === 'planned' || Boolean(reason)}
       title={reason ? `${tooltip(tool)} ${reason}` : tooltip(tool)}
       onClick={() => onPick(tool)}
