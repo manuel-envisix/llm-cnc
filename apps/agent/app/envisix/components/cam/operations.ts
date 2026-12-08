@@ -170,7 +170,7 @@ export const PALETTE: readonly PaletteTool[] = [
     id: 'select',
     label: 'Select',
     estlcam: 'Auswählen',
-    hint: 'Click objects to select them; Shift adds, a click on empty space clears.',
+    hint: 'Click objects or drag a box to select them; Shift adds, a click on empty space clears. Right drag pans, the wheel zooms.',
     icon: MousePointer2,
     hotkey: 'W',
     kind: 'select',

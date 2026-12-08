@@ -156,6 +156,8 @@ export class ArtworkService {
   }
   private cache: { key: string; geometry: ArtworkGeometry; analysis: ArtworkAnalysis } | null =
     null;
+  /** The parsed drawing at its current size, before copies and placement. */
+  private drawing: { key: string; geometry: ArtworkGeometry } | null = null;
 
   stage(
     name: string,
@@ -285,10 +287,13 @@ export class ArtworkService {
       throw new ArtworkError('ARTWORK_TOO_LARGE', 'The workpiece is too small for this artwork');
     }
     const probeDepth = item.depthMm ?? 1;
+    // The drawing is parsed again only when its size changes; copies and placement reuse it.
+    const drawingKey = JSON.stringify([item.id, item.svg.length, width]);
+    if (this.drawing?.key !== drawingKey) {
+      this.drawing = { key: drawingKey, geometry: artworkGeometry(item.svg, width) };
+    }
     const key = JSON.stringify([
-      item.id,
-      item.svg.length,
-      width,
+      drawingKey,
       tool,
       probeDepth,
       item.modes,
@@ -296,11 +301,7 @@ export class ArtworkService {
       item.layout,
     ]);
     if (this.cache?.key !== key) {
-      const geometry = layoutGeometry(
-        artworkGeometry(item.svg, width),
-        item.copies ?? [],
-        item.layout ?? {},
-      );
+      const geometry = layoutGeometry(this.drawing.geometry, item.copies ?? [], item.layout ?? {});
       const modes = this.modes(item, geometry, tool);
       const analysis = analyzeArtwork(geometry, tool, probeDepth, modes);
       this.cache = { key, geometry, analysis };
