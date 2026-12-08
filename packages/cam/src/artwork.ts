@@ -447,6 +447,39 @@ export interface ArtworkCutOptions {
   tabPoints?: Readonly<Record<number, readonly Pt[]>>;
   /** Where a shape's contours start: shape index to a point in drawing coordinates. */
   startPoints?: Readonly<Record<number, readonly Pt[]>>;
+  /**
+   * Depth per shape index (engraving modes; V-carve: the depth cap). Shapes without one use
+   * `depthMm`; a copy without one uses its source shape's.
+   */
+  regionDepthMm?: Readonly<Record<number, number>>;
+  /** Tab settings per shape index (through modes); missing fields come from `tabs`. */
+  regionTabs?: Readonly<Record<number, Partial<TabSettings>>>;
+}
+
+/** A shape's own setting, else the setting of the shape it was copied from. */
+export function regionSetting<T>(
+  map: Readonly<Record<number, T>> | undefined,
+  region: { index: number; copyOf?: number },
+): T | undefined {
+  return map?.[region.index] ?? (region.copyOf !== undefined ? map?.[region.copyOf] : undefined);
+}
+
+/** The depth that applies to a shape: its own, its source's (copies), or the job's. */
+export function depthFor(
+  region: { index: number; copyOf?: number },
+  options: Pick<ArtworkCutOptions, 'depthMm' | 'regionDepthMm'>,
+): number {
+  return regionSetting(options.regionDepthMm, region) ?? options.depthMm;
+}
+
+/** The tab settings that apply to a shape: its own fields over the job's. */
+export function tabsFor(
+  region: { index: number; copyOf?: number },
+  options: Pick<ArtworkCutOptions, 'tabs' | 'regionTabs'>,
+): TabSettings | undefined {
+  const own = regionSetting(options.regionTabs, region);
+  if (!own) return options.tabs;
+  return { ...(options.tabs ?? { count: 0, widthMm: 0, heightMm: 0 }), ...own };
 }
 
 /** Turns a closed loop so it starts at the vertex nearest to `at` (no change without a point). */
@@ -468,17 +501,25 @@ export function artworkToolpaths(
   geometry: ArtworkGeometry,
   options: ArtworkCutOptions,
 ): { paths: ArtworkPath[]; diagnostics: ArtworkDiagnostic[] } {
-  const { tool, depthMm } = options;
+  const { tool } = options;
   const paths: ArtworkPath[] = [];
   const diagnostics: ArtworkDiagnostic[] = [];
   const vbit = tool.type === 'v-bit' && Boolean(tool.angleDeg);
   const r = tool.diameterMm / 2;
 
   geometry.lines.forEach((line) =>
-    paths.push({ points: line, closed: false, depthMm, stage: 0, singlePass: false }),
+    paths.push({
+      points: line,
+      closed: false,
+      depthMm: options.depthMm,
+      stage: 0,
+      singlePass: false,
+    }),
   );
   for (const region of geometry.regions) {
     const mode = options.modes[region.index] ?? options.defaultMode;
+    // Each shape may have its own depth (per object, like a CAM object's milling depth).
+    const depthMm = depthFor(region, options);
     const base = (region.index + 1) * 1e7;
     if (mode === 'skip') continue;
     if (THROUGH_MODES.includes(mode)) {
@@ -676,16 +717,18 @@ export function artworkTabMarks(
   geometry: ArtworkGeometry,
   options: Pick<
     ArtworkCutOptions,
-    'tool' | 'modes' | 'defaultMode' | 'tabs' | 'tabPoints' | 'startPoints'
+    'tool' | 'modes' | 'defaultMode' | 'tabs' | 'regionTabs' | 'tabPoints' | 'startPoints'
   >,
 ): TabMark[] {
-  const tabs = options.tabs;
-  if (!tabs || tabs.count <= 0 || options.tool.type === 'v-bit') return [];
+  if (options.tool.type === 'v-bit') return [];
   const r = options.tool.diameterMm / 2;
   const marks: TabMark[] = [];
   for (const region of geometry.regions) {
     const mode = options.modes[region.index] ?? options.defaultMode;
     if (mode !== 'part' && mode !== 'part-open' && mode !== 'cutout') continue;
+    // Each object may have its own tab count and size.
+    const tabs = tabsFor(region, options);
+    if (!tabs || tabs.count <= 0) continue;
     const outer = region.loops[0];
     if (!outer) continue;
     for (const raw of offsetLoop(outer, mode === 'cutout' ? -r : r)) {
@@ -744,7 +787,7 @@ function cutOut(
     listed >= 0 ? listed : (options.partOrder?.length ?? 0) + inner * 2000 + region.index;
   const stage = PART_STAGE + (rank + 1) * 1e7;
   const thickness = options.stockThicknessMm ?? through;
-  const tabs = options.tabs ?? { count: 0, widthMm: 0, heightMm: 0 };
+  const tabs = tabsFor(region, options) ?? { count: 0, widthMm: 0, heightMm: 0 };
   const tabTop = thickness - tabs.heightMm;
   if (tabs.count > 0 && (tabs.heightMm <= 0 || tabTop <= 0)) {
     diagnostics.push({
