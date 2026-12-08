@@ -276,7 +276,7 @@ export function PathOptions({
         title={
           rampAngleDeg > 0
             ? 'The ramp angle sets the ramp length. Set the angle to 0 to use a fixed length.'
-            : 'Length along a closed contour over which the tool ramps down to the next depth. 0 plunges straight. Contours with tabs always plunge.'
+            : 'Length along a closed contour over which the tool ramps down to the next depth. 0 plunges straight. Pockets and holes enter on a spiral round their centre; a ramp never runs over a tab.'
         }
       >
         <span className="text-[11px] text-muted-foreground">Ramp (mm)</span>
@@ -297,7 +297,7 @@ export function PathOptions({
       </label>
       <label
         className="space-y-0.5"
-        title="Plunge angle (Estlcam Eintauchwinkel): the tool ramps down along the contour, as long as the depth step needs at this angle, at most one lap. 0 = use the ramp length. Contours with tabs always plunge."
+        title="Plunge angle (Estlcam Eintauchwinkel): the tool ramps down along the contour, as long as the depth step needs at this angle, at most one lap. 0 = use the ramp length. Pockets and holes enter on a spiral round their centre; a ramp never runs over a tab."
       >
         <span className="text-[11px] text-muted-foreground">Ramp angle (°)</span>
         <Input

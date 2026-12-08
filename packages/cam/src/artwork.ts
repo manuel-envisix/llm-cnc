@@ -202,6 +202,10 @@ export interface ArtworkPath {
   fixedStart?: boolean;
   /** Finishing pass: the wall at its size, at full depth in one pass after the roughing. */
   finish?: boolean;
+  /** Innermost ring of a depth of a pocket or hole: the tool enters there on a spiral ramp. */
+  entryRamp?: boolean;
+  /** Depth cleared by the pass before (the ramp starts there). */
+  rampFromMm?: number;
   /** A drilled hole: one point, pecked (CAM-05). */
   drill?: boolean;
   /**
@@ -704,7 +708,7 @@ export function artworkToolpaths(
         region: region.index,
       });
     }
-    depthLevels(options.depthPerPassMm, depthMm).forEach((depth, p) => {
+    depthLevels(options.depthPerPassMm, depthMm).forEach((depth, p, all) => {
       levels
         .slice()
         .reverse()
@@ -716,6 +720,7 @@ export function artworkToolpaths(
               depthMm: depth,
               stage: base + p * 1e4 + l,
               singlePass: true,
+              ...entry(l, all[p - 1]),
             });
           }
         });
@@ -865,6 +870,13 @@ export function autoTabPoints(
   }
   return out;
 }
+
+/** The innermost ring (`l` 0) of each depth enters on a ramp, from the depth cleared before. */
+const entry = (
+  l: number,
+  above: number | undefined,
+): Pick<ArtworkPath, 'entryRamp' | 'rampFromMm'> =>
+  l === 0 ? { entryRamp: true, ...(above !== undefined ? { rampFromMm: above } : {}) } : {};
 
 /**
  * Cutting order as in Estlcam: all engraving first, then the holes of every part, then the
@@ -1023,7 +1035,7 @@ function cutOut(
         // The outermost ring is the edge of the area the tool centre may roam: inside it the tool
         // only removes waste of this hole.
         const area = { id: region.index * 1000 + h, loops: levels[0]! };
-        depthLevels(options.depthPerPassMm, through).forEach((depth, p) => {
+        depthLevels(options.depthPerPassMm, through).forEach((depth, p, all) => {
           levels
             .slice()
             .reverse()
@@ -1037,6 +1049,7 @@ function cutOut(
                   singlePass: true,
                   through: true,
                   clearArea: area,
+                  ...entry(l, all[p - 1]),
                 });
               }
             });

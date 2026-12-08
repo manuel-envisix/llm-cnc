@@ -296,3 +296,84 @@ describe('finishing allowance (Schlichten)', () => {
     expect(hasErrors(interpret(r.gcode))).toBe(false);
   });
 });
+
+describe('ramped entry into pockets and tabbed contours', () => {
+  const feeds = (r: ReturnType<typeof generateJob>) =>
+    interpret(r.gcode).segments.filter((s) => s.kind === 'feed');
+  /** Straight plunges into material not cut before (below the deepest Z so far). */
+  const plungesIntoMaterial = (r: ReturnType<typeof generateJob>) => {
+    let deepest = 0;
+    let count = 0;
+    for (const s of feeds(r)) {
+      const vertical = s.to.x === s.from.x && s.to.y === s.from.y;
+      if (vertical && s.to.z < deepest - 1e-6) count++;
+      deepest = Math.min(deepest, s.to.z);
+    }
+    return count;
+  };
+  const pocket = (cutting: Partial<MachiningSpecInput['cutting']>, size = 30) =>
+    generateJob(
+      job(
+        [
+          {
+            type: 'engrave-artwork',
+            svg: `<svg>${square(0, 0, size)}</svg>`,
+            widthMm: size,
+            depthMm: 6,
+            regionModes: ['pocket'],
+          },
+        ],
+        cutting,
+      ),
+    );
+
+  it('enters each depth of a pocket on a ramp instead of plunging', () => {
+    expect(plungesIntoMaterial(pocket({}))).toBeGreaterThan(0);
+    const r = pocket({ rampAngleDeg: 20 });
+    expect(r.ok).toBe(true);
+    expect(hasErrors(interpret(r.gcode))).toBe(false);
+    expect(plungesIntoMaterial(r)).toBe(0);
+  });
+
+  it('winds the ramp several times round a short centre ring (a helix)', () => {
+    const r = pocket({ rampAngleDeg: 10 }, 6);
+    expect(r.ok).toBe(true);
+    const down = feeds(r).filter(
+      (s) => s.to.z < s.from.z && (s.to.x !== s.from.x || s.to.y !== s.from.y),
+    );
+    const firstStep = down.filter((s) => s.to.z >= -3 - 1e-6);
+    const xy = firstStep.reduce((a, s) => a + Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y), 0);
+    expect(xy).toBeCloseTo(3 / Math.tan((10 * Math.PI) / 180), 1);
+    expect(plungesIntoMaterial(r)).toBe(0);
+  });
+
+  it('ramps on contours with tabs, never into a tab', () => {
+    const r = generateJob(
+      job(
+        [
+          {
+            type: 'engrave-artwork',
+            svg: `<svg>${square(0, 0, 40)}</svg>`,
+            widthMm: 40,
+            depthMm: 1,
+            regionModes: ['part'],
+            tabs: { count: 3, widthMm: 6, heightMm: 3 },
+          },
+        ],
+        { rampAngleDeg: 20 },
+      ),
+    );
+    expect(r.ok).toBe(true);
+    expect(hasErrors(interpret(r.gcode))).toBe(false);
+    expect(plungesIntoMaterial(r)).toBe(0);
+    // Tab centres on the tool path: no cut there below the tab top (Z −6.5).
+    const tabs = r.summary.tabs!;
+    expect(tabs).toHaveLength(3);
+    for (const t of tabs) {
+      const below = feeds(r).filter(
+        (s) => s.to.z < -6.5 - 1e-6 && Math.hypot(s.to.x - t.x, s.to.y - t.y) < 2,
+      );
+      expect(below).toEqual([]);
+    }
+  });
+});

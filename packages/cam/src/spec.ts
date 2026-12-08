@@ -238,7 +238,7 @@ export const MachiningSpecSchema = z.object({
     direction: z.enum(['as-drawn', 'climb', 'conventional']).default('as-drawn'),
     /**
      * Length along a closed contour over which the tool ramps down to the next depth instead of
-     * plunging straight. 0 plunges straight. Open paths, tabs and drilling always plunge.
+     * plunging straight. 0 plunges straight. Pockets and holes enter on the ramp round their innermost ring; a ramp never runs over a tab. Open paths and drilling plunge.
      */
     rampMm: z.number().min(0).max(100).default(0),
     /**
