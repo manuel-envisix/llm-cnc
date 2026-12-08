@@ -204,3 +204,28 @@ describe('holding tabs', () => {
     ).toBeUndefined();
   });
 });
+
+describe('machining order', () => {
+  it('cuts the holes of all parts before any part is released', () => {
+    const ring = (x: number) =>
+      `<path d="M${x},0 h30 v30 h-30 Z M${x + 10},10 v10 h10 v-10 Z"/>`;
+    const r = generateJob(
+      job([
+        {
+          type: 'engrave-artwork',
+          svg: `<svg>${ring(0)}${ring(50)}</svg>`,
+          widthMm: 80,
+          depthMm: 1,
+          regionModes: ['part', 'part'],
+          tabs: { count: 2, widthMm: 4, heightMm: 3 },
+        },
+      ]),
+    );
+    expect(r.ok).toBe(true);
+    const released = r.paths.map((p, i) => (p.cutSide === 'outside' ? i : -1)).filter((i) => i >= 0);
+    const holes = r.paths.map((p, i) => (p.cutSide !== 'outside' ? i : -1)).filter((i) => i >= 0);
+    expect(released).toHaveLength(2);
+    expect(holes.length).toBeGreaterThan(2);
+    expect(Math.max(...holes)).toBeLessThan(Math.min(...released));
+  });
+});

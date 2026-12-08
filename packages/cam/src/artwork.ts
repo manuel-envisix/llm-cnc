@@ -831,8 +831,12 @@ export function autoTabPoints(
   return out;
 }
 
-/** Cutting order: all engraving first, then per part its holes, then its outside. */
+/**
+ * Cutting order as in Estlcam: all engraving first, then the holes of every part, then the
+ * contours that release a piece (part outsides, cut-outs), inner ones first.
+ */
 const PART_STAGE = 1e12;
+const RELEASE_STAGE = 1e14;
 
 /** Parts, their holes and cut-outs: through the stock, holes before the outer contour, tabs. */
 function cutOut(
@@ -870,6 +874,7 @@ function cutOut(
   const rank =
     listed >= 0 ? listed : (options.partOrder?.length ?? 0) + inner * 2000 + region.index;
   const stage = PART_STAGE + (rank + 1) * 1e7;
+  const releaseStage = RELEASE_STAGE + (rank + 1) * 1e7;
   const thickness = options.stockThicknessMm ?? through;
   const tabs = tabsFor(region, options) ?? { count: 0, widthMm: 0, heightMm: 0 };
   // Estlcam measures the tab height from the final depth of the cut (`Z_Anbindung`).
@@ -891,14 +896,20 @@ function cutOut(
     return { tabs: intervals, tabTopDepthMm: tabTop, ...(tabs.round ? { tabRound: true } : {}) };
   };
   const start = options.startPoints?.[region.index]?.[0];
-  const contour = (raw: Pt[], order: number, holds: boolean, cutSide: 'outside' | 'inside') => {
+  const contour = (
+    raw: Pt[],
+    order: number,
+    holds: boolean,
+    cutSide: 'outside' | 'inside',
+    releases = holds,
+  ) => {
     const loop = startLoopAt(raw, start);
     paths.push({
       cutSide,
       points: loop,
       closed: true,
       depthMm: through,
-      stage: stage + order,
+      stage: (releases ? releaseStage : stage) + order,
       singlePass: false,
       through: true,
       ...(start ? { fixedStart: true } : {}),
