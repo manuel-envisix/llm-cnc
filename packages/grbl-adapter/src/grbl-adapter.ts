@@ -58,6 +58,11 @@ interface StreamState {
   reject: (err: Error) => void;
 }
 
+/** Status query interval while connecting. */
+const CONNECT_POLL_MS = 250;
+/** After a status-only answer, how long a banner may still arrive as part of connecting. */
+const BANNER_GRACE_MS = 500;
+
 export interface GrblAdapterOptions {
   transport: MachineTransport;
   clock: SimulationClock;
@@ -117,25 +122,40 @@ export class GrblMachineAdapter implements MachineAdapter {
       this.transport.onLine((line) => this.onLine(line)),
       this.transport.onClose((reason) => this.onTransportClose(reason)),
     );
+    // Ask for a status report while waiting. A status report proves that GRBL answers, as a
+    // banner does. The polling also matters on its own: on some Windows serial setups a reply
+    // reaches us only when we write the next byte (docs/open-questions.md, H12).
+    let poll: TimerHandle | null = null;
     try {
       this.bannerSeen = false;
+      this.welcomeSeen = false;
       await this.transport.open();
+      this.transport.writeRealtime(GRBL_REALTIME.status);
+      poll = this.clock.setInterval(
+        () => this.transport.writeRealtime(GRBL_REALTIME.status),
+        CONNECT_POLL_MS,
+      );
       if (!(await this.waitForBanner(this.bannerTimeoutMs))) {
-        // No banner (board did not reset on open): ask GRBL to reset and announce itself.
+        // No answer at all: ask GRBL to reset and announce itself.
         this.bannerSeen = false;
         const retry = this.waitForBanner(this.bannerTimeoutMs);
         this.transport.writeRealtime(GRBL_REALTIME.softReset);
         if (!(await retry)) {
           throw new AdapterCommandError(
-            'No GRBL banner received; check port and baud rate',
+            'GRBL does not answer (no banner, no status report); check port and baud rate',
             'timeout',
           );
         }
       }
+      // GRBL answered with a status report: a banner may still follow (the board reset when
+      // the port opened). Taking it now keeps it from reading as a reset after connecting.
+      if (!this.welcomeSeen) await this.waitForWelcome(BANNER_GRACE_MS);
     } catch (err) {
       this.cleanupSubscriptions();
       await this.transport.close().catch(() => undefined);
       throw err;
+    } finally {
+      if (poll) this.clock.clearInterval(poll);
     }
     this.connected = true;
     this.emit({ type: 'connected', firmware: this.firmware });
@@ -298,7 +318,11 @@ export class GrblMachineAdapter implements MachineAdapter {
   // ---- internals --------------------------------------------------------------------------
 
   private firmware = 'Grbl';
+  /** GRBL answered while connecting: a banner or a status report. */
   private bannerSeen = false;
+  /** The banner itself was received while connecting. */
+  private welcomeSeen = false;
+  private welcomeWaiter: (() => void) | null = null;
 
   private command(line: string): Promise<string[]> {
     if (!this.connected)
@@ -364,6 +388,11 @@ export class GrblMachineAdapter implements MachineAdapter {
       case 'welcome': {
         this.firmware = `Grbl ${parsed.version}`;
         this.bannerSeen = true;
+        this.welcomeSeen = true;
+        if (this.welcomeWaiter) {
+          this.welcomeWaiter();
+          this.welcomeWaiter = null;
+        }
         // Anything in flight was discarded by the reset.
         this.failAll(new AdapterCommandError('Controller reset', 'reset'));
         if (this.bannerWaiter) {
@@ -377,6 +406,15 @@ export class GrblMachineAdapter implements MachineAdapter {
       case 'status': {
         if (parsed.report.wco) this.lastWco = parsed.report.wco;
         if (parsed.report.overrides) this.lastOverrides = parsed.report.overrides;
+        if (!this.connected) {
+          // While connecting: GRBL answers, which is all connect() waits for.
+          this.bannerSeen = true;
+          if (this.bannerWaiter) {
+            this.bannerWaiter();
+            this.bannerWaiter = null;
+          }
+          return;
+        }
         const status = toMachineStatus(parsed.report, this.lastWco, this.lastOverrides);
         this.lastActiveState = status.activeState;
         this.emit({ type: 'status', status });
@@ -458,6 +496,19 @@ export class GrblMachineAdapter implements MachineAdapter {
       type: 'disconnected',
       reason: 'lost',
       message: `${this.transport.description} closed unexpectedly`,
+    });
+  }
+
+  private waitForWelcome(timeoutMs: number): Promise<void> {
+    return new Promise((resolve) => {
+      const timer = this.clock.setTimeout(() => {
+        this.welcomeWaiter = null;
+        resolve();
+      }, timeoutMs);
+      this.welcomeWaiter = () => {
+        this.clock.clearTimeout(timer);
+        resolve();
+      };
     });
   }
 
