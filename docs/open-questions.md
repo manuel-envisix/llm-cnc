@@ -21,11 +21,12 @@ answer into the relevant doc or ADR and delete the entry.
 | H3 | Exact machine coordinates after homing with `$23=2` and front-right homing |
 | H4 | Real usable Z travel and clearance with the current spindle/tool |
 | H5 | Is `$10=19` as intended (which position type and buffer/pin fields are reported)? |
-| H6 | Does the controller reset on serial (DTR) open? Affects connection-loss recovery. If yes, the unknown FastBoot bootloader delay precedes the GRBL banner — connect logic must tolerate it |
+| H6 | Does the controller reset on serial (DTR) open? Affects connection-loss recovery. If yes, the unknown FastBoot bootloader delay precedes the GRBL banner — connect logic must tolerate it. Seen 2026-12-08: not always; with USB only it did not reset on open (see H12) |
 | H7 | Is the spindle relay (Songle SRD-05VDC) wired to GRBL spindle-enable, i.e. do `M3`/`M5` switch it? Current assumption: manual spindle, no effect |
 | H8 | Microstepping, steps/rev, belt pulley teeth (pitch likely 3 mm), Z lead (≈1 mm?) — `$100`–`$102` not yet calibrated against measured travel |
 | H9 | Build info (`$I`), offsets (`$#`) and startup blocks (`$N`) not yet backed up |
 | H10 | Ottertools XYZ plate 90 × 90 × 8 mm: wall thickness, recess depth, lip overhang, contact faces; NO or NC; controller `$6` (probe pin invert) |
+| H12 | Replies arrive one write late (measured 2026-12-08, USB only, COM3 with the FTDI adapter, `serialport` 13 on Windows): the board's answer to `?` reached the host only when the next byte went out; UGS (jSerialComm) on the same port does not show it. Every successful connect since 2026-12-05 took 4.5–6.4 s, i.e. it got through only when the Ctrl-X after the banner wait released a held banner; when the board did not reset on open, connect failed. Since 2026-12-08 connect polls `?` and accepts a status report. Still open: library or driver (FTDI latency timer, read timeouts in the bindings)? While connected, the 200 ms status poll keeps replies flowing, so `ok`, alarms and status arrive up to 200 ms late; the many "status stale" events during homing may come from this. |
 | H11 | Travel calibration for Y: Y homes in the negative direction (`$23=2`), so GRBL puts the homed position at −`$131` + pull-off. A new `$131` shifts every Y machine coordinate and needs re-homing. How should the machine setup page measure and switch Y safely? X (homing toward +) can be calibrated already. |
 
 ## CNCjs integration (verify against a running CNCjs, no hardware needed)

@@ -1,5 +1,5 @@
 import { generateJob, JONAS_DEMO_SPEC } from '@envisix/cam';
-import { VirtualClock } from '@envisix/machine-core';
+import { VirtualClock, type MachineTransport, type Unsubscribe } from '@envisix/machine-core';
 import { describeMachineAdapterContract, EventRecorder } from '@envisix/machine-core/testing';
 import { createCyclneRouterProfile } from '@envisix/shared';
 import { GrblEmulatorTransport, SimulatedMachineAdapter } from '@envisix/simulator';
@@ -140,7 +140,7 @@ describe('GrblMachineAdapter streaming (emulated controller)', () => {
     const job = t.adapter.stream(program);
     for (let i = 0; i < 400; i++) {
       t.adapter.requestStatus();
-      await t.clock.advanceAsync(1_000);
+      await t.clock.advanceAsync(2_000);
     }
     await job;
     const progress = t.rec.ofType('streamProgress').at(-1)?.progress;
@@ -176,4 +176,98 @@ describe('GrblMachineAdapter streaming (emulated controller)', () => {
     t.sim.inject({ kind: 'connection-loss' });
     expect(t.rec.ofType('disconnected').at(-1)).toMatchObject({ reason: 'lost' });
   }, 30_000);
+});
+
+/**
+ * A serial line as seen on the target PC (docs/open-questions.md, H12): the board does not reset
+ * when the port opens, so it sends no banner, and every reply reaches the host only when the host
+ * writes the next byte.
+ */
+class HeldRepliesTransport implements MachineTransport {
+  readonly description = 'held replies';
+  readonly realtime: number[] = [];
+  private readonly listeners = new Set<(line: string) => void>();
+  private held: string[] = [];
+  private opening = false;
+
+  constructor(
+    private readonly inner: MachineTransport,
+    private readonly options: { bannerOnOpen: boolean; answers: boolean },
+  ) {
+    inner.onLine((line) => {
+      if (!this.options.answers) return;
+      if (this.opening && !this.options.bannerOnOpen) return;
+      this.held.push(line);
+    });
+  }
+  get isOpen() {
+    return this.inner.isOpen;
+  }
+  async open() {
+    this.opening = true;
+    await this.inner.open();
+    this.opening = false;
+  }
+  close() {
+    return this.inner.close();
+  }
+  private release() {
+    const lines = this.held;
+    this.held = [];
+    for (const line of lines) for (const l of this.listeners) l(line);
+  }
+  writeLine(line: string) {
+    this.release();
+    this.inner.writeLine(line);
+  }
+  writeRealtime(byte: number) {
+    this.release();
+    this.realtime.push(byte);
+    this.inner.writeRealtime(byte);
+  }
+  onLine(listener: (line: string) => void): Unsubscribe {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  onClose(listener: (reason: 'requested' | 'lost', error?: Error) => void): Unsubscribe {
+    return this.inner.onClose(listener);
+  }
+}
+
+describe('GrblMachineAdapter connect', () => {
+  function held(options: { bannerOnOpen: boolean; answers: boolean }) {
+    const clock = new VirtualClock();
+    const sim = new SimulatedMachineAdapter({ profile: createCyclneRouterProfile(), clock });
+    const transport = new HeldRepliesTransport(new GrblEmulatorTransport(sim), options);
+    const adapter = new GrblMachineAdapter({ transport, clock });
+    return { clock, transport, adapter };
+  }
+
+  it('connects without a banner and without a reset when GRBL answers status queries late', async () => {
+    const t = held({ bannerOnOpen: false, answers: true });
+    let connected = false;
+    const p = t.adapter.connect().then(() => (connected = true));
+    await t.clock.advanceAsync(2_000);
+    await p;
+    expect(connected).toBe(true);
+    // Only status queries went out: no soft reset of a machine that may hold its position.
+    expect(t.transport.realtime.every((b) => b === 0x3f)).toBe(true);
+  });
+
+  it('still connects when the board resets on open and the banner arrives late', async () => {
+    const t = held({ bannerOnOpen: true, answers: true });
+    const p = t.adapter.connect();
+    await t.clock.advanceAsync(2_000);
+    await expect(p).resolves.toBeUndefined();
+  });
+
+  it('fails with a clear message when GRBL does not answer at all, after one reset', async () => {
+    const t = held({ bannerOnOpen: false, answers: false });
+    const p = t.adapter.connect().catch((e: Error) => e);
+    await t.clock.advanceAsync(10_000);
+    const err = await p;
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toMatch(/does not answer/);
+    expect(t.transport.realtime.filter((b) => b === 0x18)).toHaveLength(1);
+  });
 });
