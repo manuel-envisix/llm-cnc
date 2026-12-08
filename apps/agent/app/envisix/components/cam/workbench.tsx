@@ -306,6 +306,24 @@ export function CamWorkbench() {
   const workArea = model.workpiece
     ? { widthMm: model.workpiece.widthMm, depthMm: model.workpiece.depthMm }
     : null;
+  // The workpiece in drawing coordinates: the drawing sits centred on it (the server's rule for
+  // the zero at the workpiece corner, which is then the area's corner).
+  const areaRect = workArea
+    ? data.origin === 'stock' && data.zeroMm
+      ? { x: data.zeroMm[0], y: data.zeroMm[1], w: workArea.widthMm, h: workArea.depthMm }
+      : {
+          x: (data.widthMm - workArea.widthMm) / 2,
+          y: (data.heightMm - workArea.depthMm) / 2,
+          w: workArea.widthMm,
+          h: workArea.depthMm,
+        }
+    : null;
+
+  /** Box selection: the select tools select, an operation tool also assigns its operation. */
+  const boxSelect = (indexes: number[], additive: boolean) => {
+    if (active.kind === 'assign' && active.mode) setModes(indexes, active.mode);
+    setSelection((cur) => new Set([...(additive ? cur : []), ...indexes]));
+  };
 
   return (
     <div className="relative flex h-full min-h-0 flex-col text-sm" aria-label="CAM" {...image.dropProps}>
@@ -361,6 +379,8 @@ export function CamWorkbench() {
           onPoint={placeAt}
           onTabRemove={removeTab}
           onTabMove={moveTab}
+          onBox={boxSelect}
+          workArea={areaRect}
         />
 
         {/* Status line under the zoom buttons. */}
@@ -392,7 +412,8 @@ export function CamWorkbench() {
 
         {/* Left: palette with flyouts, edit panel below. Above the right panels in narrow windows. */}
         <div className="pointer-events-none absolute bottom-2 left-2 top-2 z-10 flex flex-col justify-between gap-2">
-          <div className="min-h-0 overflow-y-auto">
+          {/* As wide as the palette: its scrollbar (small windows) stays next to the tiles. */}
+          <div className="min-h-0 self-start overflow-y-auto [scrollbar-width:thin]">
             <Palette
               mainId={mainId}
               activeId={activeId}
@@ -471,8 +492,9 @@ export function CamWorkbench() {
           ) : (
             <section className={cn(CARD, 'max-w-[30rem] space-y-1 p-2 text-xs')} aria-label="Help">
               <p className="text-muted-foreground">
-                Pick an operation on the left and click contours. Select (W) selects objects for
-                their properties; Shift adds, Ctrl+A selects all.
+                Pick an operation on the left and click contours or drag a box around them.
+                Select (W) selects objects for their properties; Shift adds, Ctrl+A selects all.
+                Right drag pans, the wheel zooms.
               </p>
               <Legend />
             </section>

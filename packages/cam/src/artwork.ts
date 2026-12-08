@@ -968,6 +968,44 @@ export interface ArtworkAnalysis {
   suggestedDepthMm: number;
 }
 
+type RegionMeasure = {
+  field: ReturnType<typeof regionField>;
+  holeWidths: number[];
+  /** Pocket loss by tool radius. */
+  loss: Map<number, number>;
+};
+
+/** Gaps between the shapes, by region list (a mode change keeps the list). */
+const GAPS = new WeakMap<ArtworkRegion[], ReturnType<typeof regionGaps>>();
+
+/**
+ * Distance fields by outline. They depend on the loops only, not on tool, depth or modes, and
+ * take most of the analysis time; copies share their original's loops and so its entry.
+ */
+const MEASURES = new WeakMap<ArtworkRegion['loops'], RegionMeasure>();
+
+function measureRegion(region: ArtworkRegion): RegionMeasure {
+  const known = MEASURES.get(region.loops);
+  if (known) return known;
+  const cell = cellSize(region, 0.05);
+  const measure = {
+    field: regionField(region.loops, cell),
+    holeWidths: region.loops.slice(1).map((hole) => 2 * regionField([hole], cell).maxD),
+    loss: new Map<number, number>(),
+  };
+  MEASURES.set(region.loops, measure);
+  return measure;
+}
+
+function lossFor(measure: RegionMeasure, r: number): number {
+  let loss = measure.loss.get(r);
+  if (loss === undefined) {
+    loss = pocketLoss(measure.field, r);
+    measure.loss.set(r, loss);
+  }
+  return loss;
+}
+
 export function analyzeArtwork(
   geometry: ArtworkGeometry,
   tool: ArtworkTool,
@@ -977,13 +1015,14 @@ export function analyzeArtwork(
 ): ArtworkAnalysis {
   const vbit = tool.type === 'v-bit' && Boolean(tool.angleDeg);
   const groove = grooveWidth(tool, depthMm);
-  const fields = geometry.regions.map((region) =>
-    regionField(region.loops, cellSize(region, 0.05)),
-  );
-  const holeWidths = geometry.regions.map((region) =>
-    region.loops.slice(1).map((hole) => 2 * regionField([hole], cellSize(region, 0.05)).maxD),
-  );
-  const gaps = regionGaps(geometry.regions);
+  const measured = geometry.regions.map(measureRegion);
+  const fields = measured.map((m) => m.field);
+  const holeWidths = measured.map((m) => m.holeWidths);
+  let gaps = GAPS.get(geometry.regions);
+  if (!gaps) {
+    gaps = regionGaps(geometry.regions);
+    GAPS.set(geometry.regions, gaps);
+  }
   const xMid = (geometry.widthMm || 1) / 3;
 
   const regions = geometry.regions.map((region, i): RegionAnalysis => {
@@ -994,7 +1033,7 @@ export function analyzeArtwork(
       (min, g) => (g === null || g === undefined ? min : min === null ? g : Math.min(min, g)),
       null,
     );
-    const loss = vbit ? 0 : pocketLoss(field, tool.diameterMm / 2);
+    const loss = vbit ? 0 : lossFor(measured[i]!, tool.diameterMm / 2);
     const fullDepth = vbit ? vDepthForWidth(tool, maxWidth) : null;
     const mode = modes[i] ?? defaultMode;
     const notes: string[] = [];

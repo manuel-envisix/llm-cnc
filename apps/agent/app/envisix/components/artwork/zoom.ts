@@ -14,9 +14,15 @@ const CLICK_SLOP_PX = 6;
 
 /**
  * Zoom (mouse wheel, buttons) and pan (drag) for an SVG drawing. A drag never counts as a click,
- * so clicking a shape or placing a point still works while the view is zoomed.
+ * so clicking a shape or placing a point still works while the view is zoomed. `panButtons` are
+ * the mouse buttons that pan (0 left, 1 middle, 2 right); `panEnabled` switches the left one off.
  */
-export function useZoomPan(base: View, resetKey: string, panEnabled = true) {
+export function useZoomPan(
+  base: View,
+  resetKey: string,
+  panEnabled = true,
+  panButtons: readonly number[] = [0, 1],
+) {
   const [view, setView] = useState<View | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const drag = useRef<{ x: number; y: number; view: View; moved: boolean } | null>(null);
@@ -63,8 +69,8 @@ export function useZoomPan(base: View, resetKey: string, panEnabled = true) {
     onPointerDown: (e: PointerEvent<SVGSVGElement>) => {
       // Every press starts fresh: a flag left from an earlier pan never eats this click.
       suppressClick.current = false;
-      // While placing a point the left button only clicks; the middle button still pans.
-      if (e.button === 1 || (e.button === 0 && panEnabled)) {
+      // While placing a point the left button only clicks; the other pan buttons still pan.
+      if (panButtons.includes(e.button) && (e.button !== 0 || panEnabled)) {
         drag.current = { x: e.clientX, y: e.clientY, view: current, moved: false };
       }
     },
@@ -85,6 +91,10 @@ export function useZoomPan(base: View, resetKey: string, panEnabled = true) {
     },
     onPointerLeave: () => {
       if (!drag.current?.moved) drag.current = null;
+    },
+    /** Panning with the right button opens no context menu. */
+    onContextMenu: (e: { preventDefault(): void }) => {
+      if (panButtons.includes(2)) e.preventDefault();
     },
     /** Ends a pan without letting it click a shape. */
     onClickCapture: (e: { stopPropagation(): void; preventDefault(): void }) => {

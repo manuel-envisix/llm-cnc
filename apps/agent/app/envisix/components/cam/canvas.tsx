@@ -1,5 +1,6 @@
 import {
   useMemo,
+  useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -51,6 +52,8 @@ export function CamCanvas({
   editTabs = false,
   onTabRemove,
   onTabMove,
+  onBox,
+  workArea = null,
 }: {
   data: Artwork;
   groove: number;
@@ -69,18 +72,97 @@ export function CamCanvas({
   editTabs?: boolean;
   onTabRemove?(region: number, at: [number, number]): void;
   onTabMove?(region: number, from: [number, number], to: [number, number]): void;
+  /**
+   * A box drawn with the left button: the shapes inside it (dragged left to right) or touching it
+   * (right to left), as in Estlcam. Shift or Ctrl adds them to the selection.
+   */
+  onBox?(indexes: number[], additive: boolean): void;
+  /** The workpiece (Arbeitsbereich), in drawing millimetres; null = the drawing's own size. */
+  workArea?: { x: number; y: number; w: number; h: number } | null;
 }) {
   const placing = tool.kind === 'place';
   const widthMm = data.widthMm;
   const heightMm = data.heightMm;
+  const area = workArea ?? { x: 0, y: 0, w: widthMm, h: heightMm };
   const zoomBase = useMemo(() => {
-    const pad = Math.max(groove, 2, 0.15 * Math.max(widthMm, heightMm));
-    return { x: -pad, y: -pad, w: widthMm + 2 * pad, h: heightMm + 2 * pad };
-  }, [groove, widthMm, heightMm]);
-  // A place tool clicks with the left button and never pans (the middle button still does).
-  const zoom = useZoomPan(zoomBase, data.artworkId, !placing);
+    const x0 = Math.min(0, area.x);
+    const y0 = Math.min(0, area.y);
+    const x1 = Math.max(widthMm, area.x + area.w);
+    const y1 = Math.max(heightMm, area.y + area.h);
+    const pad = Math.max(groove, 2, 0.08 * Math.max(x1 - x0, y1 - y0));
+    // SVG Y points down: the drawing's y is flipped about its height.
+    return { x: x0 - pad, y: heightMm - y1 - pad, w: x1 - x0 + 2 * pad, h: y1 - y0 + 2 * pad };
+  }, [groove, widthMm, heightMm, area.x, area.y, area.w, area.h]);
+  // Right and middle button pan, the wheel zooms; the left button selects (Estlcam).
+  const zoom = useZoomPan(zoomBase, data.artworkId, true, [1, 2]);
   const mark = Math.max(3, Math.max(widthMm, heightMm) / 30);
-  const grid = gridMm > 0 ? gridMm : gridStep(Math.max(widthMm, heightMm));
+  const grid = gridMm > 0 ? gridMm : gridStep(Math.max(area.w, area.h));
+
+  /** The selection box: start and current point, in SVG user units. */
+  const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const boxStart = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(
+    null,
+  );
+  const swallowClick = useRef(false);
+  const toSvg = (svg: SVGSVGElement, cx: number, cy: number) => {
+    const m = svg.getScreenCTM();
+    const p = m ? new DOMPoint(cx, cy).matrixTransform(m.inverse()) : { x: 0, y: 0 };
+    return { x: p.x, y: p.y };
+  };
+  const boxHandlers = {
+    onPointerDown: (e: ReactPointerEvent<SVGSVGElement>) => {
+      zoom.handlers.onPointerDown(e);
+      swallowClick.current = false;
+      if (e.button !== 0 || placing || !onBox) return;
+      const p = toSvg(e.currentTarget, e.clientX, e.clientY);
+      boxStart.current = { ...p, cx: e.clientX, cy: e.clientY, moved: false };
+    },
+    onPointerMove: (e: ReactPointerEvent<SVGSVGElement>) => {
+      zoom.handlers.onPointerMove(e);
+      const s = boxStart.current;
+      if (!s) return;
+      if (!s.moved && Math.hypot(e.clientX - s.cx, e.clientY - s.cy) < 6) return;
+      if (!s.moved) e.currentTarget.setPointerCapture(e.pointerId);
+      s.moved = true;
+      const p = toSvg(e.currentTarget, e.clientX, e.clientY);
+      setBox({ x0: s.x, y0: s.y, x1: p.x, y1: p.y });
+    },
+    onPointerUp: (e: ReactPointerEvent<SVGSVGElement>) => {
+      zoom.handlers.onPointerUp();
+      const s = boxStart.current;
+      boxStart.current = null;
+      if (!s?.moved || !box) return;
+      setBox(null);
+      swallowClick.current = true;
+      // Box in drawing millimetres (Y up).
+      const x0 = Math.min(box.x0, box.x1);
+      const x1 = Math.max(box.x0, box.x1);
+      const y0 = heightMm - Math.max(box.y0, box.y1);
+      const y1 = heightMm - Math.min(box.y0, box.y1);
+      const crossing = box.x1 < box.x0;
+      const hit = data.shapes
+        .filter((sh) => {
+          if (!sh.loops[0]) return false;
+          const [a, b, c, d] = sh.bounds;
+          return crossing
+            ? a <= x1 && c >= x0 && b <= y1 && d >= y0
+            : a >= x0 && c <= x1 && b >= y0 && d <= y1;
+        })
+        .map((sh) => sh.index);
+      onBox?.(hit, e.shiftKey || e.ctrlKey || e.metaKey);
+    },
+    onPointerLeave: zoom.handlers.onPointerLeave,
+    onContextMenu: zoom.handlers.onContextMenu,
+    onClickCapture: (e: ReactMouseEvent<SVGSVGElement>) => {
+      if (swallowClick.current) {
+        swallowClick.current = false;
+        e.stopPropagation();
+        e.preventDefault();
+        return;
+      }
+      zoom.handlers.onClickCapture(e);
+    },
+  };
 
   const click = (e: ReactMouseEvent<SVGSVGElement>) => {
     const m = e.currentTarget.getScreenCTM();
@@ -120,7 +202,7 @@ export function CamCanvas({
           placing ? 'cursor-crosshair' : 'cursor-default',
         )}
         onClick={click}
-        {...zoom.handlers}
+        {...boxHandlers}
         role="img"
         aria-label="Drawing and CAM objects"
         data-testid="cam-canvas"
@@ -158,20 +240,20 @@ export function CamCanvas({
         </defs>
         {/* SVG Y points down; the drawing uses Y up. */}
         <g transform={`translate(0 ${heightMm}) scale(1 -1)`}>
-          {/* White work area with a grid, on the grey surround. */}
-          <rect x={0} y={0} width={widthMm} height={heightMm} fill="white" />
-          <rect x={0} y={0} width={widthMm} height={heightMm} fill="url(#cam-grid)" />
-          <rect
-            x={0}
-            y={0}
-            width={widthMm}
-            height={heightMm}
-            fill="none"
-            stroke="oklch(0.7 0.01 250)"
-            strokeWidth={1}
-            vectorEffect="non-scaling-stroke"
-            pointerEvents="none"
-          />
+          {/* White work area (the workpiece) with a grid, on the grey surround. */}
+          <g data-testid="cam-work-area" pointerEvents="none">
+            <rect x={area.x} y={area.y} width={area.w} height={area.h} fill="white" />
+            <rect
+              x={area.x}
+              y={area.y}
+              width={area.w}
+              height={area.h}
+              fill="url(#cam-grid)"
+              stroke="oklch(0.7 0.01 250)"
+              strokeWidth={1}
+              vectorEffect="non-scaling-stroke"
+            />
+          </g>
           {data.shapes.map((s) => (
             <ObjectPath
               key={s.index}
@@ -246,6 +328,21 @@ export function CamCanvas({
             </g>
           )}
         </g>
+        {box && (
+          <rect
+            data-testid="cam-select-box"
+            x={Math.min(box.x0, box.x1)}
+            y={Math.min(box.y0, box.y1)}
+            width={Math.abs(box.x1 - box.x0)}
+            height={Math.abs(box.y1 - box.y0)}
+            fill={box.x1 < box.x0 ? 'oklch(0.7 0.15 150 / 0.08)' : 'oklch(0.6 0.17 255 / 0.08)'}
+            stroke={box.x1 < box.x0 ? 'oklch(0.55 0.15 150)' : 'oklch(0.52 0.17 255)'}
+            strokeWidth={1}
+            strokeDasharray={box.x1 < box.x0 ? '4 3' : undefined}
+            vectorEffect="non-scaling-stroke"
+            pointerEvents="none"
+          />
+        )}
       </svg>
     </div>
   );
