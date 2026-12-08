@@ -4,12 +4,17 @@ import { useStore } from '@/envisix/state/store';
 import { mergeGeometry } from '@/envisix/components/artwork/cutting-controls';
 import type { Artwork, Mode, ShapeSettings } from '@/envisix/components/artwork/model';
 
-/** What one undo step restores: the operation of every shape and the per-object settings. */
+/** What one undo step restores: operations, per-object settings, placed tabs and copies. */
 interface Snapshot {
   artworkId: string;
   modes: Mode[];
   settings: Record<string, ShapeSettings>;
+  tabPoints: Record<string, [number, number][]>;
+  copies: number[];
+  layout: Artwork['layout'];
 }
+
+const NO_PLACEMENT = { dxMm: 0, dyMm: 0, rotateDeg: 0 };
 
 /** Changes that alter the outlines; the geometry is fetched again after them. */
 const GEOMETRY_KEYS = ['copies', 'layout', 'widthMm'];
@@ -24,6 +29,8 @@ export function useArtwork() {
   const [missing, setMissing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState<Snapshot[]>([]);
+  /** Undone steps, for redo; a new edit clears them. */
+  const [future, setFuture] = useState<Snapshot[]>([]);
   const [reloadTick, setReloadTick] = useState(0);
   const load = useCallback(() => setReloadTick((t) => t + 1), []);
   const tool = state?.workspace.installedTool ?? null;
@@ -80,17 +87,63 @@ export function useArtwork() {
     [act, data, load],
   );
 
-  /** An update the operator can undo: operations and per-object settings. */
+  const snapshotOf = useCallback(
+    (a: Artwork): Snapshot => ({
+      artworkId: a.artworkId,
+      modes: a.shapes.map((s) => s.mode),
+      settings: structuredClone(a.shapeSettings ?? {}),
+      tabPoints: structuredClone(a.tabPoints ?? {}),
+      copies: [...a.copies],
+      layout: structuredClone(a.layout ?? {}),
+    }),
+    [],
+  );
+
+  /** An update the operator can undo: operations, per-object settings, placed tabs, copies. */
   const edit = useCallback(
-    (change: Record<string, unknown>) => {
+    async (change: Record<string, unknown>) => {
       if (!data) return;
-      const snapshot: Snapshot = {
-        artworkId: data.artworkId,
-        modes: data.shapes.map((s) => s.mode),
-        settings: structuredClone(data.shapeSettings ?? {}),
-      };
+      const snapshot = snapshotOf(data);
       setHistory((h) => [...h.slice(-49), snapshot]);
-      void update(change);
+      setFuture([]);
+      await update(change);
+    },
+    [data, update, snapshotOf],
+  );
+
+  /** Puts the artwork back to a snapshot. */
+  const restore = useCallback(
+    async (target: Snapshot) => {
+      if (!data) return;
+      const placed = new Set([...Object.keys(data.layout ?? {}), ...Object.keys(target.layout)]);
+      const layout = Object.fromEntries(
+        [...placed].map((k) => [k, target.layout[k] ?? NO_PLACEMENT]),
+      );
+      if (
+        JSON.stringify(data.copies) !== JSON.stringify(target.copies) ||
+        JSON.stringify(data.layout ?? {}) !== JSON.stringify(layout)
+      ) {
+        // Copies first: the operations below refer to the objects as they were.
+        await update({ copies: target.copies, layout });
+      }
+      const keys = new Set([...Object.keys(data.shapeSettings ?? {}), ...Object.keys(target.settings)]);
+      const tabKeys = new Set([...Object.keys(data.tabPoints ?? {}), ...Object.keys(target.tabPoints)]);
+      // Tabs merge on the server: clear every touched object first, then restore the snapshot.
+      await update({
+        modes: Object.fromEntries(target.modes.map((m, i) => [String(i), m])),
+        shapeSettings: Object.fromEntries([...keys].map((k) => [k, { depthMm: null, tabs: null }])),
+        tabPoints: Object.fromEntries([...tabKeys].map((k) => [k, target.tabPoints[k] ?? []])),
+      });
+      const settings = Object.fromEntries(
+        Object.entries(target.settings).map(([k, v]) => [
+          k,
+          {
+            ...(v.depthMm !== undefined ? { depthMm: v.depthMm } : {}),
+            ...(v.tabs ? { tabs: v.tabs } : {}),
+          },
+        ]),
+      );
+      if (Object.keys(settings).length) await update({ shapeSettings: settings });
     },
     [data, update],
   );
@@ -99,25 +152,26 @@ export function useArtwork() {
     () => history.filter((h) => h.artworkId === data?.artworkId),
     [history, data?.artworkId],
   );
+  const redoable = useMemo(
+    () => future.filter((h) => h.artworkId === data?.artworkId),
+    [future, data?.artworkId],
+  );
 
   const undo = useCallback(async () => {
     const last = undoable[undoable.length - 1];
     if (!data || !last) return;
     setHistory((h) => h.filter((x) => x !== last));
-    const keys = new Set([...Object.keys(data.shapeSettings ?? {}), ...Object.keys(last.settings)]);
-    // Tabs merge on the server: clear every touched object first, then restore the snapshot.
-    await update({
-      modes: Object.fromEntries(last.modes.map((m, i) => [String(i), m])),
-      shapeSettings: Object.fromEntries([...keys].map((k) => [k, { depthMm: null, tabs: null }])),
-    });
-    const restore = Object.fromEntries(
-      Object.entries(last.settings).map(([k, v]) => [
-        k,
-        { ...(v.depthMm !== undefined ? { depthMm: v.depthMm } : {}), ...(v.tabs ? { tabs: v.tabs } : {}) },
-      ]),
-    );
-    if (Object.keys(restore).length) await update({ shapeSettings: restore });
-  }, [data, undoable, update]);
+    setFuture((f) => [...f, snapshotOf(data)]);
+    await restore(last);
+  }, [data, undoable, restore, snapshotOf]);
+
+  const redo = useCallback(async () => {
+    const next = redoable[redoable.length - 1];
+    if (!data || !next) return;
+    setFuture((f) => f.filter((x) => x !== next));
+    setHistory((h) => [...h, snapshotOf(data)]);
+    await restore(next);
+  }, [data, redoable, restore, snapshotOf]);
 
   const createJob = useCallback(
     async (group?: 'vcarve' | 'through') => {
@@ -161,6 +215,8 @@ export function useArtwork() {
     edit,
     undo,
     canUndo: undoable.length > 0,
+    redo,
+    canRedo: redoable.length > 0,
     createJob,
     revisionId,
     vbit,

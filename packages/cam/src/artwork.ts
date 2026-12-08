@@ -666,8 +666,8 @@ export function artworkToolpaths(
 
 /**
  * Tab intervals along a held contour (arc length from its start, mm): where the operator put
- * them, else evenly spaced. The raised stretch is the bridge plus the tool width (the tool eats a
- * radius at each end).
+ * them (any number, the count does not apply), else `count` evenly spaced. The raised stretch is
+ * the bridge plus the tool width (the tool eats a radius at each end).
  */
 function tabIntervals(
   loop: Pt[],
@@ -675,13 +675,11 @@ function tabIntervals(
   tool: ArtworkTool,
   chosen: readonly Pt[] | undefined,
 ): [number, number][] {
-  if (tabs.count <= 0) return [];
   const length = pathLength(loop);
   const span = tabs.widthMm + tool.diameterMm;
-  const count = Math.min(tabs.count, Math.floor((0.6 * length) / span));
-  if (count <= 0) return [];
   const intervals: [number, number][] = [];
   if (chosen?.length) {
+    if (length < span) return [];
     // Tabs where the operator put them, kept inside the contour and apart from each other.
     const centres = chosen
       .map((p) => arcPositionOf(loop, p))
@@ -694,6 +692,7 @@ function tabIntervals(
     }
     return intervals;
   }
+  const count = Math.min(tabs.count, Math.floor((0.6 * length) / span));
   for (let i = 0; i < count; i++) {
     const c = ((i + 0.5) / count) * length;
     intervals.push([c - span / 2, c + span / 2]);
@@ -728,7 +727,7 @@ export function artworkTabMarks(
     if (mode !== 'part' && mode !== 'part-open' && mode !== 'cutout') continue;
     // Each object may have its own tab count and size.
     const tabs = tabsFor(region, options);
-    if (!tabs || tabs.count <= 0) continue;
+    if (!tabs || !(tabs.count > 0 || options.tabPoints?.[region.index]?.length)) continue;
     const outer = region.loops[0];
     if (!outer) continue;
     for (const raw of offsetLoop(outer, mode === 'cutout' ? -r : r)) {
@@ -789,7 +788,9 @@ function cutOut(
   const thickness = options.stockThicknessMm ?? through;
   const tabs = tabsFor(region, options) ?? { count: 0, widthMm: 0, heightMm: 0 };
   const tabTop = thickness - tabs.heightMm;
-  if (tabs.count > 0 && (tabs.heightMm <= 0 || tabTop <= 0)) {
+  /** Placed tabs count even when the part's tab count is 0. */
+  const held = tabs.count > 0 || Boolean(options.tabPoints?.[region.index]?.length);
+  if (held && (tabs.heightMm <= 0 || tabTop <= 0)) {
     diagnostics.push({
       severity: 'error',
       code: 'TAB_HEIGHT_INVALID',
@@ -802,7 +803,7 @@ function cutOut(
     const intervals = tabIntervals(loop, tabs, tool, options.tabPoints?.[region.index]);
     return intervals.length ? { tabs: intervals, tabTopDepthMm: tabTop } : {};
   };
-  const contour = (raw: Pt[], order: number, held: boolean, cutSide: 'outside' | 'inside') => {
+  const contour = (raw: Pt[], order: number, holds: boolean, cutSide: 'outside' | 'inside') => {
     const loop = startLoopAt(raw, options.startPoints?.[region.index]?.[0]);
     paths.push({
       cutSide,
@@ -812,7 +813,7 @@ function cutOut(
       stage: stage + order,
       singlePass: false,
       through: true,
-      ...(held ? withTabs(loop) : {}),
+      ...(holds ? withTabs(loop) : {}),
     });
   };
 
@@ -831,7 +832,7 @@ function cutOut(
       return;
     }
     inside.forEach((loop) => contour(loop, 1, true, 'inside'));
-    if (tabs.count <= 0) {
+    if (!held) {
       diagnostics.push({
         severity: 'warning',
         code: 'LOOSE_PIECE',
@@ -920,7 +921,7 @@ function cutOut(
   // Then the outside, with the tool outside the edge.
   const outside = offsetLoop(outer, r);
   outside.forEach((loop) => contour(loop, 5e6, true, 'outside'));
-  if (tabs.count <= 0) {
+  if (!held) {
     diagnostics.push({
       severity: 'warning',
       code: 'LOOSE_PIECE',

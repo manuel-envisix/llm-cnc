@@ -69,3 +69,11 @@ answer into the relevant doc or ADR and delete the entry.
 | S5 | Record a session on the real machine (`ENVISIX_GRBL_RECORD_DIR`) and add it to `packages/grbl-adapter/fixtures/`. B-10 replays the emulator recording; a real-machine fixture is still missing. |
 | V2 | Why does the framework's prompt composer log "Maximum update depth exceeded" while the JONAS test types the prompt into the chat sidebar? | Seen in the dev server log of `e2e/jonas.spec.ts` (tiptap `onUpdate` in `PromptComposer`). The test passes and the chat works. Not yet checked whether it also happens without the Envisix layout around `AgentSidebar`. |
 | V3 | Does "Sign in with ChatGPT" work in the agent app after the move of the workspace into it? | The redirect to OpenAI worked in the spike. A login with a real account is not tested (see P3). |
+
+## CAM page (Estlcam layout, ADR-0012)
+
+| # | Question |
+|---|---|
+| C1 | What each flyout of Estlcam's palette does in each work mode. The page follows the operator's screenshots: Select with Move, Mirror, Scale, Tile, Stamp, Ref and the selection filters; Part, Cutout and Engrave with Auto and Manual; Drill with drill, helical and thread. A second analysis of the Estlcam CAM editor is running; adjust `operations.ts` when it reports. |
+| C2 | Estlcam's Auto (gear) opens a dialog with diameter ranges and open or closed contours. Here Auto gives every contour without an operation the operation of its main tool, without a dialog. |
+| C3 | Estlcam removes a tab when the click lands within twice the tab length of it. Here a click on the tab mark removes it and a click elsewhere on the part adds one. Check whether a click near a tab should remove it. |

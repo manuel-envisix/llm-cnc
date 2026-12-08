@@ -121,7 +121,7 @@ export const ACTIONS = {
     name: 'view_screen',
     title: 'View screen',
     description:
-      "What the operator currently sees in the Envisix workspace: open tab, selected job and its validation, machine readiness. Call this first when 'this job' or 'here' is ambiguous.",
+      "What the operator currently sees in the Envisix workspace: open tab, selected job and its validation, machine readiness, and on the CAM page the selected shapes (cam.selection, shape indexes) and the active tool. Call this first when 'this job', 'here' or 'the selected objects' is ambiguous.",
     safety: 'read',
     schema: none,
   }),
@@ -169,13 +169,31 @@ export const ACTIONS = {
   set_ui_context: action({
     name: 'set_ui_context',
     title: 'Report UI context',
-    description: 'The web UI reports what the operator is looking at (tab, selected job).',
+    description:
+      'The web UI reports what the operator is looking at (tab, selected job, CAM selection).',
     safety: 'write',
     schema: z.object({
       tab: z.string().max(40).optional(),
       jobId: z.string().nullable().optional(),
+      cam: z
+        .object({
+          artworkId: z.string().max(100).nullable(),
+          selection: z.array(z.number().int().min(0)).max(10_000),
+          tool: z.string().max(40),
+        })
+        .optional(),
     }),
     uiOnly: true,
+  }),
+  select_cam_objects: action({
+    name: 'select_cam_objects',
+    title: 'Select CAM objects',
+    description:
+      'Select shapes of the artwork on the CAM page so the operator sees which ones are meant (shape indexes from get_artwork, 0-based; an empty list clears the selection). Changes nothing in the artwork. view_screen returns the current selection.',
+    safety: 'write',
+    schema: z.object({
+      shapes: z.array(z.number().int().min(0)).max(10_000),
+    }),
   }),
 
   // ---- workspace, tools -------------------------------------------------------------------

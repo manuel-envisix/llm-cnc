@@ -25,34 +25,40 @@ function Group({ title, open, children }: { title: string; open?: boolean; child
   );
 }
 
+/** Why the job cannot be created yet, or null. */
+export function jobBlocked(model: ArtworkModel): string | null {
+  const { data, workpiece } = model;
+  if (!data) return 'No drawing';
+  if (data.shapes.some((s) => s.depthSource === 'missing'))
+    return 'Set a depth for the yellow objects or a job depth first (Job settings)';
+  if (data.shapes.some((x) => THROUGH.includes(x.mode)) && !workpiece?.spoilboard)
+    return 'Cutting through needs a spoilboard (Tools)';
+  if (!data.shapes.some((s) => s.mode !== 'skip')) return 'No objects yet: pick an operation and click contours';
+  return null;
+}
+
 /**
- * Job-wide settings below the object properties: zero point, size, default depth, cutting data,
- * through cuts, path options, layers and order, and the Create job button.
+ * Job-wide settings (the Job dialog): zero point, size, default depth, cutting data, through
+ * cuts, path options, layers and order, hints and the jobs per tool.
  */
 export function JobPanel({
   model,
   placingZero,
   onPlaceZero,
-  children,
 }: {
   model: ArtworkModel;
   placingZero: boolean;
   onPlaceZero(on: boolean): void;
-  /** Shown above the job groups in the same scroll area (object properties). */
-  children?: ReactNode;
 }) {
   const navigate = useNavigate();
   const { data, busy, update, createJob, vbit, tool, workpiece } = model;
   if (!data) return null;
   const through = data.shapes.some((x) => THROUGH.includes(x.mode));
   const spoilboard = workpiece?.spoilboard ?? null;
-  const missing = data.shapes.filter((s) => s.depthSource === 'missing');
-  const blocked = missing.length > 0 ? 'Set a depth for the yellow objects or a job depth first' : through && !spoilboard ? 'Cutting through needs a spoilboard (Tools)' : null;
 
   return (
     <div aria-label="Job" className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {children}
         <Group title="Zero point and size" open>
           <label
             className="flex items-center gap-2 text-xs"
@@ -207,14 +213,6 @@ export function JobPanel({
           </span>
         </div>
       )}
-      <div className="flex items-center gap-2 border-t bg-panel p-2">
-        <span className="flex-1 text-xs text-muted-foreground" title={blocked ?? undefined}>
-          {blocked ?? (data.jobId ? 'Job linked' : 'Ready')}
-        </span>
-        <Button size="sm" disabled={busy || Boolean(blocked)} onClick={() => void createJob()}>
-          {data.jobId ? 'Update job' : 'Create job'}
-        </Button>
-      </div>
     </div>
   );
 }

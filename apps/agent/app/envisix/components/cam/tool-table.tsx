@@ -1,0 +1,146 @@
+import { cuttingData } from '@envisix/shared';
+import { Wrench } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { fmt } from '@/envisix/components/artwork/cutting-controls';
+import type { Artwork } from '@/envisix/components/artwork/model';
+import { api } from '@/envisix/lib/api';
+import type { Tool, Workpiece } from '@/envisix/lib/types';
+import { cn } from '@/envisix/lib/utils';
+
+/**
+ * Tool table at the top right, like Estlcam's: every tool of the library with its cutting data
+ * for the parameter set (the workpiece material). The installed tool is the one the job uses;
+ * changing it is a machine step on the Tools page.
+ */
+export function ToolTable({
+  artwork,
+  installed,
+  workpiece,
+  busy,
+  onMaterial,
+}: {
+  artwork: Artwork;
+  installed: Tool | null;
+  workpiece: Workpiece | undefined;
+  busy: boolean;
+  onMaterial(material: string): void;
+}) {
+  const navigate = useNavigate();
+  const [tools, setTools] = useState<Tool[]>([]);
+  const [materials, setMaterials] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    void api
+      .action<Tool[]>('list_tools', {})
+      .then((t) => live && setTools(t))
+      .catch(() => undefined);
+    void api
+      .action<{ name: string }[]>('list_materials', {})
+      .then((m) => live && setMaterials(m.map((x) => x.name)))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [installed?.id]);
+
+  const material = workpiece?.material ?? null;
+  const rows = tools.length ? tools : installed ? [installed] : [];
+  const head = 'px-1.5 py-0.5 text-left font-medium';
+  return (
+    <section
+      aria-label="Tools"
+      data-testid="cam-tool-row"
+      className="pointer-events-auto rounded-lg border border-line-strong bg-[oklch(0.92_0.003_250)] p-1 text-xs shadow-sm"
+    >
+      <div className="flex items-center justify-end gap-1 px-1 pb-1">
+        <label
+          className="flex items-center gap-1"
+          title="Parameter set (Parametersatz): the workpiece material picks the cutting data row of each tool"
+        >
+          <span className="text-muted-foreground">Parameter set:</span>
+          <select
+            aria-label="Parameter set"
+            className="h-6 rounded border bg-white px-1 text-xs"
+            value={material ?? ''}
+            disabled={busy || !workpiece}
+            onChange={(e) => onMaterial(e.target.value)}
+          >
+            {material && !materials.includes(material) && <option value={material}>{material}</option>}
+            {materials.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="max-h-28 overflow-auto rounded border bg-white">
+        <table className="w-full font-mono text-[11px]">
+          <thead className="sticky top-0 bg-[oklch(0.96_0_0)] font-sans text-muted-foreground">
+            <tr>
+              <th className="px-1">
+                <button
+                  type="button"
+                  onClick={() => navigate('/workshop')}
+                  title="Tools page: install another tool or edit cutting data"
+                  aria-label="Open the Tools page"
+                >
+                  <Wrench className="size-3.5 text-[oklch(0.55_0.17_255)]" />
+                </button>
+              </th>
+              <th className={head}>Nr</th>
+              <th className={head}>Name</th>
+              <th className={head} title="Diameter">Ø</th>
+              <th className={head} title="Depth per pass (Zustellung)">Z+</th>
+              <th className={head} title="V-bit angle">∠</th>
+              <th className={head} title="Feed XY">Fxy</th>
+              <th className={head} title="Plunge feed">Fz</th>
+              <th className={head} title="Spindle speed (note, set by hand)">S</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((t, i) => {
+              const on = t.id === installed?.id;
+              const c = cuttingData(
+                t,
+                material,
+                on
+                  ? {
+                      feedRateMmPerMin: artwork.feedRateMmPerMin,
+                      depthPerPassMm: artwork.depthPerPassMm,
+                    }
+                  : {},
+              );
+              return (
+                <tr
+                  key={t.id}
+                  className={cn('border-t', on ? 'bg-[oklch(0.88_0.07_25)]' : 'text-muted-foreground')}
+                  title={on ? 'Installed: the job uses this tool' : 'Not installed (install it on the Tools page)'}
+                  aria-current={on || undefined}
+                >
+                  <td className="px-1 font-sans">{on ? '●' : ''}</td>
+                  <td className="px-1.5">{i + 1}</td>
+                  <td className="max-w-40 truncate px-1.5 font-sans">{t.name}</td>
+                  <td className="px-1.5">{fmt(t.diameterMm)}</td>
+                  <td className="px-1.5">{c.depthPerPassMm !== null ? fmt(c.depthPerPassMm) : '—'}</td>
+                  <td className="px-1.5">{t.angleDeg ? `${fmt(t.angleDeg)}°` : '—'}</td>
+                  <td className="px-1.5">{c.feedRateMmPerMin ?? '—'}</td>
+                  <td className="px-1.5">{c.plungeRateMmPerMin ?? '—'}</td>
+                  <td className="px-1.5">{c.spindleRpm ?? '—'}</td>
+                </tr>
+              );
+            })}
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={9} className="px-2 py-1 font-sans text-muted-foreground">
+                  No tool installed. Install one on the Tools page.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}

@@ -224,6 +224,16 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Planned tools and fields show disabled in their place (`operations.ts`, `properties.ts`).
 - Acceptance: `packages/cam/src/region-settings.test.ts`, `apps/server/src/shape-settings.test.ts`.
 
+### B-28 CAM page in the Estlcam layout, editable tabs, shared selection — done
+- No side column: palette with flyouts per main tool, edit panel, tool table with parameter set,
+  selection panel with the path edits, Job dialog (ADR-0012 amendment).
+- Tabs: click a part's contour to add, click a tab to remove, drag to move; placed tabs ignore
+  the tab count.
+- The agent reads the CAM selection with `view_screen` and selects with `select_cam_objects`.
+- Acceptance: `packages/cam/src/region-settings.test.ts` (placed tabs),
+  `apps/server/src/cam-selection.test.ts`.
+- Open: flyout behaviour per Estlcam mode (open question C1).
+
 ## P2 — Hardware fidelity and diagnostics
 
 ### B-10 GRBL session recorder and replay — done (real-machine fixture pending, open question S5)

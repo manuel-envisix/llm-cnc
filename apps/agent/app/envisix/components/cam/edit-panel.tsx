@@ -1,0 +1,158 @@
+import {
+  ClipboardPaste,
+  Copy,
+  Group,
+  Grid3x3,
+  Lightbulb,
+  Redo2,
+  Square,
+  Undo2,
+  Ungroup,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
+import { NumberField } from '@/envisix/components/cam/number-field';
+import { cn } from '@/envisix/lib/utils';
+
+export interface WorkArea {
+  widthMm: number;
+  depthMm: number;
+}
+
+function Command({
+  icon: Icon,
+  label,
+  hint,
+  disabled,
+  planned,
+  onClick,
+}: {
+  icon: LucideIcon;
+  label: string;
+  hint: string;
+  disabled?: boolean;
+  planned?: boolean;
+  onClick?: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={`${label}. ${hint}${planned ? ' Planned.' : ''}`}
+      disabled={disabled || planned}
+      onClick={onClick}
+      className={cn(
+        'flex size-9 items-center justify-center rounded-md border border-line-strong bg-gradient-to-b from-white to-[oklch(0.95_0_0)] shadow-sm',
+        'hover:border-[oklch(0.55_0.17_255)] disabled:opacity-40 disabled:shadow-none',
+      )}
+    >
+      <Icon className="size-5 text-[oklch(0.55_0.17_255)]" aria-hidden />
+    </button>
+  );
+}
+
+/**
+ * Bottom-left panel (Estlcam's edit bar): grid, work area, and the commands for the selection
+ * and the history.
+ */
+export function EditPanel({
+  grid,
+  onGrid,
+  workArea,
+  onWorkArea,
+  selected,
+  busy,
+  canUndo,
+  canRedo,
+  onCopy,
+  onDelete,
+  onSuggest,
+  onUndo,
+  onRedo,
+}: {
+  grid: number;
+  onGrid(mm: number): void;
+  workArea: WorkArea | null;
+  onWorkArea(area: WorkArea): void;
+  selected: number;
+  busy: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  onCopy(): void;
+  onDelete(): void;
+  onSuggest(): void;
+  onUndo(): void;
+  onRedo(): void;
+}) {
+  return (
+    <section
+      aria-label="Edit"
+      className="pointer-events-auto space-y-1.5 rounded-lg border border-line-strong bg-[oklch(0.92_0.003_250)] p-1.5 shadow-sm"
+    >
+      <div className="grid grid-cols-[auto_1fr_1fr] items-center gap-1 text-xs">
+        <Grid3x3 className="size-4 text-muted-foreground" aria-label="Grid" />
+        <NumberField
+          aria-label="Grid spacing (mm, 0 = automatic)"
+          title="Grid spacing in mm (Raster). 0 = automatic."
+          value={grid}
+          min={0}
+          onCommit={(v) => onGrid(v ?? 0)}
+          className="h-6 bg-white"
+        />
+        <span className="text-[10px] text-muted-foreground">grid mm</span>
+        <Square className="size-4 text-muted-foreground" aria-label="Work area" />
+        {(['widthMm', 'depthMm'] as const).map((k) => (
+          <NumberField
+            key={k}
+            aria-label={k === 'widthMm' ? 'Work area width (mm)' : 'Work area depth (mm)'}
+            title="Workpiece size X × Y in mm (Arbeitsbereich). The same as on the Tools page."
+            value={workArea?.[k] ?? null}
+            disabled={!workArea || busy}
+            onCommit={(v) => v && workArea && onWorkArea({ ...workArea, [k]: v })}
+            className="h-6 bg-white"
+          />
+        ))}
+      </div>
+      <div className="flex gap-1">
+        <Command
+          icon={Copy}
+          label="Copy"
+          hint="Copy the selected parts next to them (Kopieren)."
+          disabled={busy || selected === 0}
+          onClick={onCopy}
+        />
+        <Command icon={ClipboardPaste} label="Paste" hint="Paste copied objects (Einfügen)." planned />
+        <Command
+          icon={X}
+          label="Delete"
+          hint="Remove the operation of the selected objects; the contours stay (Löschen, Delete)."
+          disabled={busy || selected === 0}
+          onClick={onDelete}
+        />
+        <Command icon={Group} label="Group" hint="Group the selected objects." planned />
+        <Command icon={Ungroup} label="Ungroup" hint="Split a group." planned />
+        <Command
+          icon={Lightbulb}
+          label="Suggested operations"
+          hint="Give every contour the suggested operation (Automatik)."
+          disabled={busy}
+          onClick={onSuggest}
+        />
+        <Command
+          icon={Undo2}
+          label="Undo"
+          hint="Undo (Backspace or Ctrl+Z)."
+          disabled={busy || !canUndo}
+          onClick={onUndo}
+        />
+        <Command
+          icon={Redo2}
+          label="Redo"
+          hint="Redo (Ctrl+Backspace or Ctrl+Y)."
+          disabled={busy || !canRedo}
+          onClick={onRedo}
+        />
+      </div>
+    </section>
+  );
+}
