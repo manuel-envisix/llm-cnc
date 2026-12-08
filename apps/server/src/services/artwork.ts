@@ -8,6 +8,7 @@ import {
   layoutGeometry,
   type AddedShape,
   type ShapePlacement,
+  isNeutralPlacement,
   type ArtworkAnalysis,
   type ArtworkGeometry,
   type ArtworkTool,
@@ -437,7 +438,7 @@ export class ArtworkService {
     if (change.layout !== undefined) {
       const next = { ...(item.layout ?? {}) };
       for (const [shape, place] of Object.entries(change.layout)) {
-        if (place.dxMm === 0 && place.dyMm === 0 && place.rotateDeg === 0) delete next[shape];
+        if (isNeutralPlacement(place)) delete next[shape];
         else next[shape] = place;
       }
       item.layout = next;

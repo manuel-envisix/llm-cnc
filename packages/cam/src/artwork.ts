@@ -90,11 +90,22 @@ export interface ArtworkRegion {
   pivot?: Pt;
 }
 
-/** Where a shape sits: moved by `dxMm`, `dyMm` and turned by `rotateDeg` about its own centre. */
+/**
+ * Where a shape sits, about its own centre: mirrored left to right (`mirror`, before turning),
+ * scaled by `scale`, turned by `rotateDeg`, then moved by `dxMm`, `dyMm`. A top to bottom mirror
+ * is `mirror` plus 180 degrees.
+ */
 export interface ShapePlacement {
   dxMm: number;
   dyMm: number;
   rotateDeg: number;
+  mirror?: boolean | undefined;
+  scale?: number | undefined;
+}
+
+/** True when the placement leaves the shape where the drawing has it. */
+export function isNeutralPlacement(p: ShapePlacement): boolean {
+  return p.dxMm === 0 && p.dyMm === 0 && p.rotateDeg === 0 && !p.mirror && (p.scale ?? 1) === 1;
 }
 
 /**
@@ -142,18 +153,23 @@ export function layoutGeometry(
   }
   const regions = all.map((region) => {
     const p = layout[String(region.index)];
-    if (!p || (p.dxMm === 0 && p.dyMm === 0 && p.rotateDeg === 0)) return region;
+    if (!p || isNeutralPlacement(p)) return region;
     const cx = (region.minX + region.maxX) / 2;
     const cy = (region.minY + region.maxY) / 2;
     const a = (p.rotateDeg * Math.PI) / 180;
     const cos = Math.cos(a);
     const sin = Math.sin(a);
-    const loops = region.loops.map((loop) =>
-      loop.map(([x, y]): Pt => [
-        cx + (x - cx) * cos - (y - cy) * sin + p.dxMm,
-        cy + (x - cx) * sin + (y - cy) * cos + p.dyMm,
-      ]),
-    );
+    const k = p.scale ?? 1;
+    const fx = p.mirror ? -k : k;
+    const loops = region.loops.map((loop) => {
+      const placed = loop.map(([x, y]): Pt => {
+        const u = (x - cx) * fx;
+        const v = (y - cy) * k;
+        return [cx + u * cos - v * sin + p.dxMm, cy + u * sin + v * cos + p.dyMm];
+      });
+      // A mirror turns the winding round; reversing keeps outer and hole directions as drawn.
+      return p.mirror ? placed.reverse() : placed;
+    });
     const outer = loops[0] ?? [];
     const xs = outer.map((q) => q[0]);
     const ys = outer.map((q) => q[1]);

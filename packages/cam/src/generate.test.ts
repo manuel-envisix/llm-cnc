@@ -1,7 +1,12 @@
 import { hasErrors, interpret } from '@envisix/gcode';
 import { describe, expect, it } from 'vitest';
 import { JONAS_DEMO_SPEC } from './demo.ts';
-import { artworkGeometry, layoutGeometry } from './artwork.ts';
+import {
+  artworkGeometry,
+  isNeutralPlacement,
+  layoutGeometry,
+  type ArtworkGeometry,
+} from './artwork.ts';
 import { generateJob } from './generate.ts';
 import type { MachiningSpecInput } from './spec.ts';
 import { layoutText, unsupportedCharacters } from './stroke-font.ts';
@@ -388,6 +393,48 @@ describe('CAM-09 placing shapes', () => {
     expect(copied.regions).toHaveLength(2);
     expect(copied.regions[1]).toMatchObject({ index: 1, copyOf: 0 });
     expect(copied.regions[1]!.minX).toBeCloseTo(copied.regions[0]!.minX + 30);
+  });
+
+  it('mirrors and scales a shape about its centre and keeps the winding', () => {
+    // A right triangle: the right angle at the lower left.
+    const tri: ArtworkGeometry = {
+      ...geometry,
+      regions: [
+        {
+          ...geometry.regions[0]!,
+          loops: [
+            [
+              [0, 0],
+              [10, 0],
+              [0, 10],
+              [0, 0],
+            ],
+          ],
+          minX: 0,
+          minY: 0,
+          maxX: 10,
+          maxY: 10,
+        },
+      ],
+    };
+    const area = (loop: readonly (readonly [number, number])[]) =>
+      loop.reduce((a, p, i) => {
+        const q = loop[(i + 1) % loop.length]!;
+        return a + p[0] * q[1] - q[0] * p[1];
+      }, 0) / 2;
+    const mirrored = layoutGeometry(tri, [], {
+      '0': { dxMm: 0, dyMm: 0, rotateDeg: 0, mirror: true },
+    }).regions[0]!;
+    // The right angle moves to the lower right; the bounds stay.
+    expect(mirrored.loops[0]).toContainEqual([10, 0]);
+    expect(mirrored.loops[0]).not.toContainEqual([0, 10]);
+    expect(Math.sign(area(mirrored.loops[0]!))).toBe(Math.sign(area(tri.regions[0]!.loops[0]!)));
+    const scaled = layoutGeometry(tri, [], {
+      '0': { dxMm: 0, dyMm: 0, rotateDeg: 0, scale: 2 },
+    }).regions[0]!;
+    expect([scaled.minX, scaled.minY, scaled.maxX, scaled.maxY]).toEqual([-5, -5, 15, 15]);
+    expect(isNeutralPlacement({ dxMm: 0, dyMm: 0, rotateDeg: 0, scale: 1 })).toBe(true);
+    expect(isNeutralPlacement({ dxMm: 0, dyMm: 0, rotateDeg: 0, mirror: true })).toBe(false);
   });
 
   it('cuts both the original and the copy', () => {

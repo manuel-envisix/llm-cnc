@@ -141,6 +141,8 @@ export const OperationSchema = z.discriminatedUnion('type', [
           dxMm: z.number().min(-1000).max(1000),
           dyMm: z.number().min(-1000).max(1000),
           rotateDeg: z.number().min(-360).max(360),
+          mirror: z.boolean().optional(),
+          scale: z.number().min(0.01).max(100).optional(),
         }),
       )
       .default({}),

@@ -26,6 +26,7 @@ import {
 import { Palette } from '@/envisix/components/cam/palette';
 import { Legend, SelectionPanel } from '@/envisix/components/cam/property-panel';
 import { ToolTable } from '@/envisix/components/cam/tool-table';
+import { TransformPanel, type TransformTool } from '@/envisix/components/cam/transform-panel';
 import { useArtwork } from '@/envisix/components/cam/use-artwork';
 
 type Pt = [number, number];
@@ -52,7 +53,9 @@ export function CamWorkbench() {
   const [selection, setSelection] = useState<ReadonlySet<number>>(new Set());
   const [hover, setHover] = useState<number | null>(null);
   const [showPath, setShowPath] = useState(false);
-  const [arrange, setArrange] = useState(false);
+  /** The open transform panel of the Select flyout (Move, Mirror, Scale, Tile). */
+  const [panel, setPanel] = useState<'arrange' | TransformTool | null>(null);
+  const arrange = panel === 'arrange';
   const [jobOpen, setJobOpen] = useState(false);
   const [grid, setGrid] = useState(0);
   /** Lead-in point (Estlcam two clicks): the shape whose start was clicked, waiting for the plunge point. */
@@ -134,7 +137,9 @@ export function CamWorkbench() {
       case 'toggle':
         return setShowPath((v) => !v);
       case 'panel':
-        return setArrange((v) => !v);
+        return setPanel((cur) =>
+          cur === t.id ? null : (t.id as 'arrange' | TransformTool),
+        );
       case 'filter':
         return setFilter(t.id);
       case 'apply':
@@ -332,7 +337,7 @@ export function CamWorkbench() {
   const blocked = jobBlocked(model);
   const toggled = new Set<PaletteId>([
     ...(showPath ? (['preview'] as const) : []),
-    ...(arrange ? (['arrange'] as const) : []),
+    ...(panel ? [panel] : []),
   ]);
   const workArea = model.workpiece
     ? { widthMm: model.workpiece.widthMm, depthMm: model.workpiece.depthMm }
@@ -513,7 +518,7 @@ export function CamWorkbench() {
                   size="sm"
                   variant="ghost"
                   className="h-6 px-1"
-                  onClick={() => setArrange(false)}
+                  onClick={() => setPanel(null)}
                   aria-label="Close"
                 >
                   <X className="size-3.5" />
@@ -521,6 +526,18 @@ export function CamWorkbench() {
               </div>
               <PlaceShapes artwork={data} busy={busy} onChange={(c) => void update(c)} />
             </section>
+          )}
+          {panel && panel !== 'arrange' && (
+            <TransformPanel
+              tool={panel}
+              data={data}
+              selection={selection}
+              busy={busy}
+              className={cn(CARD, 'w-[30rem]')}
+              onChange={edit}
+              onSelect={(indexes) => setSelection(new Set(indexes))}
+              onClose={() => setPanel(null)}
+            />
           )}
           {selected.length > 0 ? (
             <SelectionPanel

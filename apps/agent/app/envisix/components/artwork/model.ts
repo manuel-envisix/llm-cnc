@@ -113,7 +113,11 @@ export interface Artwork {
     flatShapes: number;
     needsTwoTools: boolean;
   };
-  layout: Record<string, { dxMm: number; dyMm: number; rotateDeg: number }>;
+  /** Placement per shape about its centre: mirror left to right, scale, turn, move. */
+  layout: Record<
+    string,
+    { dxMm: number; dyMm: number; rotateDeg: number; mirror?: boolean; scale?: number }
+  >;
   tabPoints: Record<string, [number, number][]>;
   /** Every tab (hand-placed and evenly spaced): centre on the tool path, drawing coordinates. */
   tabMarks?: { region: number; x: number; y: number }[];
