@@ -1,0 +1,206 @@
+import { hasErrors, interpret } from '@envisix/gcode';
+import { describe, expect, it } from 'vitest';
+import { artworkGeometry, artworkToolpaths, autoTabPoints, startLoopAt } from './artwork.ts';
+import { generateJob } from './generate.ts';
+import { depthLevels, loopFrom, pathLength } from './offset.ts';
+import type { MachiningSpecInput } from './spec.ts';
+
+// Behaviour measured or traced in Estlcam (estlcam_rea/cut-motion.md, start-lead-and-tabs.md).
+
+const square = (x: number, y: number, w: number) =>
+  `<polygon points="${x},${y} ${x + w},${y} ${x + w},${y + w} ${x},${y + w}"/>`;
+const flat3 = { type: 'flat-end-mill' as const, diameterMm: 3 };
+
+const job = (
+  operations: MachiningSpecInput['operations'],
+  cutting: Partial<MachiningSpecInput['cutting']> = {},
+): MachiningSpecInput => ({
+  version: 1,
+  name: 'parity',
+  stock: {
+    widthMm: 120,
+    depthMm: 120,
+    thicknessMm: 9,
+    spoilboard: { thicknessMm: 10, cutThroughAllowanceMm: 1 },
+  },
+  tool: flat3,
+  cutting: {
+    feedRateMmPerMin: 800,
+    plungeRateMmPerMin: 300,
+    depthPerPassMm: 3,
+    safeZMm: 5,
+    ...cutting,
+  },
+  operations,
+});
+
+describe('depth levels (Create_Z_Levels)', () => {
+  it('adds a last pass only when the last full step is more than 0.01 mm short', () => {
+    expect(depthLevels(3, 9.005)).toEqual([3, 6, 9.005]);
+    expect(depthLevels(3, 9.02)).toEqual([3, 6, 9, 9.02]);
+    expect(depthLevels(3, 9.5)).toEqual([3, 6, 9, 9.5]);
+    expect(depthLevels(3, 2)).toEqual([2]);
+  });
+});
+
+describe('start point (Anfahroptimierung)', () => {
+  const loop: [number, number][] = [
+    [0, 0],
+    [10, 0],
+    [10, 10],
+    [0, 10],
+    [0, 0],
+  ];
+
+  it('starts on the segment nearest to the chosen point, also between two vertices', () => {
+    const turned = startLoopAt(loop, [4, -2]);
+    expect(turned[0]).toEqual([4, 0]);
+    expect(turned[turned.length - 1]).toEqual([4, 0]);
+    expect(pathLength(turned)).toBeCloseTo(40, 9);
+  });
+
+  it('keeps a vertex as the start when the point lies at it', () => {
+    expect(loopFrom(loop, 10)[0]).toEqual([10, 0]);
+  });
+
+  it('starts a closed contour where the tool stands when no start is chosen', () => {
+    const r = generateJob(
+      job([
+        {
+          type: 'contour',
+          shape: {
+            kind: 'polyline',
+            closed: true,
+            points: [
+              { xMm: 10, yMm: 30 },
+              { xMm: 50, yMm: 10 },
+              { xMm: 50, yMm: 50 },
+            ],
+          },
+          depthMm: 1,
+          side: 'on',
+        },
+      ]),
+    );
+    expect(r.ok).toBe(true);
+    // X0 Y0 projected onto the edge from (10, 30) to (50, 10).
+    expect(r.gcode.find((l) => l.startsWith('G0 X'))).toBe('G0 X14 Y28');
+    expect(hasErrors(interpret(r.gcode))).toBe(false);
+  });
+});
+
+describe('ramp by plunge angle (T_Eintauchstrecke)', () => {
+  it('ramps 3 mm over 3 / tan(20°) = 8.24 mm', () => {
+    const r = generateJob(
+      job(
+        [
+          {
+            type: 'contour',
+            shape: { kind: 'rect', xMm: 20, yMm: 20, widthMm: 40, heightMm: 40 },
+            depthMm: 3,
+            side: 'on',
+          },
+        ],
+        { rampAngleDeg: 20 },
+      ),
+    );
+    expect(r.ok).toBe(true);
+    const seg = interpret(r.gcode).segments.filter(
+      (s) => s.kind === 'feed' && s.to.z < s.from.z && s.from.z <= 0 && s.to.z >= -3,
+    );
+    const ramp = seg.filter((s) => s.to.x !== s.from.x || s.to.y !== s.from.y);
+    const xy = ramp.reduce((a, s) => a + Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y), 0);
+    expect(xy).toBeCloseTo(3 / Math.tan((20 * Math.PI) / 180), 2);
+  });
+});
+
+describe('holding tabs', () => {
+  const geo = artworkGeometry(`<svg>${square(0, 0, 40)}</svg>`, 40);
+  const part = (tabs: Record<string, unknown>, tabPoints = {}) =>
+    generateJob(
+      job([
+        {
+          type: 'engrave-artwork',
+          svg: `<svg>${square(0, 0, 40)}</svg>`,
+          widthMm: 40,
+          depthMm: 1,
+          regionModes: ['part'],
+          tabs: { count: 2, widthMm: 6, heightMm: 3, ...tabs },
+          tabPoints,
+          overcutMm: 0.5,
+        },
+      ]),
+    );
+
+  it('measures the tab height from the bottom of the cut', () => {
+    const r = part({});
+    expect(r.ok).toBe(true);
+    // Cut to 9.5 mm (0.5 mm into the spoilboard): a 3 mm tab tops at Z −6.5.
+    expect(r.summary.tabs?.every((t) => t.topZ === -6.5)).toBe(true);
+  });
+
+  it('rounds tabs along a cosine up to the tab top', () => {
+    const r = part({ round: true });
+    expect(r.ok).toBe(true);
+    expect(hasErrors(interpret(r.gcode))).toBe(false);
+    const seg = interpret(r.gcode).segments.filter((s) => s.kind === 'feed');
+    // Passes at −9 and −9.5 rise over the tabs; the −6 mm pass lies above the tab top.
+    const onTab = seg.filter((s) => s.to.z !== s.from.z && s.to.z < -6.1 && s.to.x !== s.from.x);
+    expect(Math.max(...onTab.map((s) => s.to.z))).toBeCloseTo(-6.5, 2);
+    // The rise is gradual: no feed move on the tab lifts more than 0.3 mm.
+    const rising = seg.filter(
+      (s) => s.to.z > s.from.z && (s.to.x !== s.from.x || s.to.y !== s.from.y),
+    );
+    expect(rising.length).toBeGreaterThan(20);
+    expect(Math.max(...rising.map((s) => s.to.z - s.from.z))).toBeLessThan(0.3);
+  });
+
+  it('keeps a tab placed across the contour start instead of moving it', () => {
+    const { paths } = artworkToolpaths(geo, {
+      tool: flat3,
+      depthMm: 1,
+      depthPerPassMm: 3,
+      stepoverPercent: 40,
+      modes: ['part'],
+      defaultMode: 'part',
+      throughDepthMm: 9.5,
+      stockThicknessMm: 9,
+      tabs: { count: 0, widthMm: 6, heightMm: 3 },
+      // On the outside contour, at its start.
+      startPoints: { 0: [[20, -1.5]] },
+      tabPoints: { 0: [[20, -1.5]] },
+    });
+    const outside = paths.find((p) => p.tabs)!;
+    const length = pathLength(outside.points);
+    expect(outside.tabs).toHaveLength(1);
+    const [a, b] = outside.tabs![0]!;
+    expect(b - a).toBeCloseTo(9, 6);
+    expect(b).toBeGreaterThan(length);
+    const mid = ((a + b) / 2) % length;
+    expect(Math.min(mid, length - mid)).toBeCloseTo(0, 3);
+  });
+
+  it('places automatic tabs by target distance and count limits (Autoanbindung)', () => {
+    const options = { tool: flat3, modes: ['part' as const], defaultMode: 'part' as const };
+    // Outside contour: 4 × 40 + 2π × 1.5 = 169.4 mm; spacing max(50, 5 × 3) = 50 → 3.39 → 3.
+    expect(
+      autoTabPoints(geo, options, [0], { distanceMm: 50, minCount: 1, maxCount: 10 })[0],
+    ).toHaveLength(3);
+    // Short spacing: clamped to the maximum.
+    expect(
+      autoTabPoints(geo, options, [0], { distanceMm: 5, minCount: 1, maxCount: 6 })[0],
+    ).toHaveLength(6);
+    // Spacing is at least five tool diameters: 169.4 / 15 = 11.3 → 11.
+    expect(
+      autoTabPoints(geo, options, [0], { distanceMm: 1, minCount: 1, maxCount: 50 })[0],
+    ).toHaveLength(11);
+    // Shapes that are not cut through get none.
+    expect(
+      autoTabPoints(geo, { ...options, modes: ['pocket'] }, [0], {
+        distanceMm: 50,
+        minCount: 3,
+        maxCount: 10,
+      })[0],
+    ).toBeUndefined();
+  });
+});

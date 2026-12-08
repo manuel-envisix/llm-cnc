@@ -131,6 +131,19 @@ it('keeps the cutting order and hand placed tabs of an artwork and rejects unkno
   expect(cleared.tabPoints).toEqual({});
   const bad = await h.act('update_artwork', { partOrder: [99] });
   expect(bad.json.error).toBe('SHAPE_UNKNOWN');
+  // Automatic tabs as in Estlcam: the tool path around the 60 × 22.5 mm block is under 175 mm
+  // long; at 50 mm spacing that rounds to 3 tabs.
+  const auto = (await h.act('update_artwork', { autoTabs: { distanceMm: 50 } })).json;
+  expect(auto.tabPoints['0']).toHaveLength(3);
+  expect(auto.tabMarks).toHaveLength(3);
+  const fewer = (
+    await h.act('update_artwork', { autoTabs: { shapes: [0], distanceMm: 50, maxCount: 2 } })
+  ).json;
+  expect(fewer.tabPoints['0']).toHaveLength(2);
+  // Plunge angle and rounded tabs reach the job.
+  const set = (await h.act('update_artwork', { rampAngleDeg: 20, tabs: { round: true } })).json;
+  expect(set.rampAngleDeg).toBe(20);
+  expect(set.tabs.round).toBe(true);
 });
 
 it('keeps lead-in and start point of an artwork', async () => {

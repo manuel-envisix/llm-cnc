@@ -243,6 +243,15 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   `packages/cam/src/generate.test.ts` (drawn contour cut), `apps/server/src/scenarios.test.ts`.
 - Open: open manual engravings (C4), mirror while stamping and Ref (C5).
 
+### B-30 Existing CAM functions as Estlcam measured them — done
+- The start point lies on the contour; without one, a contour starts where the tool comes from.
+- The last depth step follows the 0.01 mm rule. The ramp can be set by plunge angle.
+- Tab height counts from the bottom of the cut. Tabs may lie across the contour start.
+  Rounded tabs are optional. Automatic tabs place tabs by distance. A click near a tab removes it.
+- Acceptance: `packages/cam/src/estlcam-parity.test.ts`, `apps/server/src/scenarios.test.ts`
+  (autoTabs, rampAngleDeg, round), `apps/server/src/zero-and-tabs.test.ts` (tab top).
+- Open: compare a regenerated Spielfiguren job with the Estlcam export (C7).
+
 ## P2 — Hardware fidelity and diagnostics
 
 ### B-10 GRBL session recorder and replay — done (real-machine fixture pending, open question S5)

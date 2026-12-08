@@ -9,6 +9,7 @@ import { PlaceShapes } from '@/envisix/components/artwork/cutting-controls';
 import { useToolpath } from '@/envisix/components/artwork/toolpath-view';
 import { useImageOpen } from '@/envisix/components/artwork/use-image-open';
 import { CamCanvas } from '@/envisix/components/cam/canvas';
+import { AutoTabsPanel } from '@/envisix/components/cam/auto-tabs';
 import { useDrawTools } from '@/envisix/components/cam/draw-tools';
 import { EditPanel, type WorkArea } from '@/envisix/components/cam/edit-panel';
 import { useCamHotkeys } from '@/envisix/components/cam/hotkeys';
@@ -227,8 +228,13 @@ export function CamWorkbench() {
           (b.bounds[2] - b.bounds[0]) * (b.bounds[3] - b.bounds[1]),
       )[0];
     if (!hit) return;
-    if (starting) void update({ startPoints: { [hit.index]: [[x, y]] } });
-    else setTabPoints(hit.index, [...tabPointsOf(hit.index), [x, y]]);
+    if (starting) return void update({ startPoints: { [hit.index]: [[x, y]] } });
+    // Estlcam (Add_Anbindung): a click within twice the tab length of a tab removes it.
+    const points = tabPointsOf(hit.index);
+    const length = hit.tabs?.widthMm ?? data.tabs.widthMm;
+    const near = points.length ? nearest(points, [x, y]) : -1;
+    if (near >= 0 && dist(points[near]!, [x, y]) < 2 * length) setTabPoints(hit.index, points.filter((_, i) => i !== near));
+    else setTabPoints(hit.index, [...points, [x, y]]);
   };
 
   /** Copies of the selected parts, placed to their right; the copies become the selection. */
@@ -466,6 +472,20 @@ export function CamWorkbench() {
         {/* Bottom right: move panel and the properties of the selection. */}
         <div className="pointer-events-none absolute bottom-2 right-2 flex flex-col items-end gap-2">
           {draw.stampPanel}
+          {activeId === 'tabs' && (
+            <AutoTabsPanel
+              scope={selection.size > 0 ? 'the selection' : 'all parts'}
+              busy={busy}
+              onCreate={(settings) =>
+                void edit({
+                  autoTabs: {
+                    ...settings,
+                    ...(selection.size > 0 ? { shapes: [...selection] } : {}),
+                  },
+                })
+              }
+            />
+          )}
           {arrange && (
             <section className={cn(CARD, 'w-[30rem] p-2')} aria-label="Move, turn, copy">
               <div className="mb-1 flex items-center">

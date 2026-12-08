@@ -254,7 +254,14 @@ describe('CAM-08 arc output', () => {
     expect(r.ok).toBe(true);
     const arcs = r.gcode.filter((l) => /^G[23] /.test(l));
     expect(arcs).toHaveLength(2);
-    expect(arcs[0]).toMatch(/^G3 X121.5 Y70 I-21.5 J0/);
+    // The circle starts at its point nearest the tool (X0 Y0); I and J point to the centre.
+    const [, x, y, i, j] = /^G3 X([\d.-]+) Y([\d.-]+) I([\d.-]+) J([\d.-]+)/
+      .exec(arcs[0]!)!
+      .map(Number);
+    expect(Math.hypot(x! - 100, y! - 70)).toBeCloseTo(21.5, 2);
+    expect(x! + i!).toBeCloseTo(100, 2);
+    expect(y! + j!).toBeCloseTo(70, 2);
+    expect(Math.atan2(y! - 70, x! - 100)).toBeCloseTo(Math.atan2(-70, -100), 1);
     const interpreted = interpret(r.gcode);
     expect(hasErrors(interpreted)).toBe(false);
     expect(interpreted.cutBounds?.max.x).toBeCloseTo(121.5, 1);
@@ -510,7 +517,7 @@ describe('start point and lead-in', () => {
     } as never);
   const plungeIndex = (r: ReturnType<typeof run>) => r.gcode.findIndex((l) => /^G1 Z-/.test(l));
 
-  it('starts the contour at the vertex nearest to the chosen point', () => {
+  it('starts the contour at the point nearest to the chosen point', () => {
     // Top right corner of the part is drawing (35, 35): work (132.5, 87.5) plus the tool radius.
     const r = run({ startPoints: { '0': [[35, 35]] } });
     const move = r.gcode.slice(plungeIndex(r)).find((l) => /^G1 X/.test(l))!;

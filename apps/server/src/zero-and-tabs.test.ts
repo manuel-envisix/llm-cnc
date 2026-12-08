@@ -63,7 +63,8 @@ describe('tabs and the zero point of an artwork job', () => {
     expect(job.status, JSON.stringify(job.json)).toBe(200);
     const preview = await h.act('get_job_preview', { revisionId: job.json.revisionId });
     expect(preview.json.tabs).toHaveLength(2);
-    expect(preview.json.tabs[0].topZ).toBeCloseTo(-3);
+    // Estlcam measures the 3 mm tab height from the bottom of the cut (0.5 mm into the spoilboard).
+    expect(preview.json.tabs[0].topZ).toBeCloseTo(-3.5);
   }, 60_000);
 
   it('centres the drawing on the workpiece by default', async () => {

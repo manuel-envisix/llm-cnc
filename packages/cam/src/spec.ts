@@ -156,8 +156,10 @@ export const OperationSchema = z.discriminatedUnion('type', [
         count: z.number().int().min(0).max(20).default(3),
         widthMm: positiveMm.max(50).default(6),
         heightMm: positiveMm.max(50).default(3),
+        /** Rounded tabs (Estlcam): the tool rises and falls along a cosine over the tab. */
+        round: z.boolean().default(false),
       })
-      .default({ count: 3, widthMm: 6, heightMm: 3 }),
+      .default({ count: 3, widthMm: 6, heightMm: 3, round: false }),
     /**
      * Depth per shape index (engraving modes; V-carve: the depth cap), for objects that do not use
      * `depthMm`. A copy without one uses its source shape's.
@@ -171,6 +173,7 @@ export const OperationSchema = z.discriminatedUnion('type', [
           count: z.number().int().min(0).max(20).optional(),
           widthMm: positiveMm.max(50).optional(),
           heightMm: positiveMm.max(50).optional(),
+          round: z.boolean().optional(),
         }),
       )
       .default({}),
@@ -231,6 +234,12 @@ export const MachiningSpecSchema = z.object({
      * plunging straight. 0 plunges straight. Open paths, tabs and drilling always plunge.
      */
     rampMm: z.number().min(0).max(100).default(0),
+    /**
+     * Plunge angle of the ramp (Estlcam "Eintauchwinkel"): the ramp is as long as the depth step
+     * over the tangent of this angle, at most one lap of the contour. Replaces `rampMm` when above
+     * 0.
+     */
+    rampAngleDeg: z.number().min(0).max(90).default(0),
     /** Straight approach on the waste side before cutting a closed contour; 0 plunges on the line. */
     leadInMm: z.number().min(0).max(50).default(0),
     /** Full circles (contours of circles) as one G2 or G3 arc instead of short lines. */

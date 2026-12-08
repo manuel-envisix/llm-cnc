@@ -1,5 +1,5 @@
 import { layoutText, textWidthUnits, unsupportedCharacters, type Point2 } from './stroke-font.ts';
-import { pointAtLength } from './offset.ts';
+import { arcPositionOf, depthLevels, loopFrom, pathLength, pointAtLength } from './offset.ts';
 import {
   MachiningSpecSchema,
   type MachiningSpec,
@@ -32,6 +32,10 @@ export interface CutPath {
   /** Tab intervals (arc length from the path start); passes below `tabTopDepthMm` lift over them. */
   tabs?: [number, number][];
   tabTopDepthMm?: number;
+  /** Rounded tabs: the tool rises and falls along a cosine over each tab. */
+  tabRound?: boolean;
+  /** The start was chosen by the operator: no automatic entry point. */
+  fixedStart?: boolean;
   /** Where the tool runs relative to the closed loop it follows; used for the cut direction. */
   cutSide?: 'outside' | 'inside';
   /** The path is a full circle; with `cutting.arcs` it is cut as one G2 or G3 arc. */
@@ -332,6 +336,8 @@ function operationPaths(
         ...(p.through ? { through: true } : {}),
         ...(p.cutSide ? { cutSide: p.cutSide } : {}),
         ...(p.tabs ? { tabs: p.tabs, tabTopDepthMm: p.tabTopDepthMm! } : {}),
+        ...(p.tabRound ? { tabRound: true } : {}),
+        ...(p.fixedStart ? { fixedStart: true } : {}),
         ...(p.clearArea
           ? {
               clearArea: {
@@ -353,20 +359,41 @@ interface Move {
   length: number;
   /** The stretch ending at `to` lies on a tab. */
   onTab: boolean;
+  /** Arc length along the path at the start of the move. */
+  s: number;
 }
 
 function plainMoves(pts: Point2[]): Move[] {
   const out: Move[] = [];
+  let s = 0;
   for (let k = 1; k < pts.length; k++) {
-    out.push({ to: pts[k]!, length: dist(pts[k - 1]!, pts[k]!), onTab: false });
+    const length = dist(pts[k - 1]!, pts[k]!);
+    out.push({ to: pts[k]!, length, onTab: false, s });
+    s += length;
   }
   return out;
 }
 
+/**
+ * Where arc length `s` lies within a tab: 0 at its start, 1 at its end; null outside all tabs.
+ * A tab that ends past the path length continues at the path start.
+ */
+function tabPhase(tabs: [number, number][], s: number, length: number): number | null {
+  for (const [a, b] of tabs) {
+    for (const at of [s, s + length]) {
+      if (at > a + 1e-9 && at < b - 1e-9) return (at - a) / (b - a);
+    }
+  }
+  return null;
+}
+
 /** Splits the path at tab boundaries (arc length) so tabs can be cut at another height. */
 function tabMoves(pts: Point2[], tabs: [number, number][]): Move[] {
-  const cuts = tabs.flat().sort((a, b) => a - b);
-  const inTab = (s: number) => tabs.some(([a, b]) => s > a + 1e-9 && s < b - 1e-9);
+  const length = pathLength(pts);
+  const cuts = tabs
+    .flatMap(([a, b]) => [a, b, b - length])
+    .filter((c) => c > 0 && c < length)
+    .sort((a, b) => a - b);
   const out: Move[] = [];
   let s = 0;
   for (let k = 1; k < pts.length; k++) {
@@ -378,13 +405,66 @@ function tabMoves(pts: Point2[], tabs: [number, number][]): Move[] {
       if (c <= s + 1e-9 || c >= s + len - 1e-9) continue;
       const t = (c - s) / len;
       const to: Point2 = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-      out.push({ to, length: (t - from) * len, onTab: inTab(s + ((from + t) / 2) * len) });
+      const mid = s + ((from + t) / 2) * len;
+      out.push({
+        to,
+        length: (t - from) * len,
+        onTab: tabPhase(tabs, mid, length) !== null,
+        s: s + from * len,
+      });
       from = t;
     }
-    out.push({ to: b, length: (1 - from) * len, onTab: inTab(s + ((from + 1) / 2) * len) });
+    const mid = s + ((from + 1) / 2) * len;
+    out.push({
+      to: b,
+      length: (1 - from) * len,
+      onTab: tabPhase(tabs, mid, length) !== null,
+      s: s + from * len,
+    });
     s += len;
   }
   return out;
+}
+
+/** Longest XY step of a rounded tab's rise and fall. */
+const ROUND_TAB_STEP_MM = 0.2;
+
+/**
+ * A closed path made to start where the tool stands (Estlcam `Anfahroptimierung`): at the point
+ * of the path nearest to `from`, also inside a segment. A start inside a tab moves to its end.
+ * Full circles start on the circle, so their arc stays exact. Tabs keep their place.
+ */
+function enterNear(path: CutPath, from: Point2): CutPath {
+  const pts = path.points;
+  const length = pathLength(pts);
+  if (length <= 0) return path;
+  let s = arcPositionOf(pts, from);
+  if (path.tabs) {
+    for (const [a, b] of path.tabs) {
+      if ((s > a && s < b) || (s + length > a && s + length < b)) s = b % length;
+    }
+  }
+  if (path.circle) {
+    const { cx, cy, r } = path.circle;
+    const [x, y] = pointAtLength(pts, s);
+    const start = Math.atan2(y - cy, x - cx);
+    const ccw = signedArea(pts) > 0;
+    const n = pts.length - 1;
+    const points: Point2[] = [];
+    for (let i = 0; i <= n; i++) {
+      const a = start + ((ccw ? 1 : -1) * i * 2 * Math.PI) / n;
+      points.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+    }
+    return { ...path, points };
+  }
+  if (s < 1e-6 || length - s < 1e-6) return path;
+  const points = loopFrom(pts, s);
+  if (!path.tabs) return { ...path, points };
+  const tabs = path.tabs.map(([a, b]): [number, number] => {
+    const from = (((a - s) % length) + length) % length;
+    return [from, from + (b - a)];
+  });
+  return { ...path, points, tabs };
 }
 
 /**
@@ -415,7 +495,11 @@ function applyDirection(path: CutPath, direction: 'as-drawn' | 'climb' | 'conven
   let length = 0;
   for (let i = 0; i + 1 < path.points.length; i++)
     length += dist(path.points[i]!, path.points[i + 1]!);
-  const tabs = path.tabs.map(([a, b]) => [length - b, length - a] as [number, number]).reverse();
+  const tabs = path.tabs
+    .map(([a, b]): [number, number] =>
+      length - b < 0 ? [2 * length - b, 2 * length - a] : [length - b, length - a],
+    )
+    .sort((p, q) => p[0] - q[0]);
   return { ...path, points, tabs };
 }
 
@@ -480,6 +564,13 @@ function orderPaths(paths: CutPath[]): CutPath[] {
   return out;
 }
 
+/**
+ * Closed contours cut in steps whose start the operator did not choose begin where the tool
+ * stands. Pocket rings (one pass each) keep theirs: rings of one hole are joined at their starts.
+ */
+const movableStart = (p: CutPath) =>
+  p.closed && !p.singlePass && !p.fixedStart && !p.drill && p.points.length >= 4;
+
 function orderStage(paths: CutPath[], start: Point2): CutPath[] {
   const remaining = [...paths];
   const out: CutPath[] = [];
@@ -492,14 +583,20 @@ function orderStage(paths: CutPath[], start: Point2): CutPath[] {
       const s = p.points[0];
       const e = p.points[p.points.length - 1];
       if (!s || !e) return;
-      const ds = dist(cursor, s);
+      const ds = movableStart(p)
+        ? dist(cursor, pointAtLength(p.points, arcPositionOf(p.points, cursor)))
+        : dist(cursor, s);
       if (ds < bestDist) [best, bestDist, reverse] = [i, ds, false];
       const de = dist(cursor, e);
       if (!p.closed && de < bestDist) [best, bestDist, reverse] = [i, de, true];
     });
     const [picked] = remaining.splice(best, 1);
     if (!picked) break;
-    const path = reverse ? { ...picked, points: [...picked.points].reverse() } : picked;
+    const path = reverse
+      ? { ...picked, points: [...picked.points].reverse() }
+      : movableStart(picked)
+        ? enterNear(picked, cursor)
+        : picked;
     out.push(path);
     cursor = path.points[path.points.length - 1] ?? cursor;
   }
@@ -630,12 +727,8 @@ export function generateJob(input: MachiningSpecInput): CamResult {
   // Which paths continue the previous one at depth (rings of one hole): no lift, no rapid.
   const linked = paths.map((p, i) => cutting.linkRings && i > 0 && canLink(paths[i - 1]!, p));
   for (const [pathIndex, path] of paths.entries()) {
-    const levels: number[] = [];
-    if (!path.singlePass) {
-      const step = path.drill ? (path.peckMm ?? cutting.depthPerPassMm) : cutting.depthPerPassMm;
-      for (let d = step; d < path.depthMm - 1e-9; d += step) levels.push(d);
-    }
-    levels.push(path.depthMm);
+    const step = path.drill ? (path.peckMm ?? cutting.depthPerPassMm) : cutting.depthPerPassMm;
+    const levels = path.singlePass ? [path.depthMm] : depthLevels(step, path.depthMm);
     let pts = path.points;
     const start = pts[0];
     if (!start) continue;
@@ -652,7 +745,11 @@ export function generateJob(input: MachiningSpecInput): CamResult {
     }
     let previousDepth = previous ? previous.depthMm : 0;
     const canRamp =
-      cutting.rampMm > 0 && path.closed && !path.tabs && !path.drill && !path.singlePass;
+      (cutting.rampMm > 0 || cutting.rampAngleDeg > 0) &&
+      path.closed &&
+      !path.tabs &&
+      !path.drill &&
+      !path.singlePass;
     const leadPoint = canRamp || joined ? null : leadInPoint(path, cutting.leadInMm);
     for (const level of levels) {
       passes++;
@@ -669,7 +766,15 @@ export function generateJob(input: MachiningSpecInput): CamResult {
         }
         let total = 0;
         for (let i = 0; i + 1 < pts.length; i++) total += dist(pts[i]!, pts[i + 1]!);
-        const rampLen = Math.min(cutting.rampMm, total / 2);
+        // With a plunge angle the ramp is as long as the step needs, at most one lap (Estlcam
+        // `T_Eintauchstrecke`); a fixed length stays within half the loop.
+        const rampLen =
+          cutting.rampAngleDeg > 0
+            ? Math.min(
+                (level - previousDepth) / Math.tan((cutting.rampAngleDeg * Math.PI) / 180),
+                total,
+              )
+            : Math.min(cutting.rampMm, total / 2);
         let acc = 0;
         let k = 0;
         let end: Point2 = pts[0]!;
@@ -735,10 +840,11 @@ export function generateJob(input: MachiningSpecInput): CamResult {
       let z = level;
       const arcCircle = cutting.arcs && !ramped && !path.tabs ? path.circle : undefined;
       if (arcCircle) {
-        // One full-circle arc from the start point (angle 0). Counter-clockwise is G3.
+        // One full-circle arc from the start point, I and J relative to it. Counter-clockwise is G3.
         const ccw = signedArea(pts) > 0;
+        const [x0, y0] = pts[0]!;
         lines.push(
-          `${ccw ? 'G3' : 'G2'} X${fmt(pts[0]![0])} Y${fmt(pts[0]![1])} I${fmt(-arcCircle.r)} J0 F${fmt(cutting.feedRateMmPerMin)}`,
+          `${ccw ? 'G3' : 'G2'} X${fmt(x0)} Y${fmt(y0)} I${fmt(arcCircle.cx - x0)} J${fmt(arcCircle.cy - y0)} F${fmt(cutting.feedRateMmPerMin)}`,
         );
         cutLength += 2 * Math.PI * arcCircle.r;
       }
@@ -749,7 +855,31 @@ export function generateJob(input: MachiningSpecInput): CamResult {
           : lift === null
             ? plainMoves(pts)
             : tabMoves(pts, path.tabs!);
-      for (const move of cutMoves) {
+      const length = lift !== null && path.tabRound ? pathLength(pts) : 0;
+      for (const [k, move] of cutMoves.entries()) {
+        if (move.onTab && lift !== null && path.tabRound) {
+          // Rounded tab (Estlcam `Prog_Sin_Tab_Kontur`): Z follows a cosine over the whole tab,
+          // from the pass depth up to the tab top in its middle and back down.
+          const from = lines.length;
+          const steps = Math.max(1, Math.ceil(move.length / ROUND_TAB_STEP_MM));
+          // The start of this move: the end of the one before, or the path start.
+          const p0 = k > 0 ? cutMoves[k - 1]!.to : pts[0]!;
+          for (let i = 1; i <= steps; i++) {
+            const t = i / steps;
+            const phase = tabPhase(path.tabs!, move.s + t * move.length - 1e-7, length) ?? 1;
+            const zAt = level - ((level - lift) * (1 - Math.cos(2 * Math.PI * phase))) / 2;
+            const x = p0[0] + (move.to[0] - p0[0]) * t;
+            const y = p0[1] + (move.to[1] - p0[1]) * t;
+            lines.push(
+              `G1 X${fmt(x)} Y${fmt(y)} Z${fmt(-zAt)}${lines.length === from && first ? ` F${fmt(cutting.feedRateMmPerMin)}` : ''}`,
+            );
+            plungeLength += Math.abs(zAt - z);
+            z = zAt;
+          }
+          cutLength += move.length;
+          first = false;
+          continue;
+        }
         const want = move.onTab && lift !== null ? lift : level;
         if (Math.abs(want - z) > 1e-9) {
           lines.push(`G1 Z${fmt(-want)} F${fmt(cutting.plungeRateMmPerMin)}`);
@@ -795,7 +925,7 @@ export function generateJob(input: MachiningSpecInput): CamResult {
       tabs: paths.flatMap((p) =>
         p.tabs && p.tabTopDepthMm !== undefined
           ? p.tabs.map(([a, b]) => {
-              const [x, y] = pointAtLength(p.points, (a + b) / 2);
+              const [x, y] = pointAtLength(p.points, ((a + b) / 2) % pathLength(p.points));
               const round = (v: number) => Math.round(v * 1000) / 1000;
               return { x: round(x), y: round(y), topZ: round(-p.tabTopDepthMm!) };
             })

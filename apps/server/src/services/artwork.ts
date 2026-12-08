@@ -3,6 +3,7 @@ import {
   analyzeArtwork,
   artworkGeometry,
   artworkTabMarks,
+  autoTabPoints,
   drawnRegion,
   layoutGeometry,
   type AddedShape,
@@ -10,6 +11,7 @@ import {
   type ArtworkAnalysis,
   type ArtworkGeometry,
   type ArtworkTool,
+  type AutoTabSettings,
   type MachiningSpecInput,
   type RegionMode,
   type TabSettings,
@@ -32,6 +34,7 @@ export interface ShapeSettingsChange {
         count?: number | undefined;
         widthMm?: number | undefined;
         heightMm?: number | undefined;
+        round?: boolean | undefined;
       }
     | null
     | undefined;
@@ -62,6 +65,8 @@ export interface StagedArtwork {
   direction?: 'as-drawn' | 'climb' | 'conventional' | null;
   /** Ramp length for plunging along closed contours (CAM-07); null = plunge straight. */
   rampMm?: number | null;
+  /** Plunge angle of the ramp (Estlcam); above 0 it replaces `rampMm`. */
+  rampAngleDeg?: number | null;
   /** Circles as G2/G3 arcs (CAM-08). */
   arcs?: boolean | null;
   /** Straight approach before a closed contour (mm); 0 or null plunges on the line. */
@@ -344,11 +349,14 @@ export class ArtworkService {
             count?: number | undefined;
             widthMm?: number | undefined;
             heightMm?: number | undefined;
+            round?: boolean | undefined;
           }
         | undefined;
+      autoTabs?: (AutoTabSettings & { shapes?: number[] | undefined }) | undefined;
       overcutMm?: number | undefined;
       direction?: 'as-drawn' | 'climb' | 'conventional' | undefined;
       rampMm?: number | undefined;
+      rampAngleDeg?: number | undefined;
       arcs?: boolean | undefined;
       leadInMm?: number | undefined;
       startPoints?: Record<string, [number, number][]> | undefined;
@@ -378,6 +386,7 @@ export class ArtworkService {
     if (change.origin !== undefined) item.origin = change.origin;
     if (change.direction !== undefined) item.direction = change.direction;
     if (change.rampMm !== undefined) item.rampMm = change.rampMm;
+    if (change.rampAngleDeg !== undefined) item.rampAngleDeg = change.rampAngleDeg;
     if (change.arcs !== undefined) item.arcs = change.arcs;
     if (change.leadInMm !== undefined) item.leadInMm = change.leadInMm;
     if (change.startPoints !== undefined) {
@@ -503,6 +512,35 @@ export class ArtworkService {
       item.shapeSettings = settings;
     }
     item.modes = next;
+    if (change.autoTabs) {
+      const { shapes, ...settings } = change.autoTabs;
+      for (const i of shapes ?? []) {
+        if (i >= geometry.regions.length) {
+          throw new ArtworkError(
+            'SHAPE_UNKNOWN',
+            `Shape ${i} does not exist (0..${geometry.regions.length - 1})`,
+          );
+        }
+      }
+      const placed = autoTabPoints(
+        geometry,
+        {
+          tool,
+          modes: next,
+          defaultMode: this.defaultMode(tool, item),
+          startPoints: (item.startPoints ?? {}) as Record<number, [number, number][]>,
+        },
+        shapes ?? geometry.regions.map((r) => r.index),
+        // A maximum below the minimum lowers the minimum (Estlcam dialog).
+        { ...settings, minCount: Math.min(settings.minCount, settings.maxCount) },
+      );
+      const points = { ...(item.tabPoints ?? {}) };
+      for (const [k, v] of Object.entries(placed)) {
+        if (v.length) points[k] = v;
+        else delete points[k];
+      }
+      item.tabPoints = points;
+    }
     this.save();
   }
 
@@ -619,6 +657,7 @@ export class ArtworkService {
       overcutMm: item.overcutMm ?? DEFAULT_OVERCUT_MM,
       direction: item.direction ?? 'as-drawn',
       rampMm: item.rampMm ?? 0,
+      rampAngleDeg: item.rampAngleDeg ?? 0,
       arcs: item.arcs ?? false,
       leadInMm: item.leadInMm ?? 0,
       startPoints: item.startPoints ?? {},
@@ -741,6 +780,7 @@ export class ArtworkService {
         ...cutting,
         direction: item.direction ?? 'as-drawn',
         rampMm: item.rampMm ?? 0,
+        rampAngleDeg: item.rampAngleDeg ?? 0,
         arcs: item.arcs ?? false,
         leadInMm: item.leadInMm ?? 0,
       },

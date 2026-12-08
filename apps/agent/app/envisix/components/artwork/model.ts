@@ -16,6 +16,8 @@ export interface Tabs {
   count: number;
   widthMm: number;
   heightMm: number;
+  /** Rounded tabs: the tool rises and falls along a curve over the tab. */
+  round?: boolean;
 }
 
 /** An added shape: a copy of a drawing shape, or a contour drawn on the CAM page. */
@@ -80,6 +82,8 @@ export interface Artwork {
   layers: { name: string; shapes: number }[];
   direction: 'as-drawn' | 'climb' | 'conventional';
   rampMm: number;
+  /** Plunge angle of the ramp; above 0 it replaces the ramp length. */
+  rampAngleDeg?: number;
   arcs: boolean;
   leadInMm: number;
   startPoints: Record<string, [number, number][]>;

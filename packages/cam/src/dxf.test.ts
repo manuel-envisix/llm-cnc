@@ -93,19 +93,21 @@ describe('DXF import (Spielfiguren.dxf)', () => {
     expect(lastHole).toBeLessThan(firstOutside);
   });
 
-  it('leaves tabs: on the last passes the tool lifts to 3 mm above the stock bottom', () => {
+  it('leaves tabs: on the last passes the tool lifts to 3 mm above the bottom of the cut', () => {
     const r = generateJob(spec());
     const seg = interpret(r.gcode).segments;
     const onOutside = seg.filter(
       (s) => s.kind === 'feed' && Math.abs(Math.hypot(s.to.x - 56, s.to.y - 31) - 18) < 0.05,
     );
     const tabZ = onOutside.filter(
-      (s) => Math.abs(s.to.z + 6) < 1e-6 && Math.abs(s.from.z + 6) < 1e-6,
+      (s) => Math.abs(s.to.z + 6.5) < 1e-6 && Math.abs(s.from.z + 6.5) < 1e-6,
     );
-    // The regular −6 mm pass is one full lap; on top of it the two passes below the tab top (−9,
-    // −9.5) run over 3 tabs each at −6 mm, each ~9 mm long (6 mm bridge + tool).
-    const atTabTop = tabZ.reduce((a, s) => a + Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y), 0);
-    const tabLength = atTabTop - 2 * Math.PI * 18;
+    // The cut ends at −9.5 mm (0.5 mm into the spoilboard), so the tab top lies at −6.5 mm. The
+    // two passes below it (−9, −9.5) run over 3 tabs each, each ~9 mm long (6 mm bridge + tool).
+    const tabLength = tabZ.reduce(
+      (a, s) => a + Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y),
+      0,
+    );
     expect(tabLength).toBeGreaterThan(2 * 3 * 8.5);
     expect(tabLength).toBeLessThan(2 * 3 * 9.5);
   });

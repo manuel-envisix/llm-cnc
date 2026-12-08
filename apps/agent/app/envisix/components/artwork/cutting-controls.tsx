@@ -187,7 +187,7 @@ export function CutThrough({
           'Tab height',
           tabs.heightMm,
           (v) => ({ tabs: { heightMm: v } }),
-          'Height of the bridges above the stock bottom (mm)',
+          'Height of the bridges above the bottom of the cut (mm), as in Estlcam',
         )}
         {field(
           'overcut',
@@ -197,6 +197,18 @@ export function CutThrough({
           `How far the cut goes into the spoilboard (mm; at most its allowance${spoilboard ? ` of ${fmt(spoilboard.cutThroughAllowanceMm)} mm` : ''})`,
         )}
       </div>
+      <label
+        className="flex items-center gap-2 text-sm"
+        title="The tool rises and falls along a curve over each tab instead of lifting straight up (Estlcam: rounded tabs). Easier on the tool; the bridge is thinner towards its ends."
+      >
+        <input
+          type="checkbox"
+          disabled={busy}
+          checked={tabs.round ?? false}
+          onChange={(e) => onChange({ tabs: { round: e.target.checked } })}
+        />
+        Rounded tabs
+      </label>
     </fieldset>
   );
 }
@@ -212,6 +224,7 @@ const DIRECTIONS = [
 export function PathOptions({
   direction,
   rampMm,
+  rampAngleDeg = 0,
   leadInMm,
   arcs,
   busy,
@@ -219,6 +232,7 @@ export function PathOptions({
 }: {
   direction: Artwork['direction'];
   rampMm: number;
+  rampAngleDeg?: number;
   leadInMm: number;
   arcs: boolean;
   busy: boolean;
@@ -226,6 +240,7 @@ export function PathOptions({
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [leadDraft, setLeadDraft] = useState<string | null>(null);
+  const [angleDraft, setAngleDraft] = useState<string | null>(null);
   return (
     <fieldset className="grid grid-cols-2 gap-2 rounded border p-2" aria-label="Path options">
       <legend className="px-1 text-[11px] font-semibold text-muted-foreground">Path</legend>
@@ -249,13 +264,17 @@ export function PathOptions({
       </label>
       <label
         className="space-y-0.5"
-        title="Length along a closed contour over which the tool ramps down to the next depth. 0 plunges straight. Contours with tabs always plunge."
+        title={
+          rampAngleDeg > 0
+            ? 'The ramp angle sets the ramp length. Set the angle to 0 to use a fixed length.'
+            : 'Length along a closed contour over which the tool ramps down to the next depth. 0 plunges straight. Contours with tabs always plunge.'
+        }
       >
         <span className="text-[11px] text-muted-foreground">Ramp (mm)</span>
         <Input
           className="font-mono"
           inputMode="decimal"
-          disabled={busy}
+          disabled={busy || rampAngleDeg > 0}
           value={draft ?? String(rampMm)}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={() => {
@@ -264,6 +283,27 @@ export function PathOptions({
             setDraft(null);
             if (raw !== null && Number.isFinite(v) && v >= 0 && v <= 100 && v !== rampMm)
               onChange({ rampMm: v });
+          }}
+        />
+      </label>
+      <label
+        className="space-y-0.5"
+        title="Plunge angle (Estlcam Eintauchwinkel): the tool ramps down along the contour, as long as the depth step needs at this angle, at most one lap. 0 = use the ramp length. Contours with tabs always plunge."
+      >
+        <span className="text-[11px] text-muted-foreground">Ramp angle (°)</span>
+        <Input
+          className="font-mono"
+          inputMode="decimal"
+          aria-label="Ramp angle"
+          disabled={busy}
+          value={angleDraft ?? String(rampAngleDeg)}
+          onChange={(e) => setAngleDraft(e.target.value)}
+          onBlur={() => {
+            const v = Number(angleDraft);
+            const raw = angleDraft;
+            setAngleDraft(null);
+            if (raw !== null && Number.isFinite(v) && v >= 0 && v <= 90 && v !== rampAngleDeg)
+              onChange({ rampAngleDeg: v });
           }}
         />
       </label>

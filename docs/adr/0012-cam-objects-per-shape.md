@@ -75,3 +75,36 @@ that Estlcam's gear and hand are two ways to build a contour, not "all at once" 
 - Stamp (Stempeln) puts a copy of the selection at every click, centred on the pointer and turned
   by the stamp angle; the angle adds up from stamp to stamp, as in Estlcam. Each copy is a
   `copies` entry with a placement.
+
+## Amendment, 2026-12-08: existing CAM functions follow Estlcam's measured behaviour
+
+The analysis in `estlcam_rea/cut-motion.md`, `estlcam_rea/start-lead-and-tabs.md` and
+`estlcam_rea/envisix-comparison.md` measured how Estlcam cuts the functions this page already
+had. They now work the same way.
+
+- Start point: a contour starts at the point of the contour nearest to the click, also between
+  two corners (`Anfahroptimierung`). Before, it started at the nearest corner.
+- Without a chosen start, a closed contour that is cut in steps starts where the tool comes from:
+  the point of the contour nearest to the last tool position. Pocket rings keep their start, so
+  the rings of one hole still join at depth. A start that would fall on a tab moves to the end of
+  that tab. Full circles start on the circle, and their G2 or G3 arc gets I and J from the start
+  to the centre.
+- Depth steps: the last step is added only when the last full step ends more than 0.01 mm above
+  the depth; otherwise that step goes to the depth (`Create_Z_Levels`).
+- Ramp: besides a fixed length, a plunge angle (`rampAngleDeg`, Estlcam "Eintauchwinkel") sets
+  the ramp length as the depth step over the tangent of the angle, at most one lap.
+- Tabs:
+  - The tab height counts from the bottom of the cut, not from the stock bottom (`Z_Anbindung`).
+    With 0.5 mm into the spoilboard, a 3 mm tab is 2.5 mm of stock.
+  - A tab may lie across the start of the contour. Before, it was moved away from the start.
+  - Rounded tabs (`tabs.round`) raise the tool along a cosine over the whole tab, up to the tab
+    top in its middle (`Prog_Sin_Tab_Kontur`).
+  - Automatic tabs (`autoTabs` on `update_artwork`, Estlcam "Automatic → Create tabs") place
+    the tabs of the selected parts by distance. The spacing is the distance, at least five tool
+    diameters. The count is the contour length over the spacing, clamped to the limits and
+    rounded. Tab i sits at (i + 0.5) / count of the contour.
+  - On the page, a click within twice the tab length of a tab removes it (`Add_Anbindung`).
+
+Existing jobs keep their stored G-code. A new revision of a job with tabs has a tab top that is
+lower by the cut into the spoilboard.
+

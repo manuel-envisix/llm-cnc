@@ -162,6 +162,7 @@ export function JobPanel({
           <PathOptions
             direction={data.direction}
             rampMm={data.rampMm}
+            rampAngleDeg={data.rampAngleDeg ?? 0}
             leadInMm={data.leadInMm}
             arcs={data.arcs}
             busy={busy}
