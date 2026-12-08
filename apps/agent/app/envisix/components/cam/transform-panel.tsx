@@ -38,12 +38,15 @@ export function TransformPanel({
   const [columns, setColumns] = useState(2);
   const [rows, setRows] = useState(1);
   const [gap, setGap] = useState(5);
-  const shapes = data.shapes.filter((s) => selection.has(s.index));
+  // New copies have no geometry until the page fetches it again after the update.
+  const shapes = data.shapes.filter((s) => selection.has(s.index) && s.bounds);
+  const loading = shapes.length < [...selection].filter((i) => data.shapes[i]).length;
   const none = shapes.length === 0;
   const tile = none
     ? null
     : tileCopies(shapes, data.layout, data.copies, data.shapes.length, columns, rows, gap);
 
+  const wait = busy || loading;
   return (
     <section className={cn(className, 'p-2 text-xs')} aria-label={TITLE[tool]}>
       <div className="mb-1 flex items-center">
@@ -58,7 +61,7 @@ export function TransformPanel({
           <Button
             size="sm"
             variant="outline"
-            disabled={busy || none}
+            disabled={wait || none}
             onClick={() => void onChange({ layout: mirrorLayout(shapes, data.layout, 'h') })}
           >
             <FlipHorizontal2 /> Left to right
@@ -66,7 +69,7 @@ export function TransformPanel({
           <Button
             size="sm"
             variant="outline"
-            disabled={busy || none}
+            disabled={wait || none}
             onClick={() => void onChange({ layout: mirrorLayout(shapes, data.layout, 'v') })}
           >
             <FlipVertical2 /> Top to bottom
@@ -88,7 +91,7 @@ export function TransformPanel({
           <Button
             size="sm"
             variant="outline"
-            disabled={busy || none || percent === 100}
+            disabled={wait || none || percent === 100}
             onClick={() =>
               void onChange({ layout: scaleLayout(shapes, data.layout, percent / 100) })
             }
@@ -129,7 +132,7 @@ export function TransformPanel({
           <Button
             size="sm"
             variant="outline"
-            disabled={busy || !tile}
+            disabled={wait || !tile}
             title={
               !none && !tile
                 ? `At most ${MAX_COPIES} added objects per drawing.`
