@@ -2,66 +2,98 @@ import {
   Anchor,
   Circle,
   CircleDot,
+  Cog,
   Crosshair,
-  Eraser,
-  FlipHorizontal,
+  File,
+  FlipHorizontal2,
   Grid2x2,
+  Hand,
   Layers,
+  LayoutGrid,
   LogIn,
   Move,
   MousePointer2,
   PenLine,
+  Plus,
   Route,
   Scaling,
   Scissors,
+  Search,
   Shapes,
+  Spline,
   SquareDashed,
   Stamp,
   Target,
   Triangle,
   Type,
-  Waypoints,
+  Waves,
   type LucideIcon,
 } from 'lucide-react';
 import type { Mode } from '@/envisix/components/artwork/model';
 
 /**
- * What a palette tool does when it is active:
+ * What a palette tool does when it is picked:
  * - `select`: clicks select objects;
  * - `assign`: clicks give the contour an operation (its `mode`);
+ * - `auto`: gives every contour without operation the parent's operation, once;
  * - `place`: clicks put something on a contour or in the drawing (tabs, start, zero point);
  * - `panel`: opens a panel (move, rotate, copy);
  * - `toggle`: shows or hides an overlay (toolpath preview);
- * - `action`: runs once on click (auto objects).
+ * - `filter`: what a selection click picks (object, layer …);
+ * - `apply`: changes the selected objects at once (pocket).
  */
-export type PaletteKind = 'select' | 'assign' | 'place' | 'panel' | 'toggle' | 'action';
+export type PaletteKind =
+  | 'select'
+  | 'assign'
+  | 'auto'
+  | 'place'
+  | 'panel'
+  | 'toggle'
+  | 'filter'
+  | 'apply';
 
 export type PaletteId =
+  // main column
   | 'select'
   | 'part'
-  | 'part-open'
   | 'cutout'
   | 'engrave'
-  | 'pocket'
   | 'carve'
   | 'drill'
-  | 'remove'
-  | 'circular-pocket'
   | 'text'
-  | 'tabs'
-  | 'start'
-  | 'lead-in'
-  | 'overcut'
-  | 'island'
   | 'zero'
+  | 'preview'
+  // Select flyout
+  | 'select-plain'
   | 'arrange'
   | 'mirror'
   | 'scale'
   | 'tile'
   | 'stamp'
   | 'ref'
-  | 'auto'
-  | 'preview';
+  | 'filter-object'
+  | 'filter-drawing'
+  | 'filter-layer'
+  | 'filter-file'
+  // operation flyouts
+  | 'part-auto'
+  | 'part-manual'
+  | 'part-open'
+  | 'cutout-auto'
+  | 'cutout-manual'
+  | 'engrave-auto'
+  | 'engrave-manual'
+  | 'carve-manual'
+  | 'drill-plain'
+  | 'drill-helix'
+  | 'drill-thread'
+  // path edits (selection panel)
+  | 'tabs'
+  | 'start'
+  | 'lead-in'
+  | 'overcut'
+  | 'pocket'
+  | 'island';
 
 export interface PaletteTool {
   id: PaletteId;
@@ -74,301 +106,344 @@ export interface PaletteTool {
   icon: LucideIcon;
   /** Single key that activates the tool (Estlcam's default where it has one). */
   hotkey?: string;
-  group: 'select' | 'create' | 'modify' | 'transform' | 'view';
+  /**
+   * Where the tool sits: `main` column, a flyout of a main tool (`parent`; `column` 1 or 2),
+   * or the path edits of the selection panel.
+   */
+  place: 'main' | 'flyout' | 'path';
+  parent?: PaletteId;
+  column?: 1 | 2;
   kind: PaletteKind;
-  /** For `assign` tools: the operation the clicked contour gets. */
+  /** For `assign`, `auto` and `apply` tools: the operation the contours get. */
   mode?: Mode;
   /** `planned` tools are listed in place but disabled until they are built. */
   status: 'ready' | 'planned';
 }
 
+type Entry = Omit<PaletteTool, 'place' | 'status' | 'parent'> & { status?: PaletteTool['status'] };
+const main = (t: Entry): PaletteTool => ({ place: 'main', status: 'ready', ...t });
+const fly = (parent: PaletteId, t: Entry): PaletteTool => ({
+  place: 'flyout',
+  parent,
+  column: 1,
+  status: 'ready',
+  ...t,
+});
+const path = (t: Entry): PaletteTool => ({ place: 'path', status: 'ready', ...t });
+
+/** Auto and manual for one operation (Estlcam: gear and hand). */
+const autoManual = (parent: PaletteId, mode: Mode, name: string): PaletteTool[] => [
+  fly(parent, {
+    id: `${parent}-auto` as PaletteId,
+    label: 'Auto',
+    estlcam: 'Automatisch',
+    hint: `Every contour without an operation becomes ${name}.`,
+    icon: Cog,
+    kind: 'auto',
+    mode,
+  }),
+  fly(parent, {
+    id: `${parent}-manual` as PaletteId,
+    label: 'Manual',
+    estlcam: 'Manuell',
+    hint: `Click contours to make them ${name}.`,
+    icon: Hand,
+    kind: 'assign',
+    mode,
+  }),
+];
+
+const FILTERS = [
+  ['filter-object', 'Object', 'Objekt', 'A click selects one CAM object.', Shapes, 'ready'],
+  ['filter-drawing', 'Drawing', 'Zeichnung', 'A click selects drawing elements.', SquareDashed, 'planned'],
+  ['filter-layer', 'Layer', 'Ebene', 'A click selects every object on that DXF layer.', Layers, 'ready'],
+  ['filter-file', 'File', 'Datei', 'A click selects everything from that drawing file.', File, 'planned'],
+] as const;
+
 /**
- * The palette of the CAM page. A new feature is a new entry here (or a `planned` entry switched
- * to `ready`), plus its handling in the canvas or a panel; the page layout stays.
+ * The palette of the CAM page: main column, flyouts and the path edits of the selection panel.
+ * A new feature is a new entry here (or a `planned` entry switched to `ready`), plus its
+ * handling in the canvas or a panel; the page layout stays.
  */
 export const PALETTE: readonly PaletteTool[] = [
-  {
+  main({
     id: 'select',
     label: 'Select',
-    estlcam: 'Selektieren',
+    estlcam: 'Auswählen',
     hint: 'Click objects to select them; Shift adds, a click on empty space clears.',
     icon: MousePointer2,
     hotkey: 'W',
-    group: 'select',
     kind: 'select',
-    status: 'ready',
-  },
-  {
+  }),
+  main({
     id: 'part',
     label: 'Part',
     estlcam: 'Teil',
     hint: 'Cut the contour out of the stock with tabs; its holes are milled out first.',
     icon: Shapes,
     hotkey: 'T',
-    group: 'create',
     kind: 'assign',
     mode: 'part',
-    status: 'ready',
-  },
-  {
-    id: 'part-open',
-    label: 'Part, open holes',
-    estlcam: 'Teil',
-    hint: 'Cut out with tabs; holes only along their edge, the waste falls out.',
-    icon: SquareDashed,
-    group: 'create',
-    kind: 'assign',
-    mode: 'part-open',
-    status: 'ready',
-  },
-  {
+  }),
+  main({
     id: 'cutout',
     label: 'Cutout',
     estlcam: 'Ausschnitt',
     hint: 'Remove the contour from the stock: the tool cuts inside the edge, with tabs.',
     icon: Scissors,
     hotkey: 'A',
-    group: 'create',
     kind: 'assign',
     mode: 'cutout',
-    status: 'ready',
-  },
-  {
+  }),
+  main({
     id: 'engrave',
     label: 'Engrave',
     estlcam: 'Gravur',
     hint: 'The tool centre follows the line.',
     icon: PenLine,
     hotkey: 'G',
-    group: 'create',
     kind: 'assign',
     mode: 'outline',
-    status: 'ready',
-  },
-  {
-    id: 'pocket',
-    label: 'Pocket',
-    estlcam: 'Tasche',
-    hint: 'Clear the inside of the contour down to its depth.',
-    icon: Grid2x2,
-    hotkey: 'R',
-    group: 'create',
-    kind: 'assign',
-    mode: 'pocket',
-    status: 'ready',
-  },
-  {
+  }),
+  main({
     id: 'carve',
     label: 'Carve',
     estlcam: 'Carve',
     hint: 'V-bit: the depth follows the width, corners stay sharp. Needs a V-bit.',
-    icon: Triangle,
+    icon: Spline,
     hotkey: 'C',
-    group: 'create',
     kind: 'assign',
     mode: 'vcarve',
-    status: 'ready',
-  },
-  {
+  }),
+  main({
     id: 'drill',
     label: 'Drill',
     estlcam: 'Bohren',
     hint: 'A hole of the tool diameter at the centre of the contour, in pecks.',
     icon: CircleDot,
     hotkey: 'B',
-    group: 'create',
     kind: 'assign',
     mode: 'drill',
-    status: 'ready',
-  },
-  {
-    id: 'remove',
-    label: 'No operation',
-    estlcam: 'Löschen',
-    hint: 'The contour stays in the drawing but is not cut.',
-    icon: Eraser,
-    group: 'create',
-    kind: 'assign',
-    mode: 'skip',
-    status: 'ready',
-  },
-  {
-    id: 'circular-pocket',
-    label: 'Circular pocket',
-    estlcam: 'Kreistasche',
-    hint: 'A round pocket by centre and diameter.',
-    icon: Circle,
-    hotkey: 'K',
-    group: 'create',
-    kind: 'assign',
-    status: 'planned',
-  },
-  {
+  }),
+  main({
     id: 'text',
     label: 'Text',
     estlcam: 'Text',
     hint: 'Type text and engrave or carve it.',
     icon: Type,
-    group: 'create',
     kind: 'place',
     status: 'planned',
-  },
-  {
+  }),
+  main({
+    id: 'zero',
+    label: 'Zero point',
+    estlcam: 'Nullpunkt',
+    hint: 'Click in the drawing to put X0 Y0 there, or type it in the Job settings.',
+    icon: Crosshair,
+    kind: 'place',
+  }),
+  main({
+    id: 'preview',
+    label: 'Preview',
+    estlcam: 'Vorschau',
+    hint: 'Show the tool centre lines, cutting direction and rapids of the job.',
+    icon: Search,
+    kind: 'toggle',
+  }),
+
+  // Select flyout, column 1: select and the transforms.
+  fly('select', {
+    id: 'select-plain',
+    label: 'Select',
+    estlcam: 'Auswählen',
+    hint: 'Click objects to select them.',
+    icon: MousePointer2,
+    kind: 'select',
+  }),
+  fly('select', {
+    id: 'arrange',
+    label: 'Move',
+    estlcam: 'Schieben',
+    hint: 'Move, rotate or copy parts.',
+    icon: Move,
+    kind: 'panel',
+  }),
+  fly('select', {
+    id: 'mirror',
+    label: 'Mirror',
+    estlcam: 'Spiegeln',
+    hint: 'Mirror the selection.',
+    icon: FlipHorizontal2,
+    kind: 'panel',
+    status: 'planned',
+  }),
+  fly('select', {
+    id: 'scale',
+    label: 'Scale',
+    estlcam: 'Skalieren',
+    hint: 'Scale the selection by a factor.',
+    icon: Scaling,
+    kind: 'panel',
+    status: 'planned',
+  }),
+  fly('select', {
+    id: 'tile',
+    label: 'Tile',
+    estlcam: 'Kacheln',
+    hint: 'Split a large job into tiles.',
+    icon: LayoutGrid,
+    kind: 'panel',
+    status: 'planned',
+  }),
+  fly('select', {
+    id: 'stamp',
+    label: 'Stamp',
+    estlcam: 'Stempeln',
+    hint: 'Repeat the selection at clicked points.',
+    icon: Stamp,
+    kind: 'place',
+    status: 'planned',
+  }),
+  fly('select', {
+    id: 'ref',
+    label: 'Ref',
+    estlcam: 'Ref',
+    hint: 'Reference point for rotating, mirroring and stamping.',
+    icon: Plus,
+    kind: 'place',
+    status: 'planned',
+  }),
+  // Select flyout, column 2: what a click selects.
+  ...FILTERS.map(([id, label, estlcam, hint, icon, status]) =>
+    fly('select', { id, label, estlcam, hint, icon, kind: 'filter', column: 2, status }),
+  ),
+
+  ...autoManual('part', 'part', 'parts'),
+  fly('part', {
+    id: 'part-open',
+    label: 'Open holes',
+    estlcam: 'Teil',
+    hint: 'Click contours: parts whose holes are only cut along their edge, the waste falls out.',
+    icon: Circle,
+    kind: 'assign',
+    mode: 'part-open',
+  }),
+  ...autoManual('cutout', 'cutout', 'cutouts'),
+  ...autoManual('engrave', 'outline', 'engravings'),
+  fly('carve', {
+    id: 'carve-manual',
+    label: 'Manual',
+    estlcam: 'Manuell',
+    hint: 'Click contours to carve them with the V-bit.',
+    icon: Hand,
+    kind: 'assign',
+    mode: 'vcarve',
+  }),
+  fly('drill', {
+    id: 'drill-plain',
+    label: 'Drill',
+    estlcam: 'Bohren',
+    hint: 'Click contours to drill a hole at their centre.',
+    icon: CircleDot,
+    kind: 'assign',
+    mode: 'drill',
+  }),
+  fly('drill', {
+    id: 'drill-helix',
+    label: 'Helical',
+    estlcam: 'Helix',
+    hint: 'Mill a hole larger than the tool in a helix.',
+    icon: Waves,
+    kind: 'assign',
+    status: 'planned',
+  }),
+  fly('drill', {
+    id: 'drill-thread',
+    label: 'Thread',
+    estlcam: 'Gewinde',
+    hint: 'Mill a thread.',
+    icon: Route,
+    kind: 'assign',
+    status: 'planned',
+  }),
+
+  // Path edits below the properties of the selection.
+  path({
     id: 'tabs',
     label: 'Tabs',
-    estlcam: 'Haltestege',
-    hint: 'Click on a part to put a tab there. Without placed tabs they sit evenly spaced.',
+    estlcam: 'Anbinden',
+    hint: 'Click a part’s contour to add a tab, click a tab to remove it, drag it to move it.',
     icon: Anchor,
     hotkey: 'U',
-    group: 'modify',
     kind: 'place',
-    status: 'ready',
-  },
-  {
+  }),
+  path({
     id: 'start',
     label: 'Start point',
     estlcam: 'Startpunkt',
     hint: 'Click on a contour: it starts at the corner nearest to the click.',
     icon: Target,
-    group: 'modify',
     kind: 'place',
-    status: 'ready',
-  },
-  {
+  }),
+  path({
     id: 'lead-in',
     label: 'Lead-in point',
     estlcam: 'Anfahrpunkt',
     hint: 'Where the tool enters the contour from outside.',
     icon: LogIn,
-    group: 'modify',
     kind: 'place',
     status: 'planned',
-  },
-  {
+  }),
+  path({
     id: 'overcut',
     label: 'Corner overcut',
     estlcam: 'Freifräsen',
     hint: 'Mill inside corners free so square parts fit.',
-    icon: Route,
-    group: 'modify',
+    icon: Triangle,
     kind: 'place',
     status: 'planned',
-  },
-  {
+  }),
+  path({
+    id: 'pocket',
+    label: 'Pocket',
+    estlcam: 'Tasche',
+    hint: 'Clear the inside of the selected contours down to their depth.',
+    icon: Grid2x2,
+    hotkey: 'R',
+    kind: 'apply',
+    mode: 'pocket',
+  }),
+  path({
     id: 'island',
     label: 'Island',
     estlcam: 'Insel',
     hint: 'Leave a contour standing inside a pocket.',
     icon: Layers,
     hotkey: 'I',
-    group: 'modify',
-    kind: 'assign',
+    kind: 'apply',
     status: 'planned',
-  },
-  {
-    id: 'zero',
-    label: 'Zero point',
-    estlcam: 'Nullpunkt',
-    hint: 'Click in the drawing to put X0 Y0 there, or pick a corner.',
-    icon: Crosshair,
-    group: 'transform',
-    kind: 'place',
-    status: 'ready',
-  },
-  {
-    id: 'arrange',
-    label: 'Move, turn, copy',
-    estlcam: 'Schieben',
-    hint: 'Move, rotate or copy parts.',
-    icon: Move,
-    group: 'transform',
-    kind: 'panel',
-    status: 'ready',
-  },
-  {
-    id: 'mirror',
-    label: 'Mirror',
-    estlcam: 'Spiegeln',
-    hint: 'Mirror the drawing.',
-    icon: FlipHorizontal,
-    group: 'transform',
-    kind: 'panel',
-    status: 'planned',
-  },
-  {
-    id: 'scale',
-    label: 'Scale',
-    estlcam: 'Skalieren',
-    hint: 'Scale the drawing by a factor.',
-    icon: Scaling,
-    group: 'transform',
-    kind: 'panel',
-    status: 'planned',
-  },
-  {
-    id: 'tile',
-    label: 'Tile',
-    estlcam: 'Kacheln',
-    hint: 'Split a large job into tiles.',
-    icon: Grid2x2,
-    group: 'transform',
-    kind: 'panel',
-    status: 'planned',
-  },
-  {
-    id: 'stamp',
-    label: 'Stamp',
-    estlcam: 'Stempeln',
-    hint: 'Repeat objects at clicked points.',
-    icon: Stamp,
-    group: 'transform',
-    kind: 'place',
-    status: 'planned',
-  },
-  {
-    id: 'ref',
-    label: 'Reference',
-    estlcam: 'Ref',
-    hint: 'Align the drawing to reference points on the workpiece.',
-    icon: Waypoints,
-    group: 'transform',
-    kind: 'place',
-    status: 'planned',
-  },
-  {
-    id: 'auto',
-    label: 'Auto objects',
-    estlcam: 'Automatisch',
-    hint: 'Give every contour the suggested operation.',
-    icon: Shapes,
-    group: 'transform',
-    kind: 'action',
-    status: 'ready',
-  },
-  {
-    id: 'preview',
-    label: 'Toolpath',
-    estlcam: 'Vorschau',
-    hint: 'Show the tool centre lines, cutting direction and rapids of the job.',
-    icon: Route,
-    group: 'view',
-    kind: 'toggle',
-    status: 'ready',
-  },
+  }),
 ];
 
-export const PALETTE_GROUPS: { id: PaletteTool['group']; label: string }[] = [
-  { id: 'select', label: 'Select' },
-  { id: 'create', label: 'Objects' },
-  { id: 'modify', label: 'Modify' },
-  { id: 'transform', label: 'Drawing' },
-  { id: 'view', label: 'View' },
-];
+export const MAIN_TOOLS = PALETTE.filter((t) => t.place === 'main');
+export const PATH_EDITS = PALETTE.filter((t) => t.place === 'path');
+export const flyout = (parent: PaletteId, column: 1 | 2) =>
+  PALETTE.filter((t) => t.place === 'flyout' && t.parent === parent && t.column === column);
 
 export const toolById = (id: PaletteId) => PALETTE.find((t) => t.id === id)!;
 
-/** The palette tool that assigns this operation. */
-export const toolForMode = (mode: Mode) => PALETTE.find((t) => t.kind === 'assign' && t.mode === mode);
+/** The tool a main tile picks: the first ready click tool of its flyout (Manual), else itself. */
+export function defaultChild(tile: PaletteTool): PaletteTool {
+  return (
+    flyout(tile.id, 1).find(
+      (t) => t.status === 'ready' && (t.kind === 'assign' || t.kind === 'select'),
+    ) ?? tile
+  );
+}
+
+/** The main tool whose flyout holds this tool (path edits belong to Select). */
+export const mainOf = (t: PaletteTool): PaletteId =>
+  t.place === 'main' ? t.id : t.place === 'flyout' ? t.parent! : 'select';
 
 /** Tooltip text: "Part (Teil) · T. Cut the contour …" */
 export function tooltip(t: PaletteTool) {

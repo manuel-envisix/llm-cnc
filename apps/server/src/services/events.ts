@@ -9,7 +9,15 @@ export type ServerEvent =
   | { type: 'console'; line: string; direction: 'in' | 'out' | 'info' }
   | { type: 'workspace'; state: unknown }
   /** Agent → GUI: show a tab / select a job (navigate_ui, new jobs). */
-  | { type: 'ui'; command: { tab?: string | undefined; jobId?: string | undefined } }
+  | {
+      type: 'ui';
+      command: {
+        tab?: string | undefined;
+        jobId?: string | undefined;
+        /** CAM page: select these shapes (agent → page). */
+        camSelection?: number[] | undefined;
+      };
+    }
   | { type: 'artwork'; artworkId: string };
 
 type Listener = (event: ServerEvent) => void;

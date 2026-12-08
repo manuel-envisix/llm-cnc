@@ -1,15 +1,19 @@
 import { THROUGH, type Mode, type Shape } from '@/envisix/components/artwork/model';
 
 export type FieldId =
+  | 'nr'
   | 'depth'
   | 'startDepth'
   | 'tabCount'
+  | 'carveWidth'
   | 'tabWidth'
   | 'tabHeight'
   | 'allowance'
+  | 'tool'
   | 'chamfer'
+  | 'chamferTool'
   | 'clearing'
-  | 'tool';
+  | 'finishTool';
 
 export interface PropertyField {
   id: FieldId;
@@ -22,6 +26,8 @@ export interface PropertyField {
   hotkey?: string;
   /** Operations the field applies to; for the others the panel shows N/A. */
   appliesTo: readonly Mode[];
+  /** Field colour as in Estlcam: depth fields green, tab fields salmon, tools by pass. */
+  tone: 'depth' | 'tab' | 'finish' | 'plain';
   status: 'ready' | 'planned';
 }
 
@@ -29,37 +35,50 @@ const CUT: readonly Mode[] = ['outline', 'pocket', 'vcarve', 'drill', ...THROUGH
 const ENGRAVE: readonly Mode[] = ['outline', 'pocket', 'vcarve', 'drill'];
 
 /**
- * The property panel's fields for the selected objects. A planned field is listed here so it
- * appears in its place (disabled) until it is built.
+ * The fields of the selection panel, in reading order of its two columns (as Estlcam lays them
+ * out). A planned field is listed so it appears in its place, disabled, until it is built.
  */
 export const FIELDS: readonly PropertyField[] = [
   {
     id: 'depth',
     label: 'Depth',
     estlcam: 'Frästiefe',
-    hint: 'How deep this object is cut. Empty uses the job depth; through cuts follow the stock.',
+    hint: 'How deep this object is cut. Empty uses the job depth ("Ask" while there is none); through cuts follow the stock.',
     unit: 'mm',
     hotkey: 'Z',
     appliesTo: ENGRAVE,
+    tone: 'depth',
     status: 'ready',
   },
   {
     id: 'startDepth',
-    label: 'Start depth',
+    label: 'Start',
     estlcam: 'Start',
     hint: 'Depth where cutting begins, for objects inside an already cleared pocket.',
     unit: 'mm',
     hotkey: 'S',
     appliesTo: CUT,
+    tone: 'depth',
     status: 'planned',
   },
   {
     id: 'tabCount',
     label: 'Tabs',
     estlcam: 'Haltestege',
-    hint: 'Evenly spaced tabs on this part. 0 = none.',
+    hint: 'Evenly spaced tabs on this part. 0 = none. Placed tabs (Tabs tool) replace them.',
     appliesTo: THROUGH,
+    tone: 'tab',
     status: 'ready',
+  },
+  {
+    id: 'carveWidth',
+    label: 'Width',
+    estlcam: 'Breite',
+    hint: 'Width of an open carve.',
+    unit: 'mm',
+    appliesTo: ['vcarve'],
+    tone: 'depth',
+    status: 'planned',
   },
   {
     id: 'tabWidth',
@@ -69,25 +88,37 @@ export const FIELDS: readonly PropertyField[] = [
     unit: 'mm',
     hotkey: 'L',
     appliesTo: THROUGH,
+    tone: 'tab',
     status: 'ready',
   },
   {
     id: 'tabHeight',
-    label: 'Tab height',
+    label: 'Height',
     estlcam: 'Höhe',
     hint: 'How much material a tab leaves standing above the bottom of the cut.',
     unit: 'mm',
     hotkey: 'H',
     appliesTo: THROUGH,
+    tone: 'tab',
     status: 'ready',
   },
   {
     id: 'allowance',
-    label: 'Finishing allowance',
+    label: 'Finishing',
     estlcam: 'Schlichten',
     hint: 'Material left for a finishing pass.',
     unit: 'mm',
     appliesTo: CUT,
+    tone: 'finish',
+    status: 'planned',
+  },
+  {
+    id: 'tool',
+    label: 'Tool',
+    estlcam: 'Wkz.',
+    hint: 'Clearing tool per object. Today one job uses the installed tool.',
+    appliesTo: CUT,
+    tone: 'finish',
     status: 'planned',
   },
   {
@@ -97,6 +128,16 @@ export const FIELDS: readonly PropertyField[] = [
     hint: 'Chamfer the edge with a V-bit.',
     unit: 'mm',
     appliesTo: [...THROUGH, 'outline'],
+    tone: 'plain',
+    status: 'planned',
+  },
+  {
+    id: 'chamferTool',
+    label: 'Tool',
+    estlcam: 'Wkz.',
+    hint: 'Chamfer tool.',
+    appliesTo: [...THROUGH, 'outline'],
+    tone: 'plain',
     status: 'planned',
   },
   {
@@ -105,14 +146,16 @@ export const FIELDS: readonly PropertyField[] = [
     estlcam: 'Räumen',
     hint: 'Pocket strategy: parallel or along the contour.',
     appliesTo: ['pocket', 'part'],
+    tone: 'plain',
     status: 'planned',
   },
   {
-    id: 'tool',
+    id: 'finishTool',
     label: 'Tool',
-    estlcam: 'Wkz',
-    hint: 'Tool per object. Today one job uses the installed tool.',
+    estlcam: 'Wkz.',
+    hint: 'Finishing tool.',
     appliesTo: CUT,
+    tone: 'plain',
     status: 'planned',
   },
 ];

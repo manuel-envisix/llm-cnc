@@ -1,43 +1,83 @@
-import { ImageIcon, ImagePlus, RefreshCw, RotateCcw, Undo2, X } from 'lucide-react';
+import { ImageIcon, ImagePlus, RefreshCw, Settings2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/envisix/components/ui/button';
+import { api } from '@/envisix/lib/api';
 import { cn } from '@/envisix/lib/utils';
+import { useStore } from '@/envisix/state/store';
 import { MODE_LABEL, THROUGH, type Mode, type Shape } from '@/envisix/components/artwork/model';
 import { PlaceShapes } from '@/envisix/components/artwork/cutting-controls';
 import { useToolpath } from '@/envisix/components/artwork/toolpath-view';
 import { useImageOpen } from '@/envisix/components/artwork/use-image-open';
 import { CamCanvas } from '@/envisix/components/cam/canvas';
+import { EditPanel, type WorkArea } from '@/envisix/components/cam/edit-panel';
 import { useCamHotkeys } from '@/envisix/components/cam/hotkeys';
-import { JobPanel } from '@/envisix/components/cam/job-panel';
+import { JobPanel, jobBlocked } from '@/envisix/components/cam/job-panel';
 import { ObjectList } from '@/envisix/components/cam/object-list';
-import { PALETTE, toolById, type PaletteId, type PaletteTool } from '@/envisix/components/cam/operations';
+import {
+  PALETTE,
+  defaultChild,
+  mainOf,
+  toolById,
+  type PaletteId,
+  type PaletteTool,
+} from '@/envisix/components/cam/operations';
 import { Palette } from '@/envisix/components/cam/palette';
-import { PropertyPanel } from '@/envisix/components/cam/property-panel';
-import { ToolRow } from '@/envisix/components/cam/tool-row';
+import { Legend, SelectionPanel } from '@/envisix/components/cam/property-panel';
+import { ToolTable } from '@/envisix/components/cam/tool-table';
 import { useArtwork } from '@/envisix/components/cam/use-artwork';
 
+type Pt = [number, number];
+const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+/** Card style of the floating panels over the drawing. */
+const CARD =
+  'pointer-events-auto rounded-lg border border-line-strong bg-[oklch(0.92_0.003_250)] shadow-sm';
+
 /**
- * The CAM page, laid out like Estlcam: tool row on top, palette on the left, the drawing in the
- * middle, object properties and job settings on the right, the object list below.
+ * The CAM page, laid out like Estlcam: the drawing fills the page; the palette with its flyouts
+ * and the edit panel float on the left, the tool table top right, the properties of the
+ * selection bottom right. Job-wide settings are in the Job dialog.
  */
 export function CamWorkbench() {
   const model = useArtwork();
-  const { data, missing, busy, edit, update, undo, canUndo, load, vbit, groove, tool, workpiece } = model;
+  const { data, missing, busy, edit, update, undo, redo, canUndo, canRedo, load, vbit, groove } =
+    model;
+  const { act, camSelectRequest, reportCam } = useStore();
   const image = useImageOpen();
+  const [mainId, setMainId] = useState<PaletteId>('select');
   const [activeId, setActiveId] = useState<PaletteId>('select');
+  const [filter, setFilter] = useState<PaletteId>('filter-object');
   const [selection, setSelection] = useState<ReadonlySet<number>>(new Set());
   const [hover, setHover] = useState<number | null>(null);
   const [showPath, setShowPath] = useState(false);
   const [arrange, setArrange] = useState(false);
+  const [jobOpen, setJobOpen] = useState(false);
+  const [grid, setGrid] = useState(0);
   const toolpath = useToolpath(model.revisionId, showPath, data);
   const active = toolById(activeId);
 
   // A new drawing starts with nothing selected and the Select tool.
-  const artworkId = data?.artworkId;
+  const artworkId = data?.artworkId ?? null;
   useEffect(() => {
     setSelection(new Set());
+    setMainId('select');
     setActiveId('select');
   }, [artworkId]);
+
+  // Agent → page: select_cam_objects.
+  const shapeCount = data?.shapes.length ?? 0;
+  useEffect(() => {
+    if (!camSelectRequest) return;
+    setSelection(new Set(camSelectRequest.shapes.filter((i) => i < shapeCount)));
+    setMainId('select');
+    setActiveId('select');
+    // Only a new request selects; a changed drawing does not repeat it.
+  }, [camSelectRequest?.n]);
+
+  // Page → agent: what is selected and which tool is active (view_screen).
+  useEffect(() => {
+    reportCam({ artworkId, selection: [...selection].sort((a, b) => a - b), tool: activeId });
+  }, [artworkId, selection, activeId, reportCam]);
 
   const selected = useMemo(
     () => (data ? data.shapes.filter((s) => selection.has(s.index)) : []),
@@ -57,22 +97,48 @@ export function CamWorkbench() {
       }
     }
     if (!data.shapes.some((s) => THROUGH.includes(s.mode))) d.tabs = 'Make a part or cutout first.';
+    if (selection.size === 0) d.pocket = 'Select contours first.';
     if (!model.revisionId) d.preview = 'Create the job first.';
     return d;
-  }, [data, vbit, model.revisionId]);
-
-  const pick = (t: PaletteTool) => {
-    if (t.status !== 'ready' || disabled[t.id]) return;
-    if (t.kind === 'toggle') return setShowPath((v) => !v);
-    if (t.kind === 'panel') return setArrange((v) => !v);
-    if (t.kind === 'action') return edit({ useSuggestions: true });
-    setActiveId((cur) => (cur === t.id && t.kind === 'place' ? 'select' : t.id));
-  };
+  }, [data, vbit, model.revisionId, selection.size]);
 
   const setModes = (indexes: number[], mode: Mode) => {
     if (!data) return;
-    const change = indexes.filter((i) => data.shapes[i]?.mode !== mode);
-    if (change.length) edit({ modes: Object.fromEntries(change.map((i) => [String(i), mode])) });
+    const change = indexes.filter((i) => data.shapes[i] && data.shapes[i].mode !== mode);
+    if (change.length) void edit({ modes: Object.fromEntries(change.map((i) => [String(i), mode])) });
+  };
+
+  const choose = (t: PaletteTool) => {
+    setActiveId((cur) => (cur === t.id && t.kind === 'place' ? 'select' : t.id));
+    if (t.place !== 'path') setMainId(mainOf(t));
+  };
+
+  const pick = (t: PaletteTool) => {
+    if (t.status !== 'ready' || disabled[t.id]) return;
+    switch (t.kind) {
+      case 'toggle':
+        return setShowPath((v) => !v);
+      case 'panel':
+        return setArrange((v) => !v);
+      case 'filter':
+        return setFilter(t.id);
+      case 'auto':
+        if (data && t.mode)
+          setModes(
+            data.shapes.filter((s) => s.mode === 'skip').map((s) => s.index),
+            t.mode,
+          );
+        return;
+      case 'apply':
+        if (t.mode) setModes([...selection], t.mode);
+        return;
+    }
+    if (t.place === 'main') {
+      setMainId(t.id);
+      setActiveId(defaultChild(t).id);
+      return;
+    }
+    choose(t);
   };
 
   const selectOne = (index: number, additive: boolean) =>
@@ -85,12 +151,50 @@ export function CamWorkbench() {
     });
 
   const clickObject = (shape: Shape, additive: boolean) => {
+    if (!data) return;
     if (active.kind === 'assign' && active.mode) {
       setModes([shape.index], active.mode);
       selectOne(shape.index, additive);
       return;
     }
+    if (filter === 'filter-layer' && shape.layer !== null) {
+      const layer = data.shapes.filter((s) => s.layer === shape.layer).map((s) => s.index);
+      setSelection((cur) => new Set([...(additive ? cur : []), ...layer]));
+      return;
+    }
     selectOne(shape.index, additive);
+  };
+
+  /** The tabs of a part as points: placed ones, else the calculated ones (first edit). */
+  const tabPointsOf = (region: number): Pt[] => {
+    if (!data) return [];
+    const placed = data.tabPoints[region];
+    if (placed?.length) return placed;
+    return (data.tabMarks ?? []).filter((m) => m.region === region).map((m) => [m.x, m.y]);
+  };
+  const setTabPoints = (region: number, points: Pt[]) => {
+    if (points.length > 0) return void edit({ tabPoints: { [region]: points } });
+    // The last tab removed: this part has no tabs at all.
+    void edit({ tabPoints: { [region]: [] }, shapeSettings: { [region]: { tabs: { count: 0 } } } });
+  };
+  const nearest = (points: Pt[], at: Pt) =>
+    points.reduce((best, p, i) => (dist(p, at) < dist(points[best]!, at) ? i : best), 0);
+  const removeTab = (region: number, at: Pt) => {
+    const points = tabPointsOf(region);
+    if (!points.length) return;
+    setTabPoints(
+      region,
+      points.filter((_, i) => i !== nearest(points, at)),
+    );
+  };
+  const moveTab = (region: number, from: Pt, to: Pt) => {
+    const points = tabPointsOf(region);
+    if (!points.length) return;
+    const i = nearest(points, from);
+    setTabPoints(
+      region,
+      points.map((p, j) => (j === i ? to : p)),
+    );
   };
 
   /** A click with Tabs, Start point or Zero point. */
@@ -98,6 +202,7 @@ export function CamWorkbench() {
     if (!data) return;
     if (activeId === 'zero') {
       setActiveId('select');
+      setMainId('select');
       void update({ originPoint: [x, y] });
       return;
     }
@@ -106,10 +211,10 @@ export function CamWorkbench() {
       .filter(
         (s) =>
           (starting ? s.mode !== 'skip' && s.mode !== 'vcarve' : THROUGH.includes(s.mode)) &&
-          x >= s.bounds[0] &&
-          x <= s.bounds[2] &&
-          y >= s.bounds[1] &&
-          y <= s.bounds[3],
+          x >= s.bounds[0] - 5 &&
+          x <= s.bounds[2] + 5 &&
+          y >= s.bounds[1] - 5 &&
+          y <= s.bounds[3] + 5,
       )
       .sort(
         (a, b) =>
@@ -118,19 +223,58 @@ export function CamWorkbench() {
       )[0];
     if (!hit) return;
     if (starting) void update({ startPoints: { [hit.index]: [[x, y]] } });
-    else void update({ tabPoints: { [hit.index]: [...(data.tabPoints[hit.index] ?? []), [x, y]] } });
+    else setTabPoints(hit.index, [...tabPointsOf(hit.index), [x, y]]);
+  };
+
+  /** Copies of the selected parts, placed to their right; the copies become the selection. */
+  const copySelection = async () => {
+    if (!data || selection.size === 0) return;
+    const picked = [...selection].sort((a, b) => a - b);
+    const first = data.shapes.length;
+    const originals = first - data.copies.length;
+    const layout = Object.fromEntries(
+      picked.map((src, j) => {
+        const s = data.shapes[src]!;
+        const p = data.layout[String(src)] ?? { dxMm: 0, dyMm: 0, rotateDeg: 0 };
+        return [
+          String(first + j),
+          { ...p, dxMm: Math.round((p.dxMm + s.bounds[2] - s.bounds[0] + 5) * 100) / 100 },
+        ];
+      }),
+    );
+    // A copy of a copy copies its original.
+    const sources = picked.map((i) => (i >= originals ? (data.copies[i - originals] ?? i) : i));
+    await edit({ copies: [...data.copies, ...sources], layout });
+    setSelection(new Set(sources.map((_, j) => first + j)));
+  };
+
+  const setWorkpiece = (change: Partial<WorkArea> & { material?: string }) => {
+    const wp = model.workpiece;
+    if (!wp) return;
+    const { spoilboard, ...rest } = wp;
+    void act(
+      () =>
+        api.action('set_workpiece', { ...rest, ...(spoilboard ? { spoilboard } : {}), ...change }),
+      change.material ? `Parameter set ${change.material}` : 'Work area changed',
+    );
+  };
+
+  const escape = () => {
+    if (jobOpen) return setJobOpen(false);
+    if (activeId !== 'select') {
+      setActiveId('select');
+      setMainId('select');
+    } else setSelection(new Set());
   };
 
   useCamHotkeys({
     onTool: pick,
-    onEscape: () => {
-      if (activeId !== 'select') setActiveId('select');
-      else setSelection(new Set());
-    },
+    onEscape: escape,
     onSelectAll: () =>
       data && setSelection(new Set(data.shapes.filter((s) => s.mode !== 'skip').map((s) => s.index))),
     onRemove: () => setModes([...selection], 'skip'),
     onUndo: () => void undo(),
+    onRedo: () => void redo(),
   });
 
   if (missing || !data) {
@@ -143,8 +287,8 @@ export function CamWorkbench() {
         <ImageIcon className="size-8" />
         <p className="max-w-lg">
           Open or drop a logo (PNG/JPEG) or a DXF drawing, or paste an image in the chat and ask to
-          engrave it. Its contours appear here: pick Part, Cutout, Engrave, Pocket or Carve and click
-          them to make CAM objects.
+          engrave it. Its contours appear here: pick Part, Cutout, Engrave or Carve and click them to
+          make CAM objects.
         </p>
         <Button size="sm" disabled={image.loading} onClick={image.choose}>
           <ImagePlus /> Open image or DXF…
@@ -153,11 +297,18 @@ export function CamWorkbench() {
     );
   }
 
-  const placedTabs = Object.values(data.tabPoints).some((p) => p.length > 0);
   const hovered = hover === null ? null : (data.shapes[hover] ?? null);
+  const blocked = jobBlocked(model);
+  const toggled = new Set<PaletteId>([
+    ...(showPath ? (['preview'] as const) : []),
+    ...(arrange ? (['arrange'] as const) : []),
+  ]);
+  const workArea = model.workpiece
+    ? { widthMm: model.workpiece.widthMm, depthMm: model.workpiece.depthMm }
+    : null;
 
   return (
-    <div className="flex h-full min-h-0 flex-col text-sm" aria-label="CAM" {...image.dropProps}>
+    <div className="relative flex h-full min-h-0 flex-col text-sm" aria-label="CAM" {...image.dropProps}>
       <header className="flex h-10 shrink-0 items-center gap-2 border-b px-3">
         <h3 className="truncate font-semibold" title={data.name}>
           {data.name}
@@ -165,18 +316,6 @@ export function CamWorkbench() {
         <span className="flex-1 truncate font-mono text-xs text-muted-foreground">
           {data.widthMm} × {data.heightMm} mm · {data.shapes.length} contours
         </span>
-        <Button size="sm" variant="ghost" disabled={busy || !canUndo} onClick={() => void undo()} title="Undo (Backspace or Ctrl+Z)">
-          <Undo2 className="size-3.5" /> Undo
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={busy}
-          onClick={() => edit({ allModes: 'skip' })}
-          title="Remove every operation: all contours without operation"
-        >
-          <RotateCcw className="size-3.5" /> Clear objects
-        </Button>
         {image.element}
         <Button
           size="sm"
@@ -191,103 +330,215 @@ export function CamWorkbench() {
         <Button size="sm" variant="ghost" onClick={() => load()} aria-label="Reload">
           <RefreshCw className={cn('size-3.5', busy && 'animate-spin')} />
         </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => setJobOpen(true)}
+          title="Zero point, job depth, cutting through, cutting data, path, layers and order"
+        >
+          <Settings2 className="size-3.5" /> Job…
+        </Button>
+        <span title={blocked ?? (data.jobId ? 'The job follows this drawing' : undefined)}>
+          <Button size="sm" disabled={busy || Boolean(blocked)} onClick={() => void model.createJob()}>
+            {data.jobId ? 'Update job' : 'Create job'}
+          </Button>
+        </span>
       </header>
-      <ToolRow artwork={data} tool={tool} material={workpiece?.material ?? null} />
 
-      <div className="flex min-h-0 flex-1">
-        <Palette
-          active={activeId}
-          toggled={new Set<PaletteId>([...(showPath ? ['preview' as const] : []), ...(arrange ? ['arrange' as const] : [])])}
-          disabled={disabled}
-          onPick={pick}
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        <CamCanvas
+          data={data}
+          groove={groove}
+          tool={active}
+          selected={selection}
+          hover={hover}
+          toolpath={showPath ? toolpath : null}
+          gridMm={grid}
+          editTabs={activeId === 'tabs'}
+          onHover={setHover}
+          onObjectClick={clickObject}
+          onBackgroundClick={() => active.kind === 'select' && setSelection(new Set())}
+          onPoint={placeAt}
+          onTabRemove={removeTab}
+          onTabMove={moveTab}
         />
 
-        <div className="flex min-w-0 flex-1 flex-col">
-          <p
-            className="flex min-h-8 items-center gap-2 border-b bg-panel px-3 py-1 text-[11px]"
-            aria-live="polite"
-            data-testid="cam-status"
-          >
-            <span className="font-semibold">{active.label}:</span>
-            <span className="flex-1 truncate text-muted-foreground">
-              {hovered
-                ? `${hovered.label}, ${hovered.mode === 'skip' ? 'no operation' : MODE_LABEL[hovered.mode]}${
-                    active.kind === 'assign' && active.mode && active.mode !== hovered.mode
-                      ? `. Click: ${MODE_LABEL[active.mode]}`
-                      : ''
-                  }`
-                : active.hint}
-            </span>
-            {activeId === 'tabs' && placedTabs && (
+        {/* Status line under the zoom buttons. */}
+        <div
+          className="pointer-events-none absolute left-1/2 top-10 z-10 flex max-w-[50%] -translate-x-1/2 items-center gap-2 rounded-full border bg-panel/95 px-3 py-0.5 text-[11px] shadow-sm"
+          aria-live="polite"
+          data-testid="cam-status"
+        >
+          <span className="font-semibold">{active.label}:</span>
+          <span className="truncate text-muted-foreground">
+            {hovered
+              ? `${hovered.label}, ${hovered.mode === 'skip' ? 'no operation' : MODE_LABEL[hovered.mode]}${
+                  active.kind === 'assign' && active.mode && active.mode !== hovered.mode
+                    ? `. Click: ${MODE_LABEL[active.mode]}`
+                    : ''
+                }`
+              : active.hint}
+          </span>
+          {activeId !== 'select' && (
+            <button
+              type="button"
+              className="pointer-events-auto shrink-0 text-teal-ink hover:underline"
+              onClick={escape}
+            >
+              Done (Esc)
+            </button>
+          )}
+        </div>
+
+        {/* Left: palette with flyouts, edit panel below. Above the right panels in narrow windows. */}
+        <div className="pointer-events-none absolute bottom-2 left-2 top-2 z-10 flex flex-col justify-between gap-2">
+          <div className="min-h-0 overflow-y-auto">
+            <Palette
+              mainId={mainId}
+              activeId={activeId}
+              filter={filter}
+              toggled={toggled}
+              disabled={disabled}
+              onPick={pick}
+            />
+          </div>
+          <EditPanel
+            grid={grid}
+            onGrid={setGrid}
+            workArea={workArea}
+            onWorkArea={(area) => setWorkpiece(area)}
+            selected={selection.size}
+            busy={busy}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            onCopy={() => void copySelection()}
+            onDelete={() => setModes([...selection], 'skip')}
+            onSuggest={() => void edit({ useSuggestions: true })}
+            onUndo={() => void undo()}
+            onRedo={() => void redo()}
+          />
+        </div>
+
+        {/* Top right: tool table. */}
+        <div className="pointer-events-none absolute right-2 top-2 max-w-[38rem]">
+          <ToolTable
+            artwork={data}
+            installed={model.tool}
+            workpiece={model.workpiece}
+            busy={busy}
+            onMaterial={(material) => setWorkpiece({ material })}
+          />
+        </div>
+
+        {/* Bottom right: move panel and the properties of the selection. */}
+        <div className="pointer-events-none absolute bottom-2 right-2 flex flex-col items-end gap-2">
+          {arrange && (
+            <section className={cn(CARD, 'w-[30rem] p-2')} aria-label="Move, turn, copy">
+              <div className="mb-1 flex items-center">
+                <h3 className="flex-1 text-xs font-semibold">Move, turn, copy (Schieben)</h3>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 px-1"
+                  onClick={() => setArrange(false)}
+                  aria-label="Close"
+                >
+                  <X className="size-3.5" />
+                </Button>
+              </div>
+              <PlaceShapes artwork={data} busy={busy} onChange={(c) => void update(c)} />
+            </section>
+          )}
+          {selected.length > 0 ? (
+            <SelectionPanel
+              data={data}
+              selected={selected}
+              vbit={vbit}
+              busy={busy}
+              activeId={activeId}
+              disabled={disabled}
+              onModes={(mode) => setModes([...selection], mode)}
+              onSettings={(change) =>
+                void edit({
+                  shapeSettings: Object.fromEntries([...selection].map((i) => [String(i), change])),
+                })
+              }
+              onEvenTabs={() =>
+                void edit({ tabPoints: Object.fromEntries([...selection].map((i) => [String(i), []])) })
+              }
+              onPick={pick}
+            />
+          ) : (
+            <section className={cn(CARD, 'max-w-[30rem] space-y-1 p-2 text-xs')} aria-label="Help">
+              <p className="text-muted-foreground">
+                Pick an operation on the left and click contours. Select (W) selects objects for
+                their properties; Shift adds, Ctrl+A selects all.
+              </p>
+              <Legend />
+            </section>
+          )}
+        </div>
+      </div>
+
+      <ObjectList
+        data={data}
+        selected={selection}
+        hover={hover}
+        onHover={setHover}
+        onSelect={selectOne}
+      />
+
+      {jobOpen && (
+        <div
+          className="absolute inset-0 z-50 flex items-center justify-center bg-black/30"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Job settings"
+          onMouseDown={(e) => e.target === e.currentTarget && setJobOpen(false)}
+          onKeyDown={(e) => e.key === 'Escape' && setJobOpen(false)}
+        >
+          <div className="flex max-h-[85vh] w-[28rem] flex-col overflow-hidden rounded-xl border bg-panel shadow-xl">
+            <div className="flex items-center border-b px-3 py-2">
+              <h2 className="flex-1 text-sm font-semibold">Job settings</h2>
               <Button
                 size="sm"
                 variant="ghost"
-                className="h-6"
-                onClick={() =>
-                  void update({
-                    tabPoints: Object.fromEntries(Object.keys(data.tabPoints).map((k) => [k, []])),
-                  })
-                }
-                title="Back to evenly spaced tabs"
+                className="h-7 px-1"
+                onClick={() => setJobOpen(false)}
+                aria-label="Close"
               >
-                Clear placed tabs
+                <X className="size-4" />
               </Button>
-            )}
-            {activeId !== 'select' && (
-              <Button size="sm" variant="ghost" className="h-6" onClick={() => setActiveId('select')}>
-                Done (Esc)
-              </Button>
-            )}
-          </p>
-          <CamCanvas
-            data={data}
-            groove={groove}
-            tool={active}
-            selected={selection}
-            hover={hover}
-            toolpath={showPath ? toolpath : null}
-            onHover={setHover}
-            onObjectClick={clickObject}
-            onBackgroundClick={() => active.kind === 'select' && setSelection(new Set())}
-            onPoint={placeAt}
-          />
-          <ObjectList data={data} selected={selection} hover={hover} onHover={setHover} onSelect={selectOne} />
-        </div>
-
-        <aside className="flex w-80 shrink-0 flex-col border-l bg-panel" aria-label="Properties and job">
-          <JobPanel
-            model={model}
-            placingZero={activeId === 'zero'}
-            onPlaceZero={(on) => setActiveId(on ? 'zero' : 'select')}
-          >
-            {arrange && (
-              <section className="border-b p-3" aria-label="Move, turn, copy">
-                <div className="mb-1 flex items-center">
-                  <h3 className="flex-1 text-sm font-semibold">Move, turn, copy</h3>
-                  <Button size="sm" variant="ghost" className="h-6 px-1" onClick={() => setArrange(false)} aria-label="Close">
-                    <X className="size-3.5" />
-                  </Button>
-                </div>
-                <PlaceShapes artwork={data} busy={busy} onChange={(c) => void update(c)} />
-              </section>
-            )}
-            <div className="border-b">
-              <PropertyPanel
-                data={data}
-                selected={selected}
-                vbit={vbit}
-                busy={busy}
-                onModes={(mode) => setModes([...selection], mode)}
-                onSettings={(change) =>
-                  edit({
-                    shapeSettings: Object.fromEntries([...selection].map((i) => [String(i), change])),
-                  })
-                }
-              />
             </div>
-          </JobPanel>
-        </aside>
-      </div>
+            <JobPanel
+              model={model}
+              placingZero={activeId === 'zero'}
+              onPlaceZero={(on) => {
+                if (on) {
+                  setJobOpen(false);
+                  setMainId('zero');
+                  setActiveId('zero');
+                } else if (activeId === 'zero') {
+                  setActiveId('select');
+                  setMainId('select');
+                }
+              }}
+            />
+            <div className="flex items-center gap-2 border-t p-2">
+              <span className="flex-1 text-xs text-muted-foreground">
+                {blocked ?? (data.jobId ? 'Job linked' : 'Ready')}
+              </span>
+              <Button
+                size="sm"
+                disabled={busy || Boolean(blocked)}
+                onClick={() => void model.createJob()}
+              >
+                {data.jobId ? 'Update job' : 'Create job'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -171,6 +171,8 @@ const HOLD_ENVELOPE_MARGIN_MM = 0.5;
 export interface UiContext {
   tab: string | null;
   jobId: string | null;
+  /** CAM page: the selected shapes of the shown artwork and the active palette tool. */
+  cam?: { artworkId: string | null; selection: number[]; tool: string } | undefined;
   updatedAt: string | null;
 }
 
@@ -539,6 +541,7 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       const job = ui.jobId ? (jobs.list().find((j) => j.id === ui.jobId) ?? null) : null;
       return {
         tab: ui.tab,
+        cam: ui.cam ?? null,
         selectedJob: job
           ? {
               id: job.id,
@@ -597,8 +600,14 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
     set_ui_context: (args) => {
       if (args.tab !== undefined) ui.tab = args.tab;
       if (args.jobId !== undefined) ui.jobId = args.jobId;
+      if (args.cam !== undefined) ui.cam = args.cam;
       ui.updatedAt = new Date().toISOString();
       return ui;
+    },
+    select_cam_objects: ({ shapes }) => {
+      const selection = [...new Set(shapes)].sort((a, b) => a - b);
+      hub.publish({ type: 'ui', command: { tab: 'cam', camSelection: selection } });
+      return { ok: true, selected: selection };
     },
 
     // workspace & tools

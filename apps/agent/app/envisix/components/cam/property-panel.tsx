@@ -1,5 +1,5 @@
 import { AlertTriangle } from 'lucide-react';
-import { Label } from '@/envisix/components/ui/input';
+import type { ReactNode } from 'react';
 import { cn } from '@/envisix/lib/utils';
 import {
   ALL_MODES,
@@ -12,7 +12,15 @@ import {
 } from '@/envisix/components/artwork/model';
 import { fmt } from '@/envisix/components/artwork/cutting-controls';
 import { NumberField } from '@/envisix/components/cam/number-field';
-import { FIELDS, appliesToAll, common, fieldTooltip, type PropertyField } from '@/envisix/components/cam/properties';
+import {
+  FIELDS,
+  appliesToAll,
+  common,
+  fieldTooltip,
+  type PropertyField,
+} from '@/envisix/components/cam/properties';
+import { PATH_EDITS, type PaletteId, type PaletteTool } from '@/envisix/components/cam/operations';
+import { Tile } from '@/envisix/components/cam/palette';
 import { STATE_COLOUR, objectState } from '@/envisix/components/cam/canvas';
 
 /** Operations the installed tool and the drawing allow. */
@@ -25,57 +33,72 @@ export function allowedModes(data: Artwork, vbit: boolean, current?: Mode): Mode
   );
 }
 
+/** Field backgrounds as in Estlcam: green = set, yellow = asked, salmon = tabs, blue = finishing. */
+const TONE = {
+  depth: 'bg-[oklch(0.93_0.09_140)]',
+  ask: 'bg-[oklch(0.95_0.11_100)]',
+  tab: 'bg-[oklch(0.88_0.07_40)]',
+  finish: 'bg-[oklch(0.95_0.1_100)]',
+  plain: 'bg-white',
+} as const;
+
+export interface SettingsChange {
+  depthMm?: number | null;
+  tabs?: Record<string, number> | null;
+}
+
 /**
- * Properties of the selected objects (Estlcam's property panel). Fields come from the
- * registry in properties.ts; a field that does not apply to the selection shows N/A.
+ * Bottom-right panel for the selected objects (Estlcam's property area): name and operation,
+ * the fields of the registry in two columns, and the path edits below. Shown only while
+ * something is selected.
  */
-export function PropertyPanel({
+export function SelectionPanel({
   data,
   selected,
   vbit,
   busy,
+  activeId,
+  disabled,
   onModes,
   onSettings,
+  onEvenTabs,
+  onPick,
 }: {
   data: Artwork;
   selected: readonly Shape[];
   vbit: boolean;
   busy: boolean;
+  activeId: PaletteId;
+  disabled: Partial<Record<PaletteId, string>>;
   onModes(mode: Mode): void;
-  /** Per-object settings for every selected object (null clears a value). */
-  onSettings(change: { depthMm?: number | null; tabs?: Record<string, number> | null }): void;
+  onSettings(change: SettingsChange): void;
+  /** Back to evenly spaced tabs for the selected parts. */
+  onEvenTabs(): void;
+  onPick(tool: PaletteTool): void;
 }) {
-  if (selected.length === 0) {
-    return (
-      <section aria-label="Properties" className="space-y-2 p-3 text-xs text-muted-foreground">
-        <h3 className="text-sm font-semibold text-ink">Properties</h3>
-        <p>
-          Pick an operation on the left (Part, Cutout, Engrave …) and click contours to make them
-          objects. With Select (W) click objects to edit their depth and tabs here; Shift adds to
-          the selection, Ctrl+A selects every object.
-        </p>
-        <Legend />
-      </section>
-    );
-  }
-
   const mode = common(selected, (s) => s.mode);
   const name = selected.length === 1 ? selected[0]!.label : `${selected.length} objects`;
   const notes = selected.flatMap((s) => s.notes.map((n) => `${s.label}: ${n}`));
   const modes = allowedModes(data, vbit, mode === 'mixed' ? undefined : mode);
+  const placed = selected.some((s) => (data.tabPoints[s.index]?.length ?? 0) > 0);
 
   return (
-    <section aria-label="Properties" className="space-y-3 p-3 text-xs" data-testid="cam-properties">
-      <h3 className="truncate text-sm font-semibold" title={name}>
-        {name}
-      </h3>
-      <div className="space-y-0.5">
-        <Label htmlFor="cam-field-operation" title="Operation of the selected objects">
-          Operation
-        </Label>
+    <section
+      aria-label="Properties"
+      data-testid="cam-properties"
+      className="pointer-events-auto w-[30rem] space-y-1.5 rounded-lg border border-line-strong bg-[oklch(0.92_0.003_250)] p-2 text-xs shadow-sm"
+    >
+      <div className="grid grid-cols-2 gap-x-3">
+        <div
+          className="truncate rounded border bg-[oklch(0.93_0.03_250)] px-2 py-1 font-medium"
+          title={name}
+        >
+          {name}
+        </div>
         <select
           id="cam-field-operation"
-          className="h-7 w-full rounded-md border bg-background px-1 text-xs"
+          aria-label="Operation of the selected objects"
+          className="h-7 rounded border bg-white px-1 text-xs"
           disabled={busy}
           value={mode === 'mixed' || mode === undefined ? '' : mode}
           onChange={(e) => e.target.value && onModes(e.target.value as Mode)}
@@ -89,14 +112,14 @@ export function PropertyPanel({
         </select>
       </div>
 
-      <div className="grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1.5">
+      <div className="grid grid-cols-2 gap-x-3 gap-y-1">
         {FIELDS.map((f) => (
-          <FieldRow key={f.id} field={f} data={data} selected={selected} busy={busy} onSettings={onSettings} />
+          <FieldRow key={f.id} field={f} data={data} selected={selected} onSettings={onSettings} />
         ))}
       </div>
 
       {notes.length > 0 && (
-        <ul className="space-y-1 rounded border border-warn/40 bg-warn-surface p-2 text-warn-ink">
+        <ul className="max-h-16 space-y-0.5 overflow-auto rounded border border-warn/40 bg-warn-surface p-1.5 text-warn-ink">
           {notes.map((n) => (
             <li key={n} className="flex gap-1">
               <AlertTriangle className="mt-0.5 size-3 shrink-0" />
@@ -105,6 +128,32 @@ export function PropertyPanel({
           ))}
         </ul>
       )}
+
+      <div
+        className="flex items-end gap-1 border-t border-line-strong pt-1.5"
+        aria-label="Path edits"
+      >
+        {PATH_EDITS.map((t) => (
+          <Tile
+            key={t.id}
+            tool={t}
+            size="sm"
+            on={t.id === activeId || (t.kind === 'apply' && mode === t.mode)}
+            reason={disabled[t.id]}
+            onPick={onPick}
+          />
+        ))}
+        {placed && (
+          <button
+            type="button"
+            className="ml-auto self-center text-[11px] text-teal-ink hover:underline"
+            title="Remove the placed tabs: the parts get evenly spaced tabs again"
+            onClick={onEvenTabs}
+          >
+            Even tabs
+          </button>
+        )}
+      </div>
     </section>
   );
 }
@@ -113,127 +162,119 @@ function FieldRow({
   field,
   data,
   selected,
-  busy,
   onSettings,
 }: {
   field: PropertyField;
   data: Artwork;
   selected: readonly Shape[];
-  busy: boolean;
-  onSettings(change: { depthMm?: number | null; tabs?: Record<string, number> | null }): void;
+  onSettings(change: SettingsChange): void;
 }) {
   const id = `cam-field-${field.id}`;
-  const label = (
-    <Label htmlFor={id} title={fieldTooltip(field)} className={cn(field.status === 'planned' && 'opacity-50')}>
-      {field.label}
-      {field.unit ? ` (${field.unit})` : ''}
-    </Label>
+  const row = (control: ReactNode) => (
+    <label
+      htmlFor={id}
+      className={cn(
+        'grid grid-cols-[5.5rem_1fr] items-center gap-1',
+        field.status === 'planned' && 'opacity-50',
+      )}
+      title={fieldTooltip(field)}
+    >
+      <span className="truncate text-right">{field.label}:</span>
+      {control}
+    </label>
   );
-  const na = (text = 'N/A') => (
-    <span className="font-mono text-muted-foreground" title={fieldTooltip(field)}>
-      {text}
-    </span>
-  );
-  if (field.status === 'planned') return (
-    <>
-      {label}
-      {na('planned')}
-    </>
-  );
+  const na = (text = 'N/A') =>
+    row(
+      <span id={id} className={cn('rounded border px-2 py-1 text-right font-mono', TONE[field.tone])}>
+        {text}
+      </span>,
+    );
+  if (field.status === 'planned') return na('—');
 
   if (field.id === 'depth') {
-    // Through cuts take the stock thickness plus overcut; shown, not editable here.
+    // Through cuts take the stock thickness plus overcut; shown, not edited here.
     if (selected.every((s) => THROUGH.includes(s.mode))) {
       const d = common(selected, (s) => s.depthMm ?? null);
-      return (
-        <>
-          {label}
-          {na(d === null ? 'needs a spoilboard' : d === 'mixed' ? 'through' : `through, ${fmt(d!)}`)}
-        </>
-      );
+      return na(d === null ? 'spoilboard?' : d === 'mixed' ? 'through' : `through ${fmt(d!)}`);
     }
-    if (!appliesToAll(field, selected)) return (
-      <>
-        {label}
-        {na()}
-      </>
-    );
+    if (!appliesToAll(field, selected)) return na();
     const own = common(selected, (s) => s.ownDepthMm ?? null);
     const missing = selected.some((s) => objectState(s) === 'missing');
-    return (
-      <>
-        {label}
-        <NumberField
-          id={id}
-          title={fieldTooltip(field)}
-          aria-label="Depth of the selected objects"
-          value={own === 'mixed' || own === undefined ? null : own}
-          placeholder={
-            own === 'mixed' ? 'mixed' : missing ? 'Ask: choose' : data.depthMm ? `job ${fmt(data.depthMm)}` : 'job'
-          }
-          className={cn(missing && 'border-[oklch(0.76_0.16_85)] bg-[oklch(0.97_0.05_90)]')}
-          onCommit={(v) => onSettings({ depthMm: v })}
-        />
-      </>
+    return row(
+      <NumberField
+        id={id}
+        aria-label="Depth of the selected objects"
+        value={own === 'mixed' || own === undefined ? null : own}
+        placeholder={
+          own === 'mixed'
+            ? 'mixed'
+            : missing
+              ? 'Ask'
+              : data.depthMm
+                ? `job ${fmt(data.depthMm)}`
+                : 'job'
+        }
+        className={cn('text-right', missing ? TONE.ask : TONE.depth)}
+        onCommit={(v) => onSettings({ depthMm: v })}
+      />,
     );
   }
 
-  // Tab fields: only for through cuts.
-  if (!appliesToAll(field, selected)) return (
-    <>
-      {label}
-      {na()}
-    </>
-  );
+  if (!appliesToAll(field, selected)) return na();
   const key = field.id === 'tabCount' ? 'count' : field.id === 'tabWidth' ? 'widthMm' : 'heightMm';
   const shown = common(selected, (s) => s.tabs?.[key] ?? data.tabs[key]);
   const own = selected.some((s) => s.ownTabs?.[key] !== undefined);
-  return (
-    <>
-      {label}
-      <span className="flex items-center gap-1">
-        <NumberField
-          id={id}
-          title={fieldTooltip(field)}
-          aria-label={`${field.label} of the selected objects`}
-          integer={key === 'count'}
-          value={shown === 'mixed' || shown === undefined ? null : shown}
-          placeholder={shown === 'mixed' ? 'mixed' : undefined}
-          onCommit={(v) => {
-            if (v === null) return;
-            onSettings({ tabs: { [key]: v } });
-          }}
-        />
-        {own && (
-          <button
-            type="button"
-            className="shrink-0 text-[10px] text-teal-ink hover:underline"
-            title="Use the job's tab settings for these objects again"
-            onClick={() => onSettings({ tabs: null })}
-          >
-            job
-          </button>
-        )}
-      </span>
-    </>
+  return row(
+    <span className="flex items-center gap-1">
+      <NumberField
+        id={id}
+        aria-label={`${field.label} of the selected objects`}
+        integer={key === 'count'}
+        value={shown === 'mixed' || shown === undefined ? null : shown}
+        placeholder={shown === 'mixed' ? 'mixed' : undefined}
+        className={cn('text-right', TONE.tab)}
+        onCommit={(v) => {
+          if (v === null) return;
+          onSettings({ tabs: { [key]: v } });
+        }}
+      />
+      {own && (
+        <button
+          type="button"
+          className="shrink-0 text-[10px] text-teal-ink hover:underline"
+          title="Use the job's tab settings for these objects again"
+          onClick={() => onSettings({ tabs: null })}
+        >
+          job
+        </button>
+      )}
+    </span>,
   );
 }
 
 /** What the contour colours mean. */
 export function Legend() {
   const rows: [string, string, boolean?][] = [
-    [STATE_COLOUR.none, 'Contour without operation', true],
-    [STATE_COLOUR.missing, 'Object, depth missing'],
+    [STATE_COLOUR.none, 'No operation', true],
+    [STATE_COLOUR.missing, 'Depth missing'],
     [STATE_COLOUR.engrave, 'Engrave, pocket, carve, drill'],
-    [STATE_COLOUR.through, 'Cut through (part, cutout)'],
+    [STATE_COLOUR.through, 'Cut through'],
     [STATE_COLOUR.selected, 'Selected'],
   ];
   return (
-    <ul className="space-y-1" aria-label="Colours">
+    <ul className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px]" aria-label="Colours">
       {rows.map(([c, text, dashed]) => (
-        <li key={text} className="flex items-center gap-2">
-          <svg width="22" height="8" aria-hidden>
-            <line x1="1" x2="21" y1="4" y2="4" stroke={c} strokeWidth="2.5" strokeDasharray={dashed ? '4 3' : undefined} />
+        <li key={text} className="flex items-center gap-1">
+          <svg width="18" height="8" aria-hidden>
+            <line
+              x1="1"
+              x2="17"
+              y1="4"
+              y2="4"
+              stroke={c}
+              strokeWidth="2.5"
+              strokeDasharray={dashed ? '4 3' : undefined}
+            />
           </svg>
           {text}
         </li>

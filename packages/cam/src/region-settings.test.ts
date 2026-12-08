@@ -90,4 +90,39 @@ describe('per-object depth and tabs', () => {
     const none = artworkTabMarks(geo, { ...options, regionTabs: { 0: { count: 0 } } });
     expect(none.filter((m) => m.region === 0)).toHaveLength(0);
   });
+
+  it('keeps placed tabs whatever the tab count says', () => {
+    const options = {
+      tool: flat3,
+      depthMm: 1,
+      depthPerPassMm: 3,
+      stepoverPercent: 40,
+      modes: ['part', 'part'],
+      defaultMode: 'part',
+      throughDepthMm: 9.5,
+      stockThicknessMm: 9,
+      tabs: { count: 0, widthMm: 4, heightMm: 3 },
+      // Five placed tabs on shape 0 (more than any count), none on shape 1.
+      tabPoints: {
+        0: [
+          [10, -1.5],
+          [21.5, 10],
+          [10, 21.5],
+          [-1.5, 5],
+          [-1.5, 15],
+        ] as [number, number][],
+      },
+    } as const;
+    const marks = artworkTabMarks(geo, options);
+    expect(marks.filter((m) => m.region === 0)).toHaveLength(5);
+    expect(marks.filter((m) => m.region === 1)).toHaveLength(0);
+    const { paths, diagnostics } = artworkToolpaths(geo, {
+      ...options,
+      modes: [...options.modes],
+      tabPoints: options.tabPoints,
+    });
+    expect(paths.filter((p) => p.tabs).map((p) => p.tabs!.length)).toEqual([5]);
+    // Shape 1 has no tabs and comes loose; shape 0 is held.
+    expect(diagnostics.filter((d) => d.code === 'LOOSE_PIECE').map((d) => d.region)).toEqual([1]);
+  });
 });

@@ -1,4 +1,9 @@
-import { useMemo, type MouseEvent as ReactMouseEvent } from 'react';
+import {
+  useMemo,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { Button } from '@/envisix/components/ui/button';
 import { cn } from '@/envisix/lib/utils';
 import { MODE_LABEL, THROUGH, type Artwork, type Shape } from '@/envisix/components/artwork/model';
@@ -42,6 +47,10 @@ export function CamCanvas({
   onObjectClick,
   onBackgroundClick,
   onPoint,
+  gridMm = 0,
+  editTabs = false,
+  onTabRemove,
+  onTabMove,
 }: {
   data: Artwork;
   groove: number;
@@ -54,6 +63,12 @@ export function CamCanvas({
   onBackgroundClick(): void;
   /** Click with a place tool, in drawing millimetres (Y up). */
   onPoint(x: number, y: number): void;
+  /** Grid spacing in mm; 0 = about 20 lines across the drawing. */
+  gridMm?: number;
+  /** Tabs tool active: tab marks can be clicked (remove) and dragged (move). */
+  editTabs?: boolean;
+  onTabRemove?(region: number, at: [number, number]): void;
+  onTabMove?(region: number, from: [number, number], to: [number, number]): void;
 }) {
   const placing = tool.kind === 'place';
   const widthMm = data.widthMm;
@@ -65,7 +80,7 @@ export function CamCanvas({
   // A place tool clicks with the left button and never pans (the middle button still does).
   const zoom = useZoomPan(zoomBase, data.artworkId, !placing);
   const mark = Math.max(3, Math.max(widthMm, heightMm) / 30);
-  const grid = gridStep(Math.max(widthMm, heightMm));
+  const grid = gridMm > 0 ? gridMm : gridStep(Math.max(widthMm, heightMm));
 
   const click = (e: ReactMouseEvent<SVGSVGElement>) => {
     const m = e.currentTarget.getScreenCTM();
@@ -78,8 +93,8 @@ export function CamCanvas({
   };
 
   return (
-    <div className="relative min-h-0 flex-1 bg-[oklch(0.82_0.005_250)]">
-      <div className="absolute right-2 top-2 z-10 flex gap-1" aria-label="Zoom">
+    <div className="absolute inset-0 bg-[oklch(0.82_0.005_250)]">
+      <div className="absolute left-1/2 top-2 z-10 flex -translate-x-1/2 gap-1" aria-label="Zoom">
         <Button size="sm" variant="outline" className="h-6 bg-panel px-2" onClick={zoom.zoomIn} aria-label="Zoom in">
           +
         </Button>
@@ -169,26 +184,18 @@ export function CamCanvas({
               onHover={(on) => onHover(on ? s.index : null)}
             />
           ))}
-          {(data.tabMarks ?? []).map((t, i) => {
-            const w = data.shapes[t.region]?.tabs?.widthMm ?? data.tabs.widthMm;
-            const h = data.shapes[t.region]?.tabs?.heightMm ?? data.tabs.heightMm;
-            return (
-              <circle
-                key={`tab-${i}`}
-                data-testid="tab-mark"
-                cx={t.x}
-                cy={t.y}
-                r={Math.max(1, w / 2)}
-                fill="oklch(0.8 0.16 75 / 0.85)"
-                stroke="oklch(0.45 0.12 60)"
-                strokeWidth={1}
-                vectorEffect="non-scaling-stroke"
-                pointerEvents="none"
-              >
-                <title>{`Tab: ${fmt(w)} mm long, ${fmt(h)} mm high`}</title>
-              </circle>
-            );
-          })}
+          {(data.tabMarks ?? []).map((t, i) => (
+            <TabMark
+              key={`tab-${i}-${t.x}-${t.y}`}
+              x={t.x}
+              y={t.y}
+              widthMm={data.shapes[t.region]?.tabs?.widthMm ?? data.tabs.widthMm}
+              heightMm={data.shapes[t.region]?.tabs?.heightMm ?? data.tabs.heightMm}
+              editable={editTabs}
+              onRemove={() => onTabRemove?.(t.region, [t.x, t.y])}
+              onMove={(to) => onTabMove?.(t.region, [t.x, t.y], to)}
+            />
+          ))}
           {Object.values(data.startPoints)
             .flat()
             .map(([x, y], i) => (
@@ -344,6 +351,79 @@ function ObjectPath({
         pointerEvents="none"
       />
     </g>
+  );
+}
+
+/**
+ * One tab where the toolpath leaves it standing. With the Tabs tool a click removes it and a
+ * drag moves it (it follows the pointer and lands on the contour nearest to the drop).
+ */
+function TabMark({
+  x,
+  y,
+  widthMm,
+  heightMm,
+  editable,
+  onRemove,
+  onMove,
+}: {
+  x: number;
+  y: number;
+  widthMm: number;
+  heightMm: number;
+  editable: boolean;
+  onRemove(): void;
+  onMove(to: [number, number]): void;
+}) {
+  const [drag, setDrag] = useState<{ x: number; y: number; moved: boolean } | null>(null);
+  /** Pointer position in drawing millimetres (the mark sits in the Y-flipped group). */
+  const toDrawing = (e: ReactPointerEvent<SVGCircleElement>): [number, number] | null => {
+    const g = e.currentTarget.parentElement as unknown as SVGGraphicsElement | null;
+    const m = g?.getScreenCTM();
+    if (!m) return null;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+    return [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100];
+  };
+  const at = drag ?? { x, y };
+  return (
+    <circle
+      data-testid="tab-mark"
+      cx={at.x}
+      cy={at.y}
+      r={Math.max(1, widthMm / 2)}
+      fill={drag ? 'oklch(0.8 0.16 75 / 0.5)' : 'oklch(0.8 0.16 75 / 0.85)'}
+      stroke={editable ? 'oklch(0.55 0.2 27)' : 'oklch(0.45 0.12 60)'}
+      strokeWidth={editable ? 2 : 1}
+      vectorEffect="non-scaling-stroke"
+      pointerEvents={editable ? 'all' : 'none'}
+      className={editable ? 'cursor-move' : undefined}
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        if (!editable || e.button !== 0) return;
+        e.stopPropagation();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDrag({ x, y, moved: false });
+      }}
+      onPointerMove={(e) => {
+        if (!drag) return;
+        const p = toDrawing(e);
+        if (!p) return;
+        const moved = drag.moved || Math.hypot(p[0] - x, p[1] - y) > widthMm / 4;
+        setDrag({ x: p[0], y: p[1], moved });
+      }}
+      onPointerUp={(e) => {
+        if (!drag) return;
+        e.stopPropagation();
+        const done = drag;
+        setDrag(null);
+        if (done.moved) onMove([done.x, done.y]);
+        else onRemove();
+      }}
+    >
+      <title>{`Tab: ${fmt(widthMm)} mm long, ${fmt(heightMm)} mm high${
+        editable ? '. Click to remove, drag to move.' : ''
+      }`}</title>
+    </circle>
   );
 }
 

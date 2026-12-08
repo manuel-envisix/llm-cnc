@@ -45,6 +45,10 @@ interface Store {
   /** Current staged artwork and a counter that changes whenever it is updated (GUI or agent). */
   artwork: { id: string | null; revision: number };
   preview: Preview | null;
+  /** Shapes the agent asked to select on the CAM page (select_cam_objects); n changes each time. */
+  camSelectRequest: { shapes: number[]; n: number } | null;
+  /** The CAM page reports its selection and active tool to the agent (view_screen). */
+  reportCam(cam: { artworkId: string | null; selection: number[]; tool: string }): void;
   toasts: Toast[];
   /** Open page; shared with the agent (view_screen / navigate_ui). Set by the layout from the route. */
   page: WorkspacePage;
@@ -83,6 +87,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     revision: 0,
   });
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [camSelectRequest, setCamSelectRequest] = useState<Store['camSelectRequest']>(null);
   /** The execution whose job was last selected automatically (once per execution). */
   const followedExecution = useRef<string | null>(null);
   const lastExecutionKey = useRef<string>('');
@@ -130,9 +135,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /** GUI → agent: report what the operator is looking at. */
-  const reportContext = useCallback((ctx: { tab?: WorkspacePage; jobId?: string | null }) => {
-    void api.action('set_ui_context', ctx).catch(() => undefined);
-  }, []);
+  const reportContext = useCallback(
+    (ctx: {
+      tab?: WorkspacePage;
+      jobId?: string | null;
+      cam?: { artworkId: string | null; selection: number[]; tool: string };
+    }) => {
+      void api.action('set_ui_context', ctx).catch(() => undefined);
+    },
+    [],
+  );
+  const reportCam = useCallback(
+    (cam: { artworkId: string | null; selection: number[]; tool: string }) => reportContext({ cam }),
+    [reportContext],
+  );
 
   const selectJob = useCallback(
     (id: string | null) => {
@@ -269,7 +285,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             break;
           case 'ui': {
             // Agent → GUI: navigate_ui, or a job the agent just created.
-            const command = msg.command as { tab?: string; jobId?: string };
+            const command = msg.command as { tab?: string; jobId?: string; camSelection?: number[] };
+            if (command.camSelection) {
+              const shapes = command.camSelection;
+              setCamSelectRequest((r) => ({ shapes, n: (r?.n ?? 0) + 1 }));
+            }
             if (command.tab) {
               const target =
                 command.tab in LEGACY_PAGES
@@ -321,6 +341,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       selectedJobId,
       artwork,
       preview,
+      camSelectRequest,
+      reportCam,
       toasts,
       page,
       registerNavigate,
@@ -352,6 +374,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       selectedJobId,
       artwork,
       preview,
+      camSelectRequest,
+      reportCam,
       toasts,
       page,
       registerNavigate,

@@ -39,3 +39,18 @@ tool row above the drawing, and contour colours that show the state of each obje
 - Start depth, finishing allowance, chamfer, clearing strategy, tool per object, text, mirror,
   scale, tile, stamp, reference points, islands, lead-in points and corner overcuts are planned.
   Each needs CAM core support before its registry entry switches to `ready`.
+
+## Amendment, 2026-12-08: layout without a side column, flyouts, editable tabs
+
+- The drawing fills the page. The palette floats on the left with flyouts that follow the main
+  tool, the edit panel (grid, work area, copy, delete, undo, redo) below it, the tool table with
+  the parameter set top right, and the properties of the selection with the path edits bottom
+  right, shown only while something is selected. Job-wide settings moved into a Job dialog.
+- `operations.ts` entries carry their place: `main`, `flyout` (with `parent` and column) or
+  `path` (the path edits). `properties.ts` lists the fields in Estlcam's two-column order with
+  a colour per field kind.
+- Placed tabs are authoritative: the tab count applies only to evenly spaced tabs. The first
+  edit of a part turns its calculated tabs into placed ones; then a click adds, a click on a tab
+  removes it and a drag moves it. Removing the last tab sets the part's count to 0.
+- The page reports the selection and the active tool to the agent (`set_ui_context`, read by
+  `view_screen`), and `select_cam_objects` lets the agent select shapes on the page.
