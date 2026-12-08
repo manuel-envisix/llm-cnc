@@ -44,6 +44,7 @@ const TONE = {
 
 export interface SettingsChange {
   depthMm?: number | null;
+  finishMm?: number | null;
   tabs?: Record<string, number> | null;
 }
 
@@ -216,6 +217,21 @@ function FieldRow({
         }
         className={cn('text-right', missing ? TONE.ask : TONE.depth)}
         onCommit={(v) => onSettings({ depthMm: v })}
+      />,
+    );
+  }
+
+  if (field.id === 'allowance') {
+    if (!appliesToAll(field, selected)) return na();
+    const own = common(selected, (s) => data.shapeSettings?.[String(s.index)]?.finishMm ?? null);
+    return row(
+      <NumberField
+        id={id}
+        aria-label="Finishing allowance of the selected objects"
+        value={own === 'mixed' || own === undefined ? null : own}
+        placeholder={own === 'mixed' ? 'mixed' : `job ${fmt(data.finishMm ?? 0)}`}
+        className={cn('text-right', TONE[field.tone])}
+        onCommit={(v) => onSettings({ finishMm: v })}
       />,
     );
   }

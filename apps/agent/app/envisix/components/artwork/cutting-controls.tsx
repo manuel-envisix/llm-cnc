@@ -100,6 +100,7 @@ export function CuttingOverrides({
 export function CutThrough({
   tabs,
   overcutMm,
+  finishMm = 0,
   spoilboard,
   thicknessMm,
   busy,
@@ -108,6 +109,7 @@ export function CutThrough({
 }: {
   tabs: Tabs;
   overcutMm: number;
+  finishMm?: number;
   spoilboard: { thicknessMm: number; cutThroughAllowanceMm: number } | null;
   thicknessMm: number | null;
   busy: boolean;
@@ -166,7 +168,7 @@ export function CutThrough({
           </span>
         </p>
       ) : null}
-      <div className="grid grid-cols-4 gap-2">
+      <div className="grid grid-cols-5 gap-2">
         {field(
           'count',
           'Tabs',
@@ -188,6 +190,13 @@ export function CutThrough({
           tabs.heightMm,
           (v) => ({ tabs: { heightMm: v } }),
           'Height of the bridges above the bottom of the cut (mm), as in Estlcam',
+        )}
+        {field(
+          'finish',
+          'Finishing',
+          finishMm,
+          (v) => ({ finishMm: v }),
+          'Finishing allowance (mm, Estlcam Schlichten): walls are roughed this far from the line, then cut to size in one pass at full depth. 0 = no finishing pass. Also applies to pockets.',
         )}
         {field(
           'overcut',

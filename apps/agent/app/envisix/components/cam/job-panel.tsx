@@ -137,6 +137,7 @@ export function JobPanel({
             <CutThrough
               tabs={data.tabs}
               overcutMm={data.overcutMm}
+              finishMm={data.finishMm ?? 0}
               spoilboard={spoilboard}
               thicknessMm={workpiece?.thicknessMm ?? null}
               busy={busy}

@@ -36,6 +36,8 @@ export interface CutPath {
   tabRound?: boolean;
   /** The start was chosen by the operator: no automatic entry point. */
   fixedStart?: boolean;
+  /** Finishing pass: one pass at full depth along the wall at size, after the roughing. */
+  finish?: boolean;
   /** Where the tool runs relative to the closed loop it follows; used for the cut direction. */
   cutSide?: 'outside' | 'inside';
   /** The path is a full circle; with `cutting.arcs` it is cut as one G2 or G3 arc. */
@@ -315,6 +317,10 @@ function operationPaths(
           ]),
         ),
         partOrder: op.partOrder,
+        finishMm: op.finishMm,
+        regionFinishMm: Object.fromEntries(
+          Object.entries(op.regionFinishMm).map(([k, v]) => [Number(k), v]),
+        ),
         startPoints: Object.fromEntries(
           Object.entries(op.startPoints).map(([k, v]) => [Number(k), v as Point2[]]),
         ),
@@ -338,6 +344,7 @@ function operationPaths(
         ...(p.tabs ? { tabs: p.tabs, tabTopDepthMm: p.tabTopDepthMm! } : {}),
         ...(p.tabRound ? { tabRound: true } : {}),
         ...(p.fixedStart ? { fixedStart: true } : {}),
+        ...(p.finish ? { finish: true } : {}),
         ...(p.clearArea
           ? {
               clearArea: {
@@ -569,7 +576,7 @@ function orderPaths(paths: CutPath[]): CutPath[] {
  * stands. Pocket rings (one pass each) keep theirs: rings of one hole are joined at their starts.
  */
 const movableStart = (p: CutPath) =>
-  p.closed && !p.singlePass && !p.fixedStart && !p.drill && p.points.length >= 4;
+  p.closed && (!p.singlePass || p.finish) && !p.fixedStart && !p.drill && p.points.length >= 4;
 
 function orderStage(paths: CutPath[], start: Point2): CutPath[] {
   const remaining = [...paths];

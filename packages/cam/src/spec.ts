@@ -177,6 +177,13 @@ export const OperationSchema = z.discriminatedUnion('type', [
         }),
       )
       .default({}),
+    /**
+     * Finishing allowance (Estlcam "Schlichten"): walls of parts, cut-outs, holes and pockets are
+     * roughed this far from the line, then cut to size in one pass at full depth. 0 = off.
+     */
+    finishMm: z.number().min(0).max(3).default(0),
+    /** Finishing allowance per shape index; missing ones use `finishMm`. */
+    regionFinishMm: z.record(z.string(), z.number().min(0).max(3)).default({}),
     /** How far parts are cut into the spoilboard (capped by its cut-through allowance). */
     overcutMm: z.number().min(0).max(3).default(0.5),
     placement: PlacementSchema.default({ anchor: 'center' }),

@@ -23,12 +23,15 @@ import type { Workpiece } from './workspace.ts';
 /** Own settings of one object (shape). */
 export interface ShapeSettings {
   depthMm?: number;
+  /** Own finishing allowance (Estlcam "Schlichten"). */
+  finishMm?: number;
   tabs?: Partial<TabSettings>;
 }
 
 /** What update_artwork accepts per shape: null clears a value. */
 export interface ShapeSettingsChange {
   depthMm?: number | null | undefined;
+  finishMm?: number | null | undefined;
   tabs?:
     | {
         count?: number | undefined;
@@ -61,6 +64,8 @@ export interface StagedArtwork {
   tabs?: TabSettings | null;
   /** How far parts are cut into the spoilboard (capped by its allowance); null = default. */
   overcutMm?: number | null;
+  /** Finishing allowance of walls (Estlcam "Schlichten"); null or 0 = no finishing pass. */
+  finishMm?: number | null;
   /** Cut direction of contours with a side (CAM-04); null = as drawn. */
   direction?: 'as-drawn' | 'climb' | 'conventional' | null;
   /** Ramp length for plunging along closed contours (CAM-07); null = plunge straight. */
@@ -244,6 +249,15 @@ export class ArtworkService {
     return out;
   }
 
+  /** Own finishing allowances per shape index (for the CAM). */
+  shapeFinish(item: StagedArtwork): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(item.shapeSettings ?? {})) {
+      if (typeof v.finishMm === 'number') out[k] = v.finishMm;
+    }
+    return out;
+  }
+
   /** Own tab settings per shape index (for the CAM). */
   shapeTabs(item: StagedArtwork): Record<number, Partial<TabSettings>> {
     const out: Record<number, Partial<TabSettings>> = {};
@@ -353,6 +367,7 @@ export class ArtworkService {
           }
         | undefined;
       autoTabs?: (AutoTabSettings & { shapes?: number[] | undefined }) | undefined;
+      finishMm?: number | undefined;
       overcutMm?: number | undefined;
       direction?: 'as-drawn' | 'climb' | 'conventional' | undefined;
       rampMm?: number | undefined;
@@ -379,6 +394,7 @@ export class ArtworkService {
       item.tabs = { ...this.tabs(item), ...set };
     }
     if (change.overcutMm !== undefined) item.overcutMm = change.overcutMm;
+    if (change.finishMm !== undefined) item.finishMm = change.finishMm;
     if (change.originPoint !== undefined) {
       item.originPoint = change.originPoint;
       item.origin = 'point';
@@ -499,6 +515,8 @@ export class ArtworkService {
         const current: ShapeSettings = { ...(settings[String(i)] ?? {}) };
         if (set.depthMm === null) delete current.depthMm;
         else if (set.depthMm !== undefined) current.depthMm = set.depthMm;
+        if (set.finishMm === null) delete current.finishMm;
+        else if (set.finishMm !== undefined) current.finishMm = set.finishMm;
         if (set.tabs === null) delete current.tabs;
         else if (set.tabs !== undefined) {
           const fields = Object.fromEntries(
@@ -506,7 +524,8 @@ export class ArtworkService {
           ) as Partial<TabSettings>;
           current.tabs = { ...(current.tabs ?? {}), ...fields };
         }
-        if (current.depthMm === undefined && !current.tabs) delete settings[String(i)];
+        if (current.depthMm === undefined && current.finishMm === undefined && !current.tabs)
+          delete settings[String(i)];
         else settings[String(i)] = current;
       }
       item.shapeSettings = settings;
@@ -638,6 +657,14 @@ export class ArtworkService {
                   ? ('shape' as const)
                   : ('job' as const),
         ownDepthMm: own ?? null,
+        /** Finishing allowance: the object's own (or its source's), else the job's. */
+        finishMm:
+          item.shapeSettings?.[String(index)]?.finishMm ??
+          (region.copyOf !== undefined
+            ? item.shapeSettings?.[String(region.copyOf)]?.finishMm
+            : undefined) ??
+          item.finishMm ??
+          0,
         ...(through ? { tabs: { ...jobTabs, ...(tabsOwn ?? {}) }, ownTabs: tabsOwn ?? null } : {}),
       };
     };
@@ -655,6 +682,7 @@ export class ArtworkService {
       /** Cutting through: tabs and how far into the spoilboard. */
       tabs: this.tabs(item),
       overcutMm: item.overcutMm ?? DEFAULT_OVERCUT_MM,
+      finishMm: item.finishMm ?? 0,
       direction: item.direction ?? 'as-drawn',
       rampMm: item.rampMm ?? 0,
       rampAngleDeg: item.rampAngleDeg ?? 0,
@@ -801,6 +829,8 @@ export class ArtworkService {
           ),
           ...(stepoverPercent ? { stepoverPercent } : {}),
           overcutMm: item.overcutMm ?? DEFAULT_OVERCUT_MM,
+          finishMm: item.finishMm ?? 0,
+          regionFinishMm: this.shapeFinish(item),
           partOrder: this.partOrder(item, modes),
           tabPoints: item.tabPoints ?? {},
           startPoints: item.startPoints ?? {},

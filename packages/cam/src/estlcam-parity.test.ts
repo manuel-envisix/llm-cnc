@@ -207,8 +207,7 @@ describe('holding tabs', () => {
 
 describe('machining order', () => {
   it('cuts the holes of all parts before any part is released', () => {
-    const ring = (x: number) =>
-      `<path d="M${x},0 h30 v30 h-30 Z M${x + 10},10 v10 h10 v-10 Z"/>`;
+    const ring = (x: number) => `<path d="M${x},0 h30 v30 h-30 Z M${x + 10},10 v10 h10 v-10 Z"/>`;
     const r = generateJob(
       job([
         {
@@ -222,10 +221,78 @@ describe('machining order', () => {
       ]),
     );
     expect(r.ok).toBe(true);
-    const released = r.paths.map((p, i) => (p.cutSide === 'outside' ? i : -1)).filter((i) => i >= 0);
+    const released = r.paths
+      .map((p, i) => (p.cutSide === 'outside' ? i : -1))
+      .filter((i) => i >= 0);
     const holes = r.paths.map((p, i) => (p.cutSide !== 'outside' ? i : -1)).filter((i) => i >= 0);
     expect(released).toHaveLength(2);
     expect(holes.length).toBeGreaterThan(2);
     expect(Math.max(...holes)).toBeLessThan(Math.min(...released));
+  });
+});
+
+describe('finishing allowance (Schlichten)', () => {
+  const geo = artworkGeometry(
+    `<svg><path d="M0,0 h40 v40 h-40 Z M10,10 v20 h20 v-20 Z"/></svg>`,
+    40,
+  );
+  const base = {
+    tool: flat3,
+    depthMm: 2,
+    depthPerPassMm: 3,
+    stepoverPercent: 40,
+    defaultMode: 'part' as const,
+    throughDepthMm: 9.5,
+    stockThicknessMm: 9,
+    tabs: { count: 2, widthMm: 6, heightMm: 3 },
+  };
+  /** Largest distance of the path from the square 0..40 (outside) or the hole 10..30. */
+  const reach = (pts: [number, number][], lo: number, hi: number) =>
+    Math.max(...pts.map(([x, y]) => Math.max(lo - x, x - hi, lo - y, y - hi)));
+
+  it('roughs the wall at the allowance and finishes it at size, in one pass at full depth', () => {
+    const { paths } = artworkToolpaths(geo, { ...base, modes: ['part'], finishMm: 0.3 });
+    const outside = paths.filter((p) => p.cutSide === 'outside');
+    const rough = outside.filter((p) => !p.finish);
+    const finish = outside.filter((p) => p.finish);
+    expect(rough).toHaveLength(1);
+    expect(finish).toHaveLength(1);
+    expect(reach(rough[0]!.points, 0, 40)).toBeCloseTo(1.8, 1);
+    expect(reach(finish[0]!.points, 0, 40)).toBeCloseTo(1.5, 1);
+    expect(finish[0]!.singlePass).toBe(true);
+    expect(finish[0]!.depthMm).toBe(9.5);
+    expect(finish[0]!.tabs?.length).toBe(2);
+    expect(finish[0]!.stage).toBeGreaterThan(rough[0]!.stage);
+    // The hole is milled out with the allowance left on its wall, then finished.
+    const holeFinish = paths.filter((p) => p.finish && p.cutSide === 'inside');
+    expect(holeFinish).toHaveLength(1);
+    const inside = (pts: [number, number][]) =>
+      Math.min(...pts.map(([x, y]) => Math.min(x - 10, 30 - x, y - 10, 30 - y)));
+    expect(inside(holeFinish[0]!.points)).toBeCloseTo(1.5, 1);
+    const holeRings = paths.filter((p) => p.clearArea);
+    expect(Math.min(...holeRings.map((p) => inside(p.points)))).toBeCloseTo(1.8, 1);
+  });
+
+  it('adds no finishing pass without an allowance', () => {
+    const { paths } = artworkToolpaths(geo, { ...base, modes: ['part'] });
+    expect(paths.some((p) => p.finish)).toBe(false);
+  });
+
+  it('finishes pocket walls too and the job stays valid', () => {
+    const r = generateJob(
+      job([
+        {
+          type: 'engrave-artwork',
+          svg: `<svg>${square(0, 0, 30)}</svg>`,
+          widthMm: 30,
+          depthMm: 2,
+          regionModes: ['pocket'],
+          finishMm: 0.25,
+        },
+      ]),
+    );
+    expect(r.ok).toBe(true);
+    expect(r.paths.filter((p) => p.finish)).toHaveLength(1);
+    expect(hasErrors(interpret(r.gcode))).toBe(false);
   });
 });

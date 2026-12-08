@@ -200,6 +200,8 @@ export interface ArtworkPath {
   tabRound?: boolean;
   /** The operator chose where the contour starts: the generator keeps that start. */
   fixedStart?: boolean;
+  /** Finishing pass: the wall at its size, at full depth in one pass after the roughing. */
+  finish?: boolean;
   /** A drilled hole: one point, pecked (CAM-05). */
   drill?: boolean;
   /**
@@ -501,6 +503,22 @@ export interface ArtworkCutOptions {
   regionDepthMm?: Readonly<Record<number, number>>;
   /** Tab settings per shape index (through modes); missing fields come from `tabs`. */
   regionTabs?: Readonly<Record<number, Partial<TabSettings>>>;
+  /**
+   * Finishing allowance (Estlcam "Schlichten"): the walls of parts, cut-outs, holes and pockets
+   * are first cut this much away from the line, then a finishing pass cuts them to size at full
+   * depth. 0 = no finishing pass.
+   */
+  finishMm?: number;
+  /** Finishing allowance per shape index; missing ones use `finishMm`. */
+  regionFinishMm?: Readonly<Record<number, number>>;
+}
+
+/** The finishing allowance of a shape: its own, its source's (copies), or the job's. */
+export function finishFor(
+  region: { index: number; copyOf?: number },
+  options: Pick<ArtworkCutOptions, 'finishMm' | 'regionFinishMm'>,
+): number {
+  return regionSetting(options.regionFinishMm, region) ?? options.finishMm ?? 0;
 }
 
 /** A shape's own setting, else the setting of the shape it was copied from. */
@@ -662,8 +680,11 @@ export function artworkToolpaths(
     // Pocket with a flat end mill: offset contours from the inside out, per depth pass.
     const field = regionField(region.loops, cellSize(region, Math.max(0.03, tool.diameterMm / 40)));
     const step = Math.max(field.cell, (tool.diameterMm * options.stepoverPercent) / 100);
+    const allowance = finishFor(region, options);
+    const finishWall = allowance > 0 ? (levelLoops(field, [r])[0] ?? []) : [];
+    const first = finishWall.length && r + allowance <= field.maxD ? r + allowance : r;
     const distances: number[] = [];
-    for (let level = r; level <= field.maxD + 1e-9; level += step) distances.push(level);
+    for (let level = first; level <= field.maxD + 1e-9; level += step) distances.push(level);
     const levels = levelLoops(field, distances);
     if (!levels.length) {
       diagnostics.push({
@@ -699,6 +720,20 @@ export function artworkToolpaths(
           }
         });
     });
+    // The finishing pass cuts the wall to size at full depth.
+    if (first > r) {
+      for (const loop of finishWall) {
+        paths.push({
+          points: loop,
+          closed: true,
+          depthMm,
+          stage: base + 9.9e6,
+          singlePass: true,
+          cutSide: 'inside',
+          finish: true,
+        });
+      }
+    }
   }
   return { paths, diagnostics };
 }
@@ -902,6 +937,7 @@ function cutOut(
     holds: boolean,
     cutSide: 'outside' | 'inside',
     releases = holds,
+    finishing = false,
   ) => {
     const loop = startLoopAt(raw, start);
     paths.push({
@@ -909,9 +945,10 @@ function cutOut(
       points: loop,
       closed: true,
       depthMm: through,
-      stage: (releases ? releaseStage : stage) + order,
-      singlePass: false,
+      stage: (releases ? releaseStage : stage) + order + (finishing ? 1 : 0),
+      singlePass: finishing,
       through: true,
+      ...(finishing ? { finish: true } : {}),
       ...(start ? { fixedStart: true } : {}),
       ...(holds ? withTabs(loop) : {}),
     });
@@ -919,9 +956,20 @@ function cutOut(
 
   const [outer, ...holes] = region.loops;
   if (!outer) return;
+  const allowance = finishFor(region, options);
+  /**
+   * The contours of the tool path around `loop` (outside: `sign` 1, inside: −1): with a
+   * finishing allowance first the roughing contour, then the finishing contour at size.
+   */
+  const walls = (loop: Pt[], sign: 1 | -1): { rough: Pt[][]; finish: Pt[][] } => {
+    const exact = offsetLoop(loop, sign * r);
+    if (allowance <= 0 || !exact.length) return { rough: exact, finish: [] };
+    const rough = offsetLoop(loop, sign * (r + allowance));
+    return rough.length ? { rough, finish: exact } : { rough: exact, finish: [] };
+  };
 
   if (mode === 'cutout') {
-    const inside = offsetLoop(outer, -r);
+    const { rough: inside, finish } = walls(outer, -1);
     if (!inside.length) {
       diagnostics.push({
         severity: 'warning',
@@ -932,6 +980,7 @@ function cutOut(
       return;
     }
     inside.forEach((loop) => contour(loop, 1, true, 'inside'));
+    finish.forEach((loop) => contour(loop, 1, true, 'inside', true, true));
     if (!held) {
       diagnostics.push({
         severity: 'warning',
@@ -947,9 +996,10 @@ function cutOut(
   holes.forEach((hole, h) => {
     const order = 1 + h * 1e5;
     if (mode === 'part-open') {
-      const inside = offsetLoop(hole, -r);
+      const { rough: inside, finish } = walls(hole, -1);
       if (inside.length) {
         inside.forEach((loop) => contour(loop, order, false, 'inside'));
+        finish.forEach((loop) => contour(loop, order, false, 'inside', false, true));
         diagnostics.push({
           severity: 'warning',
           code: 'LOOSE_PIECE',
@@ -962,7 +1012,9 @@ function cutOut(
       // Mill the hole out completely, from the centre outwards, pass by pass.
       const step = Math.max(0.05, (tool.diameterMm * options.stepoverPercent) / 100);
       const levels: Pt[][][] = [];
-      for (let d = r; levels.length < 10_000; d += step) {
+      const finish = allowance > 0 ? offsetLoop(hole, -r) : [];
+      const first = finish.length && offsetLoop(hole, -(r + allowance)).length ? r + allowance : r;
+      for (let d = first; levels.length < 10_000; d += step) {
         const loops = offsetLoop(hole, -d);
         if (!loops.length) break;
         levels.push(loops);
@@ -989,6 +1041,21 @@ function cutOut(
               }
             });
         });
+        if (first > r) {
+          for (const loop of finish) {
+            paths.push({
+              points: startLoopAt(loop, start),
+              closed: true,
+              depthMm: through,
+              stage: stage + order + 99_000,
+              singlePass: true,
+              through: true,
+              cutSide: 'inside',
+              finish: true,
+              ...(start ? { fixedStart: true } : {}),
+            });
+          }
+        }
         return;
       }
     }
@@ -1014,8 +1081,9 @@ function cutOut(
   });
 
   // Then the outside, with the tool outside the edge.
-  const outside = offsetLoop(outer, r);
+  const { rough: outside, finish: outsideFinish } = walls(outer, 1);
   outside.forEach((loop) => contour(loop, 5e6, true, 'outside'));
+  outsideFinish.forEach((loop) => contour(loop, 5e6, true, 'outside', true, true));
   if (!held) {
     diagnostics.push({
       severity: 'warning',

@@ -49,11 +49,14 @@ export interface Shape {
   /** Through modes: the tabs this part gets and its own overrides. */
   tabs?: Tabs;
   ownTabs?: Partial<Tabs> | null;
+  /** Finishing allowance this object gets (its own or the job's). */
+  finishMm?: number;
 }
 
 /** Per-object settings stored with the artwork (keys: shape index). */
 export interface ShapeSettings {
   depthMm?: number;
+  finishMm?: number;
   tabs?: Partial<Tabs>;
 }
 
@@ -79,6 +82,8 @@ export interface Artwork {
   zeroMm?: [number, number];
   tabs: Tabs;
   overcutMm: number;
+  /** Finishing allowance of the job (0 = no finishing pass). */
+  finishMm?: number;
   layers: { name: string; shapes: number }[];
   direction: 'as-drawn' | 'climb' | 'conventional';
   rampMm: number;
