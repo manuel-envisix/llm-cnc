@@ -1,0 +1,183 @@
+import type { AddedShape } from '@/envisix/components/artwork/model';
+
+/**
+ * Placement of a shape about its pivot (the centre of the shape as drawn): mirrored left to
+ * right, scaled, turned by `rotateDeg`, moved by `dxMm`, `dyMm` (the server's `layout`).
+ */
+export interface Placement {
+  dxMm: number;
+  dyMm: number;
+  rotateDeg: number;
+  mirror?: boolean;
+  scale?: number;
+}
+
+export type Pt = [number, number];
+
+/** What the transforms need of a shape. */
+export interface Placed {
+  index: number;
+  /** Bounds as placed: min x, min y, max x, max y. */
+  bounds: [number, number, number, number];
+  pivot?: [number, number];
+}
+
+export const NEUTRAL: Placement = { dxMm: 0, dyMm: 0, rotateDeg: 0 };
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+/** An angle in (−180, 180]. */
+export const normDeg = (deg: number) => r2(((((deg % 360) + 540) % 360) - 180) || 0);
+
+const pivotOf = (s: Placed): Pt =>
+  s.pivot ?? [(s.bounds[0] + s.bounds[2]) / 2, (s.bounds[1] + s.bounds[3]) / 2];
+
+type Box = [number, number, number, number];
+
+/** Bounds of all shapes. */
+function boundsOf(shapes: readonly Placed[]): Box {
+  return shapes.reduce<Box>(
+    (a, s) => [
+      Math.min(a[0], s.bounds[0]),
+      Math.min(a[1], s.bounds[1]),
+      Math.max(a[2], s.bounds[2]),
+      Math.max(a[3], s.bounds[3]),
+    ],
+    [Infinity, Infinity, -Infinity, -Infinity],
+  );
+}
+
+/** Centre of the bounds of all shapes. */
+export function centreOf(shapes: readonly Placed[]): Pt {
+  const b = boundsOf(shapes);
+  return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+}
+
+function place(s: Placed, p: Placement, centre: Pt, extra: Partial<Placement>): Placement {
+  const pivot = pivotOf(s);
+  const next: Placement = {
+    dxMm: r2(centre[0] - pivot[0]),
+    dyMm: r2(centre[1] - pivot[1]),
+    rotateDeg: p.rotateDeg,
+    ...(p.mirror ? { mirror: true } : {}),
+    ...(p.scale !== undefined && p.scale !== 1 ? { scale: p.scale } : {}),
+    ...extra,
+  };
+  if (!next.mirror) delete next.mirror;
+  if (next.scale === undefined || next.scale === 1) delete next.scale;
+  return next;
+}
+
+/**
+ * Mirrors the shapes about the centre of the selection (Estlcam Spiegeln): `h` left to right,
+ * `v` top to bottom. Mirroring after a turn by θ equals a mirror first and a turn by −θ
+ * (left to right) or 180° − θ (top to bottom).
+ */
+export function mirrorLayout(
+  shapes: readonly Placed[],
+  layout: Readonly<Record<string, Placement>>,
+  axis: 'h' | 'v',
+): Record<string, Placement> {
+  const c = centreOf(shapes);
+  return Object.fromEntries(
+    shapes.map((s) => {
+      const p = layout[String(s.index)] ?? NEUTRAL;
+      const pivot = pivotOf(s);
+      const at: Pt = [pivot[0] + p.dxMm, pivot[1] + p.dyMm];
+      const moved: Pt = axis === 'h' ? [2 * c[0] - at[0], at[1]] : [at[0], 2 * c[1] - at[1]];
+      const rotateDeg = normDeg(axis === 'h' ? -p.rotateDeg : 180 - p.rotateDeg);
+      return [String(s.index), place(s, p, moved, { rotateDeg, mirror: !p.mirror })];
+    }),
+  );
+}
+
+/** Scales the shapes by `factor` about the centre of the selection (Estlcam Skalieren). */
+export function scaleLayout(
+  shapes: readonly Placed[],
+  layout: Readonly<Record<string, Placement>>,
+  factor: number,
+): Record<string, Placement> {
+  const c = centreOf(shapes);
+  return Object.fromEntries(
+    shapes.map((s) => {
+      const p = layout[String(s.index)] ?? NEUTRAL;
+      const pivot = pivotOf(s);
+      const at: Pt = [pivot[0] + p.dxMm, pivot[1] + p.dyMm];
+      const moved: Pt = [c[0] + (at[0] - c[0]) * factor, c[1] + (at[1] - c[1]) * factor];
+      const scale = Math.round((p.scale ?? 1) * factor * 10000) / 10000;
+      return [String(s.index), place(s, p, moved, { scale })];
+    }),
+  );
+}
+
+/**
+ * A copy of `s` turned by `turnDeg` about `centre` and moved so that `centre` lands on `at`,
+ * mirrored left to right about `centre` first when `mirror` is set (stamping).
+ */
+export function stampPlacement(
+  s: Placed,
+  p: Placement,
+  centre: Pt,
+  at: Pt,
+  turnDeg: number,
+  mirror: boolean,
+): Placement {
+  const pivot = pivotOf(s);
+  const moved = stampPoint([pivot[0] + p.dxMm, pivot[1] + p.dyMm], at, centre, turnDeg, mirror);
+  const rotateDeg = normDeg((mirror ? -p.rotateDeg : p.rotateDeg) + turnDeg);
+  return place(s, p, moved, { rotateDeg, mirror: mirror !== Boolean(p.mirror) });
+}
+
+/** Where a point of the stamp source lands (see `stampPlacement`). */
+export function stampPoint(q: Pt, at: Pt, centre: Pt, turnDeg: number, mirror: boolean): Pt {
+  const a = (turnDeg * Math.PI) / 180;
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  const x = (q[0] - centre[0]) * (mirror ? -1 : 1);
+  const y = q[1] - centre[1];
+  return [at[0] + x * c - y * s, at[1] + x * s + y * c];
+}
+
+/** The most added shapes an artwork holds (the `copies` limit of `update_artwork`). */
+export const MAX_COPIES = 100;
+
+/**
+ * Copies of the selection in `columns` × `rows`, `gapMm` apart (the first cell is the
+ * selection itself). Returns the new `copies` list and the layout of the copies.
+ */
+export function tileCopies(
+  shapes: readonly Placed[],
+  layout: Readonly<Record<string, Placement>>,
+  copies: readonly AddedShape[],
+  shapeCount: number,
+  columns: number,
+  rows: number,
+  gapMm: number,
+): { copies: AddedShape[]; layout: Record<string, Placement>; added: number[] } | null {
+  const b = boundsOf(shapes);
+  const stepX = b[2] - b[0] + gapMm;
+  const stepY = b[3] - b[1] + gapMm;
+  const cells = columns * rows - 1;
+  if (cells <= 0 || copies.length + cells * shapes.length > MAX_COPIES) return null;
+  const originals = shapeCount - copies.length;
+  const nextCopies = [...copies];
+  const nextLayout: Record<string, Placement> = {};
+  const added: number[] = [];
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < columns; col++) {
+      if (row === 0 && col === 0) continue;
+      for (const s of shapes) {
+        const index = shapeCount + nextCopies.length - copies.length;
+        // A copy of an added shape repeats its entry (a copy of a copy copies the original).
+        nextCopies.push(s.index >= originals ? copies[s.index - originals]! : s.index);
+        const p = layout[String(s.index)] ?? NEUTRAL;
+        nextLayout[String(index)] = {
+          ...p,
+          dxMm: r2(p.dxMm + col * stepX),
+          dyMm: r2(p.dyMm + row * stepY),
+        };
+        added.push(index);
+      }
+    }
+  }
+  return { copies: nextCopies, layout: nextLayout, added };
+}

@@ -83,9 +83,9 @@ describe('per-object depth and tabs', () => {
     expect(marks.filter((m) => m.region === 1)).toHaveLength(1);
     const { paths } = artworkToolpaths(geo, { ...options, modes: [...options.modes] });
     const tabTops = paths.filter((p) => p.tabs).map((p) => [p.points[0]![0] > 30, p.tabTopDepthMm]);
-    // Tab top = stock 9 − height: shape 0 at 6 mm, shape 1 at 4 mm.
-    expect(tabTops).toContainEqual([false, 6]);
-    expect(tabTops).toContainEqual([true, 4]);
+    // Tab top = cut depth 9.5 − height (Estlcam): shape 0 at 6.5 mm, shape 1 at 4.5 mm.
+    expect(tabTops).toContainEqual([false, 6.5]);
+    expect(tabTops).toContainEqual([true, 4.5]);
     // No tabs at all: count 0 for one object.
     const none = artworkTabMarks(geo, { ...options, regionTabs: { 0: { count: 0 } } });
     expect(none.filter((m) => m.region === 0)).toHaveLength(0);

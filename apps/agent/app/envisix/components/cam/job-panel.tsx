@@ -137,6 +137,7 @@ export function JobPanel({
             <CutThrough
               tabs={data.tabs}
               overcutMm={data.overcutMm}
+              finishMm={data.finishMm ?? 0}
               spoilboard={spoilboard}
               thicknessMm={workpiece?.thicknessMm ?? null}
               busy={busy}
@@ -162,6 +163,7 @@ export function JobPanel({
           <PathOptions
             direction={data.direction}
             rampMm={data.rampMm}
+            rampAngleDeg={data.rampAngleDeg ?? 0}
             leadInMm={data.leadInMm}
             arcs={data.arcs}
             busy={busy}

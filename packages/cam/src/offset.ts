@@ -78,6 +78,55 @@ export function arcPositionOf(points: Pt[], p: Pt): number {
   return at;
 }
 
+/**
+ * The closed loop turned to start at arc length `s` (Estlcam `Segment_Von_Bis` with equal start
+ * and end): a point inside a segment becomes a new vertex. Near a vertex (0.001 mm) the loop
+ * starts at that vertex.
+ */
+export function loopFrom(loop: Pt[], s: number): Pt[] {
+  const total = pathLength(loop);
+  if (loop.length < 4 || total <= 0) return loop;
+  const at = ((s % total) + total) % total;
+  let walked = 0;
+  for (let i = 1; i < loop.length; i++) {
+    const a = loop[i - 1]!;
+    const b = loop[i]!;
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (at <= walked + d) {
+      const ring = loop.slice(0, -1);
+      const rest = at - walked;
+      if (rest < 1e-3) return turn(ring, i - 1);
+      if (d - rest < 1e-3) return turn(ring, i % ring.length);
+      const t = rest / d;
+      const p: Pt = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      const turned = [p, ...ring.slice(i), ...ring.slice(0, i)];
+      return [...turned, p];
+    }
+    walked += d;
+  }
+  return loop;
+}
+
+function turn(ring: Pt[], k: number): Pt[] {
+  const turned = [...ring.slice(k), ...ring.slice(0, k)];
+  return [...turned, turned[0]!];
+}
+
+/**
+ * Depths of the passes down to `end` (Estlcam `Create_Z_Levels`): full steps while they reach no
+ * deeper than `end`, then `end` itself unless the last full step lies within 0.01 mm of it, in
+ * which case that step goes to `end`.
+ */
+export function depthLevels(step: number, end: number): number[] {
+  const levels: number[] = [];
+  if (step > 0)
+    for (let d = step; d <= end + 1e-9 && levels.length < 10_000; d += step) levels.push(d);
+  const last = levels[levels.length - 1];
+  if (last === undefined || last < end - 0.01) levels.push(end);
+  else levels[levels.length - 1] = end;
+  return levels;
+}
+
 /** A loop is round if all its points lie within `tol` of one circle; returns that circle. */
 export function asCircle(loop: Pt[], tol = 0.02): { cx: number; cy: number; r: number } | null {
   const pts = loop.slice(0, -1);

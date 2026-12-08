@@ -75,3 +75,61 @@ that Estlcam's gear and hand are two ways to build a contour, not "all at once" 
 - Stamp (Stempeln) puts a copy of the selection at every click, centred on the pointer and turned
   by the stamp angle; the angle adds up from stamp to stamp, as in Estlcam. Each copy is a
   `copies` entry with a placement.
+
+## Amendment, 2026-12-08: existing CAM functions follow Estlcam's measured behaviour
+
+The analysis in `estlcam_rea/cut-motion.md`, `estlcam_rea/start-lead-and-tabs.md` and
+`estlcam_rea/envisix-comparison.md` measured how Estlcam cuts the functions this page already
+had. They now work the same way.
+
+- Start point: a contour starts at the point of the contour nearest to the click, also between
+  two corners (`Anfahroptimierung`). Before, it started at the nearest corner.
+- Without a chosen start, a closed contour that is cut in steps starts where the tool comes from:
+  the point of the contour nearest to the last tool position. Pocket rings keep their start, so
+  the rings of one hole still join at depth. A start that would fall on a tab moves to the end of
+  that tab. Full circles start on the circle, and their G2 or G3 arc gets I and J from the start
+  to the centre.
+- Depth steps: the last step is added only when the last full step ends more than 0.01 mm above
+  the depth; otherwise that step goes to the depth (`Create_Z_Levels`).
+- Ramp: besides a fixed length, a plunge angle (`rampAngleDeg`, Estlcam "Eintauchwinkel") sets
+  the ramp length as the depth step over the tangent of the angle, at most one lap.
+- Tabs:
+  - The tab height counts from the bottom of the cut, not from the stock bottom (`Z_Anbindung`).
+    With 0.5 mm into the spoilboard, a 3 mm tab is 2.5 mm of stock.
+  - A tab may lie across the start of the contour. Before, it was moved away from the start.
+  - Rounded tabs (`tabs.round`) raise the tool along a cosine over the whole tab, up to the tab
+    top in its middle (`Prog_Sin_Tab_Kontur`).
+  - Automatic tabs (`autoTabs` on `update_artwork`, Estlcam "Automatic → Create tabs") place
+    the tabs of the selected parts by distance. The spacing is the distance, at least five tool
+    diameters. The count is the contour length over the spacing, clamped to the limits and
+    rounded. Tab i sits at (i + 0.5) / count of the contour.
+  - On the page, a click within twice the tab length of a tab removes it (`Add_Anbindung`).
+
+Existing jobs keep their stored G-code. A new revision of a job with tabs has a tab top that is
+lower by the cut into the spoilboard.
+
+## Amendment 2026-12-08: cut order, finishing, ramps, islands, lead-in, placements
+
+The second round follows the same Estlcam traces:
+
+- Order: the holes of all parts and the cut-outs inside a part run before any outer contour
+  releases a part. Before, each part was finished before the next began.
+- Finishing (`finishMm`, per object in `shapeSettings`, Estlcam "Schlichten"): the walls of
+  parts, cut-outs, holes and pockets are roughed `finishMm` away from the line. One pass at full
+  depth then cuts them to size, with the tabs.
+- Ramps: the innermost ring of each depth of a pocket or hole ramps down from the depth cleared
+  before and winds round as often as the plunge angle needs. Contours with tabs ramp too. A ramp
+  never runs over a tab below its top, and a deeper pass never starts on a tab.
+- Islands (mode `island`, Estlcam "Insel"): the shape is not cut, and pockets and V-carves around
+  it leave it standing.
+- Lead-in point (`leadPoints`, Estlcam "Anfahrpunkt"): the tool goes down at that point and cuts
+  straight to the start of the nearest contour of the shape, on every pass. The page takes two
+  clicks: the start on the contour, then the plunge point.
+- Placement (`layout`): besides move and turn, `mirror` flips a shape left to right before the
+  turn, and `scale` sizes it about its centre. Top to bottom is a mirror plus 180°. The Select
+  flyout has Mirror, Scale and Tile for the selection; the stamp can mirror its copies.
+  Tile repeats the selection in columns and rows. Estlcam's Kacheln splits a job that is larger
+  than the machine into tiles; that is not built (open question C8).
+
+The comparison with the Estlcam export of the Spielfiguren (open question C7) found the same
+depth steps and tab top, and a cut length within 1.1 %.

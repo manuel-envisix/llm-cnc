@@ -9,6 +9,7 @@ import { PlaceShapes } from '@/envisix/components/artwork/cutting-controls';
 import { useToolpath } from '@/envisix/components/artwork/toolpath-view';
 import { useImageOpen } from '@/envisix/components/artwork/use-image-open';
 import { CamCanvas } from '@/envisix/components/cam/canvas';
+import { AutoTabsPanel } from '@/envisix/components/cam/auto-tabs';
 import { useDrawTools } from '@/envisix/components/cam/draw-tools';
 import { EditPanel, type WorkArea } from '@/envisix/components/cam/edit-panel';
 import { useCamHotkeys } from '@/envisix/components/cam/hotkeys';
@@ -25,6 +26,7 @@ import {
 import { Palette } from '@/envisix/components/cam/palette';
 import { Legend, SelectionPanel } from '@/envisix/components/cam/property-panel';
 import { ToolTable } from '@/envisix/components/cam/tool-table';
+import { TransformPanel, type TransformTool } from '@/envisix/components/cam/transform-panel';
 import { useArtwork } from '@/envisix/components/cam/use-artwork';
 
 type Pt = [number, number];
@@ -51,9 +53,14 @@ export function CamWorkbench() {
   const [selection, setSelection] = useState<ReadonlySet<number>>(new Set());
   const [hover, setHover] = useState<number | null>(null);
   const [showPath, setShowPath] = useState(false);
-  const [arrange, setArrange] = useState(false);
+  /** The open transform panel of the Select flyout (Move, Mirror, Scale, Tile). */
+  const [panel, setPanel] = useState<'arrange' | TransformTool | null>(null);
+  const arrange = panel === 'arrange';
   const [jobOpen, setJobOpen] = useState(false);
   const [grid, setGrid] = useState(0);
+  /** Lead-in point (Estlcam two clicks): the shape whose start was clicked, waiting for the plunge point. */
+  const [leadShape, setLeadShape] = useState<number | null>(null);
+  useEffect(() => setLeadShape(null), [activeId]);
   const toolpath = useToolpath(model.revisionId, showPath, data);
   const active = toolById(activeId);
   const draw = useDrawTools({
@@ -130,7 +137,9 @@ export function CamWorkbench() {
       case 'toggle':
         return setShowPath((v) => !v);
       case 'panel':
-        return setArrange((v) => !v);
+        return setPanel((cur) =>
+          cur === t.id ? null : (t.id as 'arrange' | TransformTool),
+        );
       case 'filter':
         return setFilter(t.id);
       case 'apply':
@@ -211,7 +220,13 @@ export function CamWorkbench() {
       void update({ originPoint: [x, y] });
       return;
     }
-    const starting = activeId === 'start';
+    if (activeId === 'lead-in' && leadShape !== null) {
+      // Second click: where the tool goes down.
+      void update({ leadPoints: { [leadShape]: [[x, y]] } });
+      setLeadShape(null);
+      return;
+    }
+    const starting = activeId === 'start' || activeId === 'lead-in';
     const hit = data.shapes
       .filter(
         (s) =>
@@ -227,8 +242,19 @@ export function CamWorkbench() {
           (b.bounds[2] - b.bounds[0]) * (b.bounds[3] - b.bounds[1]),
       )[0];
     if (!hit) return;
-    if (starting) void update({ startPoints: { [hit.index]: [[x, y]] } });
-    else setTabPoints(hit.index, [...tabPointsOf(hit.index), [x, y]]);
+    if (activeId === 'lead-in') {
+      // First click: the start on the contour.
+      void update({ startPoints: { [hit.index]: [[x, y]] } });
+      setLeadShape(hit.index);
+      return;
+    }
+    if (starting) return void update({ startPoints: { [hit.index]: [[x, y]] } });
+    // Estlcam (Add_Anbindung): a click within twice the tab length of a tab removes it.
+    const points = tabPointsOf(hit.index);
+    const length = hit.tabs?.widthMm ?? data.tabs.widthMm;
+    const near = points.length ? nearest(points, [x, y]) : -1;
+    if (near >= 0 && dist(points[near]!, [x, y]) < 2 * length) setTabPoints(hit.index, points.filter((_, i) => i !== near));
+    else setTabPoints(hit.index, [...points, [x, y]]);
   };
 
   /** Copies of the selected parts, placed to their right; the copies become the selection. */
@@ -266,6 +292,7 @@ export function CamWorkbench() {
 
   const escape = () => {
     if (jobOpen) return setJobOpen(false);
+    if (leadShape !== null) return setLeadShape(null);
     if (draw.cancel()) return;
     if (activeId !== 'select') {
       setActiveId('select');
@@ -310,7 +337,7 @@ export function CamWorkbench() {
   const blocked = jobBlocked(model);
   const toggled = new Set<PaletteId>([
     ...(showPath ? (['preview'] as const) : []),
-    ...(arrange ? (['arrange'] as const) : []),
+    ...(panel ? [panel] : []),
   ]);
   const workArea = model.workpiece
     ? { widthMm: model.workpiece.widthMm, depthMm: model.workpiece.depthMm }
@@ -403,6 +430,9 @@ export function CamWorkbench() {
           <span className="font-semibold">{active.label}:</span>
           <span className="truncate text-muted-foreground">
             {draw.status ??
+              (leadShape !== null
+                ? 'Now click where the tool goes down (in the waste or a drilled hole). Escape cancels.'
+                : null) ??
               (hovered
               ? `${hovered.label}, ${hovered.mode === 'skip' ? 'no operation' : MODE_LABEL[hovered.mode]}${
                   active.kind === 'assign' && active.mode && active.mode !== hovered.mode
@@ -466,6 +496,20 @@ export function CamWorkbench() {
         {/* Bottom right: move panel and the properties of the selection. */}
         <div className="pointer-events-none absolute bottom-2 right-2 flex flex-col items-end gap-2">
           {draw.stampPanel}
+          {activeId === 'tabs' && (
+            <AutoTabsPanel
+              scope={selection.size > 0 ? 'the selection' : 'all parts'}
+              busy={busy}
+              onCreate={(settings) =>
+                void edit({
+                  autoTabs: {
+                    ...settings,
+                    ...(selection.size > 0 ? { shapes: [...selection] } : {}),
+                  },
+                })
+              }
+            />
+          )}
           {arrange && (
             <section className={cn(CARD, 'w-[30rem] p-2')} aria-label="Move, turn, copy">
               <div className="mb-1 flex items-center">
@@ -474,7 +518,7 @@ export function CamWorkbench() {
                   size="sm"
                   variant="ghost"
                   className="h-6 px-1"
-                  onClick={() => setArrange(false)}
+                  onClick={() => setPanel(null)}
                   aria-label="Close"
                 >
                   <X className="size-3.5" />
@@ -482,6 +526,18 @@ export function CamWorkbench() {
               </div>
               <PlaceShapes artwork={data} busy={busy} onChange={(c) => void update(c)} />
             </section>
+          )}
+          {panel && panel !== 'arrange' && (
+            <TransformPanel
+              tool={panel}
+              data={data}
+              selection={selection}
+              busy={busy}
+              className={cn(CARD, 'w-[30rem]')}
+              onChange={edit}
+              onSelect={(indexes) => setSelection(new Set(indexes))}
+              onClose={() => setPanel(null)}
+            />
           )}
           {selected.length > 0 ? (
             <SelectionPanel

@@ -51,6 +51,7 @@ const regionMode = z.enum([
   'pocket',
   'vcarve',
   'skip',
+  'island',
   'part',
   'part-open',
   'cutout',
@@ -596,7 +597,7 @@ export const ACTIONS = {
     name: 'set_feed_override',
     title: 'Feed override',
     description:
-      'Set the feed override (10–200 %): either to a value (percent) or by a change from the current value (deltaPercent, for example 10 or -10). A change is computed on the server from the override it knows, so it stays right while the displayed value lags. The feed steps there directly and never dips to 100 % on the way.',
+      'Set the feed override (10–200 %): either to a value (percent) or by a change from the current value (deltaPercent, for example 10 or -10). A change is computed on the server from the override it knows, so it stays right while the displayed value lags. The feed steps there directly and never dips to 100 % on the way. warning is set when the override is above 100 % while the running job cuts deep passes (depth per pass at least half the tool diameter); tell the operator.',
     safety: 'guarded',
     schema: z
       .object({
@@ -659,7 +660,7 @@ export const ACTIONS = {
     name: 'update_artwork',
     title: 'Set artwork shape modes',
     description:
-      'Choose how each shape of the artwork is cut: outline (tool follows the line), pocket (inside cleared, exact outer edge), vcarve (V-bit; depth follows the shape width, sharp corners), skip, or cut through the stock (needs a spoilboard): part (cut out along the outside with tabs; its holes are milled out completely first so no waste comes loose), part-open (holes only cut along their edge; the waste falls out) or cutout (remove the shape from the stock, with tabs). drill makes a round hole of the tool diameter at the centre of the shape, down to the depth, in pecks. tabs {count, widthMm, heightMm} and overcutMm (how far into the spoilboard) apply to cutting through. direction (as-drawn, climb or conventional, for a clockwise spindle) sets the cut direction of part, cut-out and hole contours. rampMm lets the tool ramp down along closed contours instead of plunging straight (0 = plunge). arcs cuts circles as one G2 or G3 arc instead of short lines. leadInMm approaches a closed contour in a straight line from the waste side instead of plunging on the line (0 = off). startPoints {"<shape index>": [[x, y]]} makes the contours of a shape start at the vertex nearest to that drawing point (an empty list goes back to the automatic start). partOrder lists shape indexes in the order their parts and cut-outs are cut (the holes of a part are always cut before its outside). tabPoints {"<shape index>": [[x, y], ...]} places the tabs of a part by hand at those drawing points in millimetres (an empty list goes back to evenly spaced tabs). copies lists added shapes: a shape index duplicates that drawing shape (it starts on top of its source: move it with layout), {points: [[x, y], ...]} adds a closed contour through those drawing points in millimetres (a manual contour). The k-th entry becomes shape N + k, N being the number of shapes of the drawing. layout {"<shape index>": {dxMm, dyMm, rotateDeg}} moves and turns a shape about its own centre. Set all shapes at once with allModes, all shapes of a DXF layer with layerModes {"<layer>": mode} (layers are listed by get_artwork), apply the suggestions with useSuggestions, or set single shapes with modes {"<shape index>": mode} (indexes from get_artwork, 0-based). origin sets where X0 Y0 lies (see the field). Also sets the depth (max depth for V-carving) and width. Does not create the job: call create_engraving_job afterwards.',
+      'Choose how each shape of the artwork is cut: outline (tool follows the line), pocket (inside cleared, exact outer edge), vcarve (V-bit; depth follows the shape width, sharp corners), skip, or cut through the stock (needs a spoilboard): part (cut out along the outside with tabs; its holes are milled out completely first so no waste comes loose), part-open (holes only cut along their edge; the waste falls out) or cutout (remove the shape from the stock, with tabs). drill makes a round hole of the tool diameter at the centre of the shape, down to the depth, in pecks. island leaves a shape standing inside the pocket or V-carve around it (Estlcam Insel); it is not cut itself. tabs {count, widthMm, heightMm, round} and overcutMm (how far into the spoilboard) apply to cutting through; heightMm is measured from the bottom of the cut, round makes the tool rise and fall along a curve over the tab. direction (as-drawn, climb or conventional, for a clockwise spindle) sets the cut direction of part, cut-out and hole contours. rampMm lets the tool ramp down along closed contours instead of plunging straight (0 = plunge); pockets and holes then enter on a spiral round their innermost ring. arcs cuts circles as one G2 or G3 arc instead of short lines. leadInMm approaches a closed contour in a straight line from the waste side instead of plunging on the line (0 = off). startPoints {"<shape index>": [[x, y]]} makes the contours of a shape start at the point of the contour nearest to that drawing point (an empty list goes back to the automatic start, where the tool comes from). partOrder lists shape indexes in the order their parts and cut-outs are cut (the holes of a part are always cut before its outside). tabPoints {"<shape index>": [[x, y], ...]} places the tabs of a part by hand at those drawing points in millimetres (an empty list goes back to evenly spaced tabs); autoTabs places them by spacing. copies lists added shapes: a shape index duplicates that drawing shape (it starts on top of its source: move it with layout), {points: [[x, y], ...]} adds a closed contour through those drawing points in millimetres (a manual contour). The k-th entry becomes shape N + k, N being the number of shapes of the drawing. layout {"<shape index>": {dxMm, dyMm, rotateDeg, mirror, scale}} places a shape about its own centre: mirror flips it left to right (top to bottom is mirror plus rotateDeg 180), scale multiplies its size (1 = as drawn), then it turns by rotateDeg and moves by dxMm, dyMm. Set all shapes at once with allModes, all shapes of a DXF layer with layerModes {"<layer>": mode} (layers are listed by get_artwork), apply the suggestions with useSuggestions, or set single shapes with modes {"<shape index>": mode} (indexes from get_artwork, 0-based). origin sets where X0 Y0 lies (see the field). Also sets the depth (max depth for V-carving) and width. Does not create the job: call create_engraving_job afterwards.',
     safety: 'write',
     schema: z.object({
       tabs: z
@@ -667,18 +668,52 @@ export const ACTIONS = {
           count: z.number().int().min(0).max(20).optional(),
           widthMm: z.number().positive().max(50).optional(),
           heightMm: z.number().positive().max(50).optional(),
+          round: z.boolean().optional(),
         })
         .optional(),
+      autoTabs: z
+        .object({
+          shapes: z.array(z.number().int().min(0)).max(2000).optional(),
+          distanceMm: z.number().min(0).max(1000).default(50),
+          minCount: z.number().int().min(1).max(50).default(3),
+          maxCount: z.number().int().min(1).max(50).default(10),
+        })
+        .optional()
+        .describe(
+          'Places tabs like Automatic → Create tabs in Estlcam, replacing the tabs placed so far on those parts: per part contour the spacing is distanceMm, at least five tool diameters; the count is the contour length over that spacing, kept within minCount and maxCount (a maxCount below minCount lowers minCount). shapes lists the parts (all parts and cut-outs when omitted).',
+        ),
       layerModes: z.record(z.string().min(1).max(255), regionMode).optional(),
       overcutMm: z.number().min(0).max(3).optional(),
+      finishMm: z
+        .number()
+        .min(0)
+        .max(3)
+        .optional()
+        .describe(
+          'Finishing allowance in mm (Estlcam Schlichten): walls of parts, cut-outs, holes and pockets are roughed this far from the line, then cut to size in one pass at full depth. 0 = no finishing pass.',
+        ),
       direction: z.enum(['as-drawn', 'climb', 'conventional']).optional(),
       rampMm: z.number().min(0).max(100).optional(),
+      rampAngleDeg: z
+        .number()
+        .min(0)
+        .max(90)
+        .optional()
+        .describe(
+          'Plunge angle of the ramp in degrees (Estlcam Eintauchwinkel): the ramp is the depth step over tan(angle) long, at most one lap. Above 0 it replaces rampMm; 0 = use rampMm.',
+        ),
       arcs: z.boolean().optional(),
       leadInMm: z.number().min(0).max(50).optional(),
       startPoints: z
         .record(z.string().min(1).max(8), z.array(z.tuple([z.number(), z.number()])).max(1))
         .optional(),
       partOrder: z.array(z.number().int().min(0)).max(2000).optional(),
+      leadPoints: z
+        .record(z.string().min(1).max(8), z.array(z.tuple([z.number(), z.number()])).max(1))
+        .optional()
+        .describe(
+          'Lead-in point per shape (Estlcam Anfahrpunkt), {"<shape index>": [[x, y]]} in drawing mm: the tool goes down there, away from the line, and cuts straight to the start of the contour nearest to it (set the start with startPoints). An empty list removes it. Use it to enter through a drilled hole or from outside the material.',
+        ),
       copies: z.array(AddedShapeSchema).max(100).optional(),
       layout: z
         .record(
@@ -687,6 +722,8 @@ export const ACTIONS = {
             dxMm: z.number().min(-1000).max(1000),
             dyMm: z.number().min(-1000).max(1000),
             rotateDeg: z.number().min(-360).max(360),
+            mirror: z.boolean().optional(),
+            scale: z.number().min(0.01).max(100).optional(),
           }),
         )
         .optional(),
@@ -724,11 +761,13 @@ export const ACTIONS = {
           z.string(),
           z.object({
             depthMm: z.number().positive().max(50).nullable().optional(),
+            finishMm: z.number().min(0).max(3).nullable().optional(),
             tabs: z
               .object({
                 count: z.number().int().min(0).max(20).optional(),
                 widthMm: z.number().positive().max(50).optional(),
                 heightMm: z.number().positive().max(50).optional(),
+                round: z.boolean().optional(),
               })
               .nullable()
               .optional(),
@@ -736,7 +775,7 @@ export const ACTIONS = {
         )
         .optional()
         .describe(
-          'Settings of single objects by shape index (0-based), like the properties of a CAM object: depthMm is the depth of an engraving object (outline, pocket, drill; V-carve: its depth cap) instead of the job depth; tabs {count, widthMm, heightMm} are the tabs of a part or cut-out instead of the job tabs (missing fields keep the job value). null clears a value. Example: {"3": {"depthMm": 4}} pockets shape 4 four millimetres deep while the rest keeps the job depth.',
+          'Settings of single objects by shape index (0-based), like the properties of a CAM object: depthMm is the depth of an engraving object (outline, pocket, drill; V-carve: its depth cap) instead of the job depth; finishMm is its own finishing allowance; tabs {count, widthMm, heightMm, round} are the tabs of a part or cut-out instead of the job tabs (missing fields keep the job value). null clears a value. Example: {"3": {"depthMm": 4}} pockets shape 4 four millimetres deep while the rest keeps the job depth.',
         ),
       artworkId: z.uuid().optional(),
       allModes: regionMode.optional(),

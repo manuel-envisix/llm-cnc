@@ -3,13 +3,16 @@ import {
   analyzeArtwork,
   artworkGeometry,
   artworkTabMarks,
+  autoTabPoints,
   drawnRegion,
   layoutGeometry,
   type AddedShape,
   type ShapePlacement,
+  isNeutralPlacement,
   type ArtworkAnalysis,
   type ArtworkGeometry,
   type ArtworkTool,
+  type AutoTabSettings,
   type MachiningSpecInput,
   type RegionMode,
   type TabSettings,
@@ -21,17 +24,21 @@ import type { Workpiece } from './workspace.ts';
 /** Own settings of one object (shape). */
 export interface ShapeSettings {
   depthMm?: number;
+  /** Own finishing allowance (Estlcam "Schlichten"). */
+  finishMm?: number;
   tabs?: Partial<TabSettings>;
 }
 
 /** What update_artwork accepts per shape: null clears a value. */
 export interface ShapeSettingsChange {
   depthMm?: number | null | undefined;
+  finishMm?: number | null | undefined;
   tabs?:
     | {
         count?: number | undefined;
         widthMm?: number | undefined;
         heightMm?: number | undefined;
+        round?: boolean | undefined;
       }
     | null
     | undefined;
@@ -58,16 +65,22 @@ export interface StagedArtwork {
   tabs?: TabSettings | null;
   /** How far parts are cut into the spoilboard (capped by its allowance); null = default. */
   overcutMm?: number | null;
+  /** Finishing allowance of walls (Estlcam "Schlichten"); null or 0 = no finishing pass. */
+  finishMm?: number | null;
   /** Cut direction of contours with a side (CAM-04); null = as drawn. */
   direction?: 'as-drawn' | 'climb' | 'conventional' | null;
   /** Ramp length for plunging along closed contours (CAM-07); null = plunge straight. */
   rampMm?: number | null;
+  /** Plunge angle of the ramp (Estlcam); above 0 it replaces `rampMm`. */
+  rampAngleDeg?: number | null;
   /** Circles as G2/G3 arcs (CAM-08). */
   arcs?: boolean | null;
   /** Straight approach before a closed contour (mm); 0 or null plunges on the line. */
   leadInMm?: number | null;
   /** Start of the contours of a shape (shape index to one drawing point). */
   startPoints?: Record<string, [number, number][]> | null;
+  /** Lead-in point of the contours of a shape (Estlcam "Anfahrpunkt"). */
+  leadPoints?: Record<string, [number, number][]> | null;
   /** Cutting order of parts and cut-outs, as shape indexes (CAM-02). */
   partOrder?: number[] | null;
   /** Jobs per tool group when a drawing is cut as several jobs. */
@@ -239,6 +252,15 @@ export class ArtworkService {
     return out;
   }
 
+  /** Own finishing allowances per shape index (for the CAM). */
+  shapeFinish(item: StagedArtwork): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(item.shapeSettings ?? {})) {
+      if (typeof v.finishMm === 'number') out[k] = v.finishMm;
+    }
+    return out;
+  }
+
   /** Own tab settings per shape index (for the CAM). */
   shapeTabs(item: StagedArtwork): Record<number, Partial<TabSettings>> {
     const out: Record<number, Partial<TabSettings>> = {};
@@ -263,7 +285,7 @@ export class ArtworkService {
     return geometry.regions
       .filter((r) => {
         const m = modes[r.index]!;
-        if (m === 'skip' || THROUGH_MODES.includes(m)) return false;
+        if (m === 'skip' || m === 'island' || THROUGH_MODES.includes(m)) return false;
         return (
           own[r.index] === undefined && (r.copyOf === undefined || own[r.copyOf] === undefined)
         );
@@ -273,7 +295,7 @@ export class ArtworkService {
 
   /** Only engraving modes need an engraving depth; parts go through the stock. */
   needsDepth(modes: readonly RegionMode[]): boolean {
-    return modes.some((m) => m !== 'skip' && !THROUGH_MODES.includes(m));
+    return modes.some((m) => m !== 'skip' && m !== 'island' && !THROUGH_MODES.includes(m));
   }
 
   /** Suggested mode per shape: DXF shapes are parts; images follow the shape analysis. */
@@ -344,14 +366,19 @@ export class ArtworkService {
             count?: number | undefined;
             widthMm?: number | undefined;
             heightMm?: number | undefined;
+            round?: boolean | undefined;
           }
         | undefined;
+      autoTabs?: (AutoTabSettings & { shapes?: number[] | undefined }) | undefined;
+      finishMm?: number | undefined;
       overcutMm?: number | undefined;
       direction?: 'as-drawn' | 'climb' | 'conventional' | undefined;
       rampMm?: number | undefined;
+      rampAngleDeg?: number | undefined;
       arcs?: boolean | undefined;
       leadInMm?: number | undefined;
       startPoints?: Record<string, [number, number][]> | undefined;
+      leadPoints?: Record<string, [number, number][]> | undefined;
       partOrder?: number[] | undefined;
       tabPoints?: Record<string, [number, number][]> | undefined;
       copies?: AddedShape[] | undefined;
@@ -371,6 +398,7 @@ export class ArtworkService {
       item.tabs = { ...this.tabs(item), ...set };
     }
     if (change.overcutMm !== undefined) item.overcutMm = change.overcutMm;
+    if (change.finishMm !== undefined) item.finishMm = change.finishMm;
     if (change.originPoint !== undefined) {
       item.originPoint = change.originPoint;
       item.origin = 'point';
@@ -378,6 +406,7 @@ export class ArtworkService {
     if (change.origin !== undefined) item.origin = change.origin;
     if (change.direction !== undefined) item.direction = change.direction;
     if (change.rampMm !== undefined) item.rampMm = change.rampMm;
+    if (change.rampAngleDeg !== undefined) item.rampAngleDeg = change.rampAngleDeg;
     if (change.arcs !== undefined) item.arcs = change.arcs;
     if (change.leadInMm !== undefined) item.leadInMm = change.leadInMm;
     if (change.startPoints !== undefined) {
@@ -387,6 +416,14 @@ export class ArtworkService {
         else next[shape] = points;
       }
       item.startPoints = next;
+    }
+    if (change.leadPoints !== undefined) {
+      const next = { ...(item.leadPoints ?? {}) };
+      for (const [shape, points] of Object.entries(change.leadPoints)) {
+        if (points.length === 0) delete next[shape];
+        else next[shape] = points;
+      }
+      item.leadPoints = next;
     }
     if (change.tabPoints !== undefined) {
       const next = { ...(item.tabPoints ?? {}) };
@@ -401,7 +438,7 @@ export class ArtworkService {
     if (change.layout !== undefined) {
       const next = { ...(item.layout ?? {}) };
       for (const [shape, place] of Object.entries(change.layout)) {
-        if (place.dxMm === 0 && place.dyMm === 0 && place.rotateDeg === 0) delete next[shape];
+        if (isNeutralPlacement(place)) delete next[shape];
         else next[shape] = place;
       }
       item.layout = next;
@@ -422,6 +459,7 @@ export class ArtworkService {
       if (item.widthMm !== change.widthMm && change.tabPoints === undefined) item.tabPoints = {};
       if (item.widthMm !== change.widthMm && change.startPoints === undefined)
         item.startPoints = {};
+      if (item.widthMm !== change.widthMm && change.leadPoints === undefined) item.leadPoints = {};
       item.widthMm = change.widthMm;
     }
     const { geometry, analysis, modes } = this.analyze(item, stock, tool);
@@ -490,6 +528,8 @@ export class ArtworkService {
         const current: ShapeSettings = { ...(settings[String(i)] ?? {}) };
         if (set.depthMm === null) delete current.depthMm;
         else if (set.depthMm !== undefined) current.depthMm = set.depthMm;
+        if (set.finishMm === null) delete current.finishMm;
+        else if (set.finishMm !== undefined) current.finishMm = set.finishMm;
         if (set.tabs === null) delete current.tabs;
         else if (set.tabs !== undefined) {
           const fields = Object.fromEntries(
@@ -497,12 +537,42 @@ export class ArtworkService {
           ) as Partial<TabSettings>;
           current.tabs = { ...(current.tabs ?? {}), ...fields };
         }
-        if (current.depthMm === undefined && !current.tabs) delete settings[String(i)];
+        if (current.depthMm === undefined && current.finishMm === undefined && !current.tabs)
+          delete settings[String(i)];
         else settings[String(i)] = current;
       }
       item.shapeSettings = settings;
     }
     item.modes = next;
+    if (change.autoTabs) {
+      const { shapes, ...settings } = change.autoTabs;
+      for (const i of shapes ?? []) {
+        if (i >= geometry.regions.length) {
+          throw new ArtworkError(
+            'SHAPE_UNKNOWN',
+            `Shape ${i} does not exist (0..${geometry.regions.length - 1})`,
+          );
+        }
+      }
+      const placed = autoTabPoints(
+        geometry,
+        {
+          tool,
+          modes: next,
+          defaultMode: this.defaultMode(tool, item),
+          startPoints: (item.startPoints ?? {}) as Record<number, [number, number][]>,
+        },
+        shapes ?? geometry.regions.map((r) => r.index),
+        // A maximum below the minimum lowers the minimum (Estlcam dialog).
+        { ...settings, minCount: Math.min(settings.minCount, settings.maxCount) },
+      );
+      const points = { ...(item.tabPoints ?? {}) };
+      for (const [k, v] of Object.entries(placed)) {
+        if (v.length) points[k] = v;
+        else delete points[k];
+      }
+      item.tabPoints = points;
+    }
     this.save();
   }
 
@@ -511,7 +581,10 @@ export class ArtworkService {
    * mill is cut as two jobs (ADR-0005: no tool change inside a job).
    */
   groupModes(modes: readonly RegionMode[], group: ToolGroup): RegionMode[] {
-    return modes.map((m) => ((m === 'vcarve') === (group === 'vcarve') ? m : 'skip'));
+    // Islands stay in both jobs: they keep pockets of either tool from clearing them.
+    return modes.map((m) =>
+      m === 'island' || (m === 'vcarve') === (group === 'vcarve') ? m : 'skip',
+    );
   }
 
   /**
@@ -521,7 +594,7 @@ export class ArtworkService {
    */
   toolPlan(modes: readonly RegionMode[], tool: ArtworkTool) {
     const vbit = modes.filter((m) => m === 'vcarve').length;
-    const flat = modes.filter((m) => m !== 'vcarve' && m !== 'skip').length;
+    const flat = modes.filter((m) => m !== 'vcarve' && m !== 'skip' && m !== 'island').length;
     return {
       installed: isVbit(tool) ? ('v-bit' as const) : ('flat' as const),
       vbitShapes: vbit,
@@ -582,7 +655,7 @@ export class ArtworkService {
         ownTabs[index] ?? (region.copyOf !== undefined ? ownTabs[region.copyOf] : undefined);
       return {
         depthMm:
-          mode === 'skip'
+          mode === 'skip' || mode === 'island'
             ? null
             : through
               ? throughDepth === null
@@ -590,7 +663,7 @@ export class ArtworkService {
                 : r2(throughDepth)
               : (own ?? depth),
         depthSource:
-          mode === 'skip'
+          mode === 'skip' || mode === 'island'
             ? ('none' as const)
             : through
               ? ('through' as const)
@@ -600,6 +673,14 @@ export class ArtworkService {
                   ? ('shape' as const)
                   : ('job' as const),
         ownDepthMm: own ?? null,
+        /** Finishing allowance: the object's own (or its source's), else the job's. */
+        finishMm:
+          item.shapeSettings?.[String(index)]?.finishMm ??
+          (region.copyOf !== undefined
+            ? item.shapeSettings?.[String(region.copyOf)]?.finishMm
+            : undefined) ??
+          item.finishMm ??
+          0,
         ...(through ? { tabs: { ...jobTabs, ...(tabsOwn ?? {}) }, ownTabs: tabsOwn ?? null } : {}),
       };
     };
@@ -617,11 +698,14 @@ export class ArtworkService {
       /** Cutting through: tabs and how far into the spoilboard. */
       tabs: this.tabs(item),
       overcutMm: item.overcutMm ?? DEFAULT_OVERCUT_MM,
+      finishMm: item.finishMm ?? 0,
       direction: item.direction ?? 'as-drawn',
       rampMm: item.rampMm ?? 0,
+      rampAngleDeg: item.rampAngleDeg ?? 0,
       arcs: item.arcs ?? false,
       leadInMm: item.leadInMm ?? 0,
       startPoints: item.startPoints ?? {},
+      leadPoints: item.leadPoints ?? {},
       partOrder: this.partOrder(item, modes),
       tabPoints: item.tabPoints ?? {},
       /**
@@ -741,6 +825,7 @@ export class ArtworkService {
         ...cutting,
         direction: item.direction ?? 'as-drawn',
         rampMm: item.rampMm ?? 0,
+        rampAngleDeg: item.rampAngleDeg ?? 0,
         arcs: item.arcs ?? false,
         leadInMm: item.leadInMm ?? 0,
       },
@@ -761,9 +846,12 @@ export class ArtworkService {
           ),
           ...(stepoverPercent ? { stepoverPercent } : {}),
           overcutMm: item.overcutMm ?? DEFAULT_OVERCUT_MM,
+          finishMm: item.finishMm ?? 0,
+          regionFinishMm: this.shapeFinish(item),
           partOrder: this.partOrder(item, modes),
           tabPoints: item.tabPoints ?? {},
           startPoints: item.startPoints ?? {},
+          leadPoints: item.leadPoints ?? {},
           copies: item.copies ?? [],
           layout: item.layout ?? {},
           ...(placement ? { placement, zeroOnDrawing: true } : {}),

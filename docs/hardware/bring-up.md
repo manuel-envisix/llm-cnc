@@ -65,6 +65,27 @@ bring-up.
 3. Before homing, jog speed is capped at 62.5 mm/min; after homing X/Y jogs outside the envelope
    are refused. Z is never envelope-checked (no reference).
 
+### When homing ends in an alarm
+
+GRBL 1.1 reports homing faults as `ALARM:6` to `ALARM:9`. Envisix shows the alarm and blocks
+every job until homing succeeds. Work through the list with the spindle off and the hand on the
+E-stop:
+
+| Alarm | GRBL meaning | Check |
+|---|---|---|
+| `ALARM:6` | Homing was reset during the cycle | Was Software stop, Reset or the E-stop pressed? Did the USB connection drop (console shows `CONNECTION_LOST`)? Home again. |
+| `ALARM:7` | Safety door opened during homing | This machine has no door switch. The alarm points to noise or a wiring fault on the door input of the board. |
+| `ALARM:8` | Pull-off did not clear the switch | The switch stays pressed after the 5 mm pull-off (`$27`). Check the switch lever, a bent or sticky switch, and noise on the line. `$26` (debounce, 250 ms) may be too short for a bouncing switch. |
+| `ALARM:9` | Switch not found within the search distance | The axis travelled 1.5 × `$130` or `$131` without a switch signal. Check that the axis moved at all (belt, coupling, motor driver), that the switch triggers (press it by hand: the Position panel shows "Limits X" or "Limits Y"), the wiring, and the direction mask `$23`. |
+
+After every homing alarm:
+
+1. Read the console from the `[alarm]` line back to the last command. Note the alarm code.
+2. Unlock is not a fix: do not run jobs with `$X` after a homing alarm. The machine position is
+   unknown until homing completes.
+3. Press each limit switch by hand and watch "Limits" in the Position panel.
+4. Home again. If the same alarm comes back, stop and record it in `docs/open-questions.md`.
+
 ## 4. Work zero, tool and Z reference
 
 1. In *Workpiece & tools*: set the real workpiece size and **install** the actual tool (installing

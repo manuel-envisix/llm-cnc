@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cuttingData, presetMaterials, ToolSchema } from './tool.ts';
+import { cuttingData, feedOverrideWarning, presetMaterials, ToolSchema } from './tool.ts';
 
 const tool = {
   feedRateMmPerMin: 800,
@@ -66,5 +66,19 @@ describe('ToolSchema and presets', () => {
     expect(rows[0]).toMatchObject({ depthPerPassMm: 1.5, feedRateMmPerMin: 800 });
     expect(rows[3]).toMatchObject({ depthPerPassMm: 0.6, feedRateMmPerMin: 520 });
     expect(rows.every((r) => (r.depthPerPassMm ?? 0) <= 3)).toBe(true);
+  });
+});
+
+describe('feedOverrideWarning', () => {
+  const deep = { toolType: 'flat-end-mill', diameterMm: 3, depthPerPassMm: 3 };
+  it('warns above 100 % on passes of at least half the diameter', () => {
+    expect(feedOverrideWarning(120, deep)).toContain('3 mm per pass');
+    expect(feedOverrideWarning(120, { ...deep, depthPerPassMm: 1.5 })).not.toBeNull();
+  });
+  it('stays quiet at 100 %, on shallow passes, for V-bits and without a job', () => {
+    expect(feedOverrideWarning(100, deep)).toBeNull();
+    expect(feedOverrideWarning(150, { ...deep, depthPerPassMm: 1 })).toBeNull();
+    expect(feedOverrideWarning(150, { ...deep, toolType: 'v-bit' })).toBeNull();
+    expect(feedOverrideWarning(150, null)).toBeNull();
   });
 });

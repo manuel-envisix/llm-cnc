@@ -1,0 +1,450 @@
+import { hasErrors, interpret } from '@envisix/gcode';
+import { describe, expect, it } from 'vitest';
+import {
+  artworkGeometry,
+  artworkToolpaths,
+  autoTabPoints,
+  layoutGeometry,
+  startLoopAt,
+} from './artwork.ts';
+import { generateJob } from './generate.ts';
+import { depthLevels, loopFrom, pathLength } from './offset.ts';
+import type { MachiningSpecInput } from './spec.ts';
+
+// Behaviour measured or traced in Estlcam (estlcam_rea/cut-motion.md, start-lead-and-tabs.md).
+
+const square = (x: number, y: number, w: number) =>
+  `<polygon points="${x},${y} ${x + w},${y} ${x + w},${y + w} ${x},${y + w}"/>`;
+const flat3 = { type: 'flat-end-mill' as const, diameterMm: 3 };
+
+const job = (
+  operations: MachiningSpecInput['operations'],
+  cutting: Partial<MachiningSpecInput['cutting']> = {},
+): MachiningSpecInput => ({
+  version: 1,
+  name: 'parity',
+  stock: {
+    widthMm: 120,
+    depthMm: 120,
+    thicknessMm: 9,
+    spoilboard: { thicknessMm: 10, cutThroughAllowanceMm: 1 },
+  },
+  tool: flat3,
+  cutting: {
+    feedRateMmPerMin: 800,
+    plungeRateMmPerMin: 300,
+    depthPerPassMm: 3,
+    safeZMm: 5,
+    ...cutting,
+  },
+  operations,
+});
+
+describe('depth levels (Create_Z_Levels)', () => {
+  it('adds a last pass only when the last full step is more than 0.01 mm short', () => {
+    expect(depthLevels(3, 9.005)).toEqual([3, 6, 9.005]);
+    expect(depthLevels(3, 9.02)).toEqual([3, 6, 9, 9.02]);
+    expect(depthLevels(3, 9.5)).toEqual([3, 6, 9, 9.5]);
+    expect(depthLevels(3, 2)).toEqual([2]);
+  });
+});
+
+describe('start point (Anfahroptimierung)', () => {
+  const loop: [number, number][] = [
+    [0, 0],
+    [10, 0],
+    [10, 10],
+    [0, 10],
+    [0, 0],
+  ];
+
+  it('starts on the segment nearest to the chosen point, also between two vertices', () => {
+    const turned = startLoopAt(loop, [4, -2]);
+    expect(turned[0]).toEqual([4, 0]);
+    expect(turned[turned.length - 1]).toEqual([4, 0]);
+    expect(pathLength(turned)).toBeCloseTo(40, 9);
+  });
+
+  it('keeps a vertex as the start when the point lies at it', () => {
+    expect(loopFrom(loop, 10)[0]).toEqual([10, 0]);
+  });
+
+  it('starts a closed contour where the tool stands when no start is chosen', () => {
+    const r = generateJob(
+      job([
+        {
+          type: 'contour',
+          shape: {
+            kind: 'polyline',
+            closed: true,
+            points: [
+              { xMm: 10, yMm: 30 },
+              { xMm: 50, yMm: 10 },
+              { xMm: 50, yMm: 50 },
+            ],
+          },
+          depthMm: 1,
+          side: 'on',
+        },
+      ]),
+    );
+    expect(r.ok).toBe(true);
+    // X0 Y0 projected onto the edge from (10, 30) to (50, 10).
+    expect(r.gcode.find((l) => l.startsWith('G0 X'))).toBe('G0 X14 Y28');
+    expect(hasErrors(interpret(r.gcode))).toBe(false);
+  });
+});
+
+describe('ramp by plunge angle (T_Eintauchstrecke)', () => {
+  it('ramps 3 mm over 3 / tan(20°) = 8.24 mm', () => {
+    const r = generateJob(
+      job(
+        [
+          {
+            type: 'contour',
+            shape: { kind: 'rect', xMm: 20, yMm: 20, widthMm: 40, heightMm: 40 },
+            depthMm: 3,
+            side: 'on',
+          },
+        ],
+        { rampAngleDeg: 20 },
+      ),
+    );
+    expect(r.ok).toBe(true);
+    const seg = interpret(r.gcode).segments.filter(
+      (s) => s.kind === 'feed' && s.to.z < s.from.z && s.from.z <= 0 && s.to.z >= -3,
+    );
+    const ramp = seg.filter((s) => s.to.x !== s.from.x || s.to.y !== s.from.y);
+    const xy = ramp.reduce((a, s) => a + Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y), 0);
+    expect(xy).toBeCloseTo(3 / Math.tan((20 * Math.PI) / 180), 2);
+  });
+});
+
+describe('holding tabs', () => {
+  const geo = artworkGeometry(`<svg>${square(0, 0, 40)}</svg>`, 40);
+  const part = (tabs: Record<string, unknown>, tabPoints = {}) =>
+    generateJob(
+      job([
+        {
+          type: 'engrave-artwork',
+          svg: `<svg>${square(0, 0, 40)}</svg>`,
+          widthMm: 40,
+          depthMm: 1,
+          regionModes: ['part'],
+          tabs: { count: 2, widthMm: 6, heightMm: 3, ...tabs },
+          tabPoints,
+          overcutMm: 0.5,
+        },
+      ]),
+    );
+
+  it('measures the tab height from the bottom of the cut', () => {
+    const r = part({});
+    expect(r.ok).toBe(true);
+    // Cut to 9.5 mm (0.5 mm into the spoilboard): a 3 mm tab tops at Z −6.5.
+    expect(r.summary.tabs?.every((t) => t.topZ === -6.5)).toBe(true);
+  });
+
+  it('rounds tabs along a cosine up to the tab top', () => {
+    const r = part({ round: true });
+    expect(r.ok).toBe(true);
+    expect(hasErrors(interpret(r.gcode))).toBe(false);
+    const seg = interpret(r.gcode).segments.filter((s) => s.kind === 'feed');
+    // Passes at −9 and −9.5 rise over the tabs; the −6 mm pass lies above the tab top.
+    const onTab = seg.filter((s) => s.to.z !== s.from.z && s.to.z < -6.1 && s.to.x !== s.from.x);
+    expect(Math.max(...onTab.map((s) => s.to.z))).toBeCloseTo(-6.5, 2);
+    // The rise is gradual: no feed move on the tab lifts more than 0.3 mm.
+    const rising = seg.filter(
+      (s) => s.to.z > s.from.z && (s.to.x !== s.from.x || s.to.y !== s.from.y),
+    );
+    expect(rising.length).toBeGreaterThan(20);
+    expect(Math.max(...rising.map((s) => s.to.z - s.from.z))).toBeLessThan(0.3);
+  });
+
+  it('keeps a tab placed across the contour start instead of moving it', () => {
+    const { paths } = artworkToolpaths(geo, {
+      tool: flat3,
+      depthMm: 1,
+      depthPerPassMm: 3,
+      stepoverPercent: 40,
+      modes: ['part'],
+      defaultMode: 'part',
+      throughDepthMm: 9.5,
+      stockThicknessMm: 9,
+      tabs: { count: 0, widthMm: 6, heightMm: 3 },
+      // On the outside contour, at its start.
+      startPoints: { 0: [[20, -1.5]] },
+      tabPoints: { 0: [[20, -1.5]] },
+    });
+    const outside = paths.find((p) => p.tabs)!;
+    const length = pathLength(outside.points);
+    expect(outside.tabs).toHaveLength(1);
+    const [a, b] = outside.tabs![0]!;
+    expect(b - a).toBeCloseTo(9, 6);
+    expect(b).toBeGreaterThan(length);
+    const mid = ((a + b) / 2) % length;
+    expect(Math.min(mid, length - mid)).toBeCloseTo(0, 3);
+  });
+
+  it('places automatic tabs by target distance and count limits (Autoanbindung)', () => {
+    const options = { tool: flat3, modes: ['part' as const], defaultMode: 'part' as const };
+    // Outside contour: 4 × 40 + 2π × 1.5 = 169.4 mm; spacing max(50, 5 × 3) = 50 → 3.39 → 3.
+    expect(
+      autoTabPoints(geo, options, [0], { distanceMm: 50, minCount: 1, maxCount: 10 })[0],
+    ).toHaveLength(3);
+    // Short spacing: clamped to the maximum.
+    expect(
+      autoTabPoints(geo, options, [0], { distanceMm: 5, minCount: 1, maxCount: 6 })[0],
+    ).toHaveLength(6);
+    // Spacing is at least five tool diameters: 169.4 / 15 = 11.3 → 11.
+    expect(
+      autoTabPoints(geo, options, [0], { distanceMm: 1, minCount: 1, maxCount: 50 })[0],
+    ).toHaveLength(11);
+    // Shapes that are not cut through get none.
+    expect(
+      autoTabPoints(geo, { ...options, modes: ['pocket'] }, [0], {
+        distanceMm: 50,
+        minCount: 3,
+        maxCount: 10,
+      })[0],
+    ).toBeUndefined();
+  });
+});
+
+describe('machining order', () => {
+  it('cuts the holes of all parts before any part is released', () => {
+    const ring = (x: number) => `<path d="M${x},0 h30 v30 h-30 Z M${x + 10},10 v10 h10 v-10 Z"/>`;
+    const r = generateJob(
+      job([
+        {
+          type: 'engrave-artwork',
+          svg: `<svg>${ring(0)}${ring(50)}</svg>`,
+          widthMm: 80,
+          depthMm: 1,
+          regionModes: ['part', 'part'],
+          tabs: { count: 2, widthMm: 4, heightMm: 3 },
+        },
+      ]),
+    );
+    expect(r.ok).toBe(true);
+    const released = r.paths
+      .map((p, i) => (p.cutSide === 'outside' ? i : -1))
+      .filter((i) => i >= 0);
+    const holes = r.paths.map((p, i) => (p.cutSide !== 'outside' ? i : -1)).filter((i) => i >= 0);
+    expect(released).toHaveLength(2);
+    expect(holes.length).toBeGreaterThan(2);
+    expect(Math.max(...holes)).toBeLessThan(Math.min(...released));
+  });
+});
+
+describe('finishing allowance (Schlichten)', () => {
+  const geo = artworkGeometry(
+    `<svg><path d="M0,0 h40 v40 h-40 Z M10,10 v20 h20 v-20 Z"/></svg>`,
+    40,
+  );
+  const base = {
+    tool: flat3,
+    depthMm: 2,
+    depthPerPassMm: 3,
+    stepoverPercent: 40,
+    defaultMode: 'part' as const,
+    throughDepthMm: 9.5,
+    stockThicknessMm: 9,
+    tabs: { count: 2, widthMm: 6, heightMm: 3 },
+  };
+  /** Largest distance of the path from the square 0..40 (outside) or the hole 10..30. */
+  const reach = (pts: [number, number][], lo: number, hi: number) =>
+    Math.max(...pts.map(([x, y]) => Math.max(lo - x, x - hi, lo - y, y - hi)));
+
+  it('roughs the wall at the allowance and finishes it at size, in one pass at full depth', () => {
+    const { paths } = artworkToolpaths(geo, { ...base, modes: ['part'], finishMm: 0.3 });
+    const outside = paths.filter((p) => p.cutSide === 'outside');
+    const rough = outside.filter((p) => !p.finish);
+    const finish = outside.filter((p) => p.finish);
+    expect(rough).toHaveLength(1);
+    expect(finish).toHaveLength(1);
+    expect(reach(rough[0]!.points, 0, 40)).toBeCloseTo(1.8, 1);
+    expect(reach(finish[0]!.points, 0, 40)).toBeCloseTo(1.5, 1);
+    expect(finish[0]!.singlePass).toBe(true);
+    expect(finish[0]!.depthMm).toBe(9.5);
+    expect(finish[0]!.tabs?.length).toBe(2);
+    expect(finish[0]!.stage).toBeGreaterThan(rough[0]!.stage);
+    // The hole is milled out with the allowance left on its wall, then finished.
+    const holeFinish = paths.filter((p) => p.finish && p.cutSide === 'inside');
+    expect(holeFinish).toHaveLength(1);
+    const inside = (pts: [number, number][]) =>
+      Math.min(...pts.map(([x, y]) => Math.min(x - 10, 30 - x, y - 10, 30 - y)));
+    expect(inside(holeFinish[0]!.points)).toBeCloseTo(1.5, 1);
+    const holeRings = paths.filter((p) => p.clearArea);
+    expect(Math.min(...holeRings.map((p) => inside(p.points)))).toBeCloseTo(1.8, 1);
+  });
+
+  it('adds no finishing pass without an allowance', () => {
+    const { paths } = artworkToolpaths(geo, { ...base, modes: ['part'] });
+    expect(paths.some((p) => p.finish)).toBe(false);
+  });
+
+  it('finishes pocket walls too and the job stays valid', () => {
+    const r = generateJob(
+      job([
+        {
+          type: 'engrave-artwork',
+          svg: `<svg>${square(0, 0, 30)}</svg>`,
+          widthMm: 30,
+          depthMm: 2,
+          regionModes: ['pocket'],
+          finishMm: 0.25,
+        },
+      ]),
+    );
+    expect(r.ok).toBe(true);
+    expect(r.paths.filter((p) => p.finish)).toHaveLength(1);
+    expect(hasErrors(interpret(r.gcode))).toBe(false);
+  });
+});
+
+describe('ramped entry into pockets and tabbed contours', () => {
+  const feeds = (r: ReturnType<typeof generateJob>) =>
+    interpret(r.gcode).segments.filter((s) => s.kind === 'feed');
+  /** Straight plunges into material not cut before (below the deepest Z so far). */
+  const plungesIntoMaterial = (r: ReturnType<typeof generateJob>) => {
+    let deepest = 0;
+    let count = 0;
+    for (const s of feeds(r)) {
+      const vertical = s.to.x === s.from.x && s.to.y === s.from.y;
+      if (vertical && s.to.z < deepest - 1e-6) count++;
+      deepest = Math.min(deepest, s.to.z);
+    }
+    return count;
+  };
+  const pocket = (cutting: Partial<MachiningSpecInput['cutting']>, size = 30) =>
+    generateJob(
+      job(
+        [
+          {
+            type: 'engrave-artwork',
+            svg: `<svg>${square(0, 0, size)}</svg>`,
+            widthMm: size,
+            depthMm: 6,
+            regionModes: ['pocket'],
+          },
+        ],
+        cutting,
+      ),
+    );
+
+  it('enters each depth of a pocket on a ramp instead of plunging', () => {
+    expect(plungesIntoMaterial(pocket({}))).toBeGreaterThan(0);
+    const r = pocket({ rampAngleDeg: 20 });
+    expect(r.ok).toBe(true);
+    expect(hasErrors(interpret(r.gcode))).toBe(false);
+    expect(plungesIntoMaterial(r)).toBe(0);
+  });
+
+  it('winds the ramp several times round a short centre ring (a helix)', () => {
+    const r = pocket({ rampAngleDeg: 10 }, 6);
+    expect(r.ok).toBe(true);
+    const down = feeds(r).filter(
+      (s) => s.to.z < s.from.z && (s.to.x !== s.from.x || s.to.y !== s.from.y),
+    );
+    const firstStep = down.filter((s) => s.to.z >= -3 - 1e-6);
+    const xy = firstStep.reduce((a, s) => a + Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y), 0);
+    expect(xy).toBeCloseTo(3 / Math.tan((10 * Math.PI) / 180), 1);
+    expect(plungesIntoMaterial(r)).toBe(0);
+  });
+
+  it('ramps on contours with tabs, never into a tab', () => {
+    const r = generateJob(
+      job(
+        [
+          {
+            type: 'engrave-artwork',
+            svg: `<svg>${square(0, 0, 40)}</svg>`,
+            widthMm: 40,
+            depthMm: 1,
+            regionModes: ['part'],
+            tabs: { count: 3, widthMm: 6, heightMm: 3 },
+          },
+        ],
+        { rampAngleDeg: 20 },
+      ),
+    );
+    expect(r.ok).toBe(true);
+    expect(hasErrors(interpret(r.gcode))).toBe(false);
+    expect(plungesIntoMaterial(r)).toBe(0);
+    // Tab centres on the tool path: no cut there below the tab top (Z −6.5).
+    const tabs = r.summary.tabs!;
+    expect(tabs).toHaveLength(3);
+    for (const t of tabs) {
+      const below = feeds(r).filter(
+        (s) => s.to.z < -6.5 - 1e-6 && Math.hypot(s.to.x - t.x, s.to.y - t.y) < 2,
+      );
+      expect(below).toEqual([]);
+    }
+  });
+});
+
+describe('islands (Insel)', () => {
+  // Shape 0: a 40 mm square; shape 1: a 10 mm square in its middle, a separate shape.
+  const geo = layoutGeometry(
+    artworkGeometry(`<svg>${square(0, 0, 40)}</svg>`, 40),
+    [
+      {
+        points: [
+          [15, 15],
+          [25, 15],
+          [25, 25],
+          [15, 25],
+        ],
+      },
+    ],
+    {},
+  );
+  const options = (modes: ('pocket' | 'island' | 'skip')[]) => ({
+    tool: flat3,
+    depthMm: 2,
+    depthPerPassMm: 3,
+    stepoverPercent: 40,
+    modes,
+    defaultMode: 'pocket' as const,
+  });
+  const crosses = (paths: { points: [number, number][] }[]) =>
+    paths.some((p) => p.points.some(([x, y]) => x > 15 && x < 25 && y > 15 && y < 25));
+
+  it('leaves an island standing inside the pocket around it', () => {
+    expect(crosses(artworkToolpaths(geo, options(['pocket', 'skip'])).paths)).toBe(true);
+    const { paths } = artworkToolpaths(geo, options(['pocket', 'island']));
+    expect(paths.length).toBeGreaterThan(0);
+    expect(crosses(paths)).toBe(false);
+  });
+});
+
+describe('lead-in point (Anfahrpunkt)', () => {
+  it('plunges at the lead-in point and cuts straight to the chosen start', () => {
+    const op = (extra: Record<string, unknown>) =>
+      generateJob(
+        job([
+          {
+            type: 'engrave-artwork',
+            svg: `<svg>${square(0, 0, 40)}</svg>`,
+            widthMm: 40,
+            depthMm: 1,
+            regionModes: ['part'],
+            tabs: { count: 0, widthMm: 6, heightMm: 3 },
+            placement: { anchor: 'point', xMm: 60, yMm: 60 },
+            ...extra,
+          },
+        ]),
+      );
+    // The square spans 40..80 in work coordinates; the outside contour runs 1.5 mm outside.
+    const r = op({ startPoints: { '0': [[20, -1.5]] }, leadPoints: { '0': [[20, -6]] } });
+    expect(r.ok).toBe(true);
+    expect(hasErrors(interpret(r.gcode))).toBe(false);
+    const at = r.gcode.indexOf('G0 X60 Y34');
+    expect(at).toBeGreaterThan(0);
+    expect(r.gcode[at + 1]).toMatch(/^G1 Z-3 /);
+    expect(r.gcode[at + 2]).toMatch(/^G1 X60 Y38.5 /);
+    // Every pass comes in from the lead-in point.
+    expect(r.gcode.filter((l) => l === 'G0 X60 Y34')).toHaveLength(4);
+  });
+});

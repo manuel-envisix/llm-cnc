@@ -11,6 +11,7 @@ import {
   type Pt,
   type Snap,
 } from '@/envisix/components/cam/trace';
+import { stampPlacement, stampPoint } from '@/envisix/components/cam/transform';
 import { cn } from '@/envisix/lib/utils';
 
 /** Snap distance on screen, in pixels. */
@@ -55,6 +56,7 @@ export function useDrawTools({
   const [trace, setTrace] = useState<Trace | null>(null);
   const [stampAngle, setStampAngle] = useState(0);
   const [turned, setTurned] = useState(0);
+  const [stampMirror, setStampMirror] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const tracing = tool.kind === 'trace';
   const stamping = tool.kind === 'stamp';
@@ -139,18 +141,10 @@ export function useDrawTools({
   }, [data, selection]);
 
   const stampTurn = turned + stampAngle;
-  const stampPoint = (p: Pt, at: Pt, centre: Pt, a: number): Pt => {
-    const c = Math.cos(a);
-    const s = Math.sin(a);
-    const x = p[0] - centre[0];
-    const y = p[1] - centre[1];
-    return [at[0] + x * c - y * s, at[1] + x * s + y * c];
-  };
 
   const stampClick = async (at: Pt) => {
     if (!data || !stampSource) return;
     const { shapes, centre } = stampSource;
-    const a = (stampTurn * Math.PI) / 180;
     const first = data.shapes.length;
     const originals = first - data.copies.length;
     const layout: Artwork['layout'] = {};
@@ -158,17 +152,10 @@ export function useDrawTools({
     shapes.forEach((s, j) => {
       // A copy of an added shape repeats its entry (a copy of a copy copies the original).
       copies.push(s.index >= originals ? data.copies[s.index - originals]! : s.index);
-      // Placement: x = pivot + R(rotate)(x0 − pivot) + d. The copy is the source turned by the
-      // stamp angle about the selection centre and moved to the pointer.
+      // The copy is the source mirrored (when set) and turned by the stamp angle about the
+      // selection centre, and moved to the pointer.
       const p = data.layout[String(s.index)] ?? { dxMm: 0, dyMm: 0, rotateDeg: 0 };
-      const pivot = s.pivot ?? [(s.bounds[0] + s.bounds[2]) / 2, (s.bounds[1] + s.bounds[3]) / 2];
-      const moved = stampPoint([pivot[0] + p.dxMm, pivot[1] + p.dyMm], at, centre, a);
-      const rotate = ((((p.rotateDeg + stampTurn) % 360) + 540) % 360) - 180;
-      layout[String(first + j)] = {
-        dxMm: r2(moved[0] - pivot[0]),
-        dyMm: r2(moved[1] - pivot[1]),
-        rotateDeg: r2(rotate),
-      };
+      layout[String(first + j)] = stampPlacement(s, p, centre, at, stampTurn, stampMirror);
     });
     await onCommit({ copies, layout }, null);
     setTurned(stampTurn);
@@ -238,7 +225,7 @@ export function useDrawTools({
                 key={`${s.index}-${k}`}
                 d={pathOf(
                   loop.map((q) =>
-                    stampPoint(q, cursor, stampSource.centre, (stampTurn * Math.PI) / 180),
+                    stampPoint(q, cursor, stampSource.centre, stampTurn, stampMirror),
                   ),
                   true,
                 )}
@@ -261,7 +248,7 @@ export function useDrawTools({
         : 'Click the start point on the drawing (or anywhere for a free point).'))
     : stamping
       ? stampSource
-        ? `Click to place a copy of ${stampSource.shapes.length} object${stampSource.shapes.length === 1 ? '' : 's'}; turned ${r2(stampTurn)}°.`
+        ? `Click to place a copy of ${stampSource.shapes.length} object${stampSource.shapes.length === 1 ? '' : 's'}; turned ${r2(stampTurn)}°${stampMirror ? ', mirrored' : ''}.`
         : 'Select objects first (Select tool), then stamp them.'
       : null;
 
@@ -283,6 +270,17 @@ export function useDrawTools({
         className="h-6 w-16 bg-white"
       />
       <span className="text-muted-foreground">° · turned {r2(turned)}°</span>
+      <label
+        className="flex items-center gap-1"
+        title="Mirror the copies left to right before turning (Estlcam: Spiegeln)."
+      >
+        <input
+          type="checkbox"
+          checked={stampMirror}
+          onChange={(e) => setStampMirror(e.target.checked)}
+        />
+        Mirror
+      </label>
     </section>
   ) : null;
 

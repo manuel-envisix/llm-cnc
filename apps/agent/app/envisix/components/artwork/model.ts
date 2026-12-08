@@ -6,16 +6,25 @@ export type Mode =
   | 'part'
   | 'part-open'
   | 'cutout'
-  | 'drill';
+  | 'drill'
+  | 'island';
 /** Modes that cut through the stock (need a spoilboard). */
 export const THROUGH: readonly Mode[] = ['part', 'part-open', 'cutout'];
 export const ENGRAVE_MODES: readonly Mode[] = ['outline', 'pocket', 'vcarve', 'drill', 'skip'];
-export const ALL_MODES: readonly Mode[] = ['part', 'part-open', 'cutout', ...ENGRAVE_MODES];
+export const ALL_MODES: readonly Mode[] = [
+  'part',
+  'part-open',
+  'cutout',
+  ...ENGRAVE_MODES,
+  'island',
+];
 
 export interface Tabs {
   count: number;
   widthMm: number;
   heightMm: number;
+  /** Rounded tabs: the tool rises and falls along a curve over the tab. */
+  round?: boolean;
 }
 
 /** An added shape: a copy of a drawing shape, or a contour drawn on the CAM page. */
@@ -47,11 +56,14 @@ export interface Shape {
   /** Through modes: the tabs this part gets and its own overrides. */
   tabs?: Tabs;
   ownTabs?: Partial<Tabs> | null;
+  /** Finishing allowance this object gets (its own or the job's). */
+  finishMm?: number;
 }
 
 /** Per-object settings stored with the artwork (keys: shape index). */
 export interface ShapeSettings {
   depthMm?: number;
+  finishMm?: number;
   tabs?: Partial<Tabs>;
 }
 
@@ -77,12 +89,18 @@ export interface Artwork {
   zeroMm?: [number, number];
   tabs: Tabs;
   overcutMm: number;
+  /** Finishing allowance of the job (0 = no finishing pass). */
+  finishMm?: number;
   layers: { name: string; shapes: number }[];
   direction: 'as-drawn' | 'climb' | 'conventional';
   rampMm: number;
+  /** Plunge angle of the ramp; above 0 it replaces the ramp length. */
+  rampAngleDeg?: number;
   arcs: boolean;
   leadInMm: number;
   startPoints: Record<string, [number, number][]>;
+  /** Lead-in point per shape (Estlcam Anfahrpunkt). */
+  leadPoints?: Record<string, [number, number][]>;
   partOrder: number[];
   /** Added shapes: a drawing shape index (a copy) or a drawn contour; shape N + k. */
   copies: AddedShape[];
@@ -95,7 +113,11 @@ export interface Artwork {
     flatShapes: number;
     needsTwoTools: boolean;
   };
-  layout: Record<string, { dxMm: number; dyMm: number; rotateDeg: number }>;
+  /** Placement per shape about its centre: mirror left to right, scale, turn, move. */
+  layout: Record<
+    string,
+    { dxMm: number; dyMm: number; rotateDeg: number; mirror?: boolean; scale?: number }
+  >;
   tabPoints: Record<string, [number, number][]>;
   /** Every tab (hand-placed and evenly spaced): centre on the tool path, drawing coordinates. */
   tabMarks?: { region: number; x: number; y: number }[];
@@ -115,6 +137,7 @@ export const MODE_LABEL: Record<Mode, string> = {
   'part-open': 'Part, holes as contour',
   cutout: 'Cut-out',
   drill: 'Drill',
+  island: 'Island',
 };
 export const MODE_HINT: Record<Mode, string> = {
   outline: 'Tool centre follows the line',
@@ -125,5 +148,6 @@ export const MODE_HINT: Record<Mode, string> = {
   'part-open': 'Cut out with tabs; holes only along their edge (faster, the waste falls out)',
   cutout: 'Removed from the stock: cut inside the edge, with tabs',
   drill: 'Round hole of the tool diameter at the centre of the shape, in pecks',
+  island: 'Not cut: stays standing inside the pocket around it',
 };
 

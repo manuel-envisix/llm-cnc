@@ -1,5 +1,13 @@
 import { isoContoursMulti, signedArea, simplifyClosed, type Pt } from './contour.ts';
-import { arcPositionOf, asCircle, offsetLoop, pathLength, pointAtLength } from './offset.ts';
+import {
+  arcPositionOf,
+  asCircle,
+  depthLevels,
+  loopFrom,
+  offsetLoop,
+  pathLength,
+  pointAtLength,
+} from './offset.ts';
 import { svgToPolylines } from './svg.ts';
 
 /**
@@ -26,12 +34,13 @@ import { svgToPolylines } from './svg.ts';
  * of the distance to the outline (offset curves for arbitrary shapes with holes).
  */
 export type RegionMode =
-  'outline' | 'pocket' | 'vcarve' | 'skip' | 'part' | 'part-open' | 'cutout' | 'drill';
+  'outline' | 'pocket' | 'vcarve' | 'skip' | 'part' | 'part-open' | 'cutout' | 'drill' | 'island';
 export const REGION_MODES = [
   'outline',
   'pocket',
   'vcarve',
   'skip',
+  'island',
   'part',
   'part-open',
   'cutout',
@@ -46,8 +55,10 @@ export interface TabSettings {
   count: number;
   /** Length of the material bridge along the contour. */
   widthMm: number;
-  /** Height of the bridge above the stock bottom. */
+  /** Height of the bridge above the bottom of the cut (Estlcam: above the final depth). */
   heightMm: number;
+  /** Rounded tabs: the tool rises and falls along a cosine instead of lifting straight. */
+  round?: boolean;
 }
 
 export interface ArtworkTool {
@@ -79,11 +90,22 @@ export interface ArtworkRegion {
   pivot?: Pt;
 }
 
-/** Where a shape sits: moved by `dxMm`, `dyMm` and turned by `rotateDeg` about its own centre. */
+/**
+ * Where a shape sits, about its own centre: mirrored left to right (`mirror`, before turning),
+ * scaled by `scale`, turned by `rotateDeg`, then moved by `dxMm`, `dyMm`. A top to bottom mirror
+ * is `mirror` plus 180 degrees.
+ */
 export interface ShapePlacement {
   dxMm: number;
   dyMm: number;
   rotateDeg: number;
+  mirror?: boolean | undefined;
+  scale?: number | undefined;
+}
+
+/** True when the placement leaves the shape where the drawing has it. */
+export function isNeutralPlacement(p: ShapePlacement): boolean {
+  return p.dxMm === 0 && p.dyMm === 0 && p.rotateDeg === 0 && !p.mirror && (p.scale ?? 1) === 1;
 }
 
 /**
@@ -131,18 +153,23 @@ export function layoutGeometry(
   }
   const regions = all.map((region) => {
     const p = layout[String(region.index)];
-    if (!p || (p.dxMm === 0 && p.dyMm === 0 && p.rotateDeg === 0)) return region;
+    if (!p || isNeutralPlacement(p)) return region;
     const cx = (region.minX + region.maxX) / 2;
     const cy = (region.minY + region.maxY) / 2;
     const a = (p.rotateDeg * Math.PI) / 180;
     const cos = Math.cos(a);
     const sin = Math.sin(a);
-    const loops = region.loops.map((loop) =>
-      loop.map(([x, y]): Pt => [
-        cx + (x - cx) * cos - (y - cy) * sin + p.dxMm,
-        cy + (x - cx) * sin + (y - cy) * cos + p.dyMm,
-      ]),
-    );
+    const k = p.scale ?? 1;
+    const fx = p.mirror ? -k : k;
+    const loops = region.loops.map((loop) => {
+      const placed = loop.map(([x, y]): Pt => {
+        const u = (x - cx) * fx;
+        const v = (y - cy) * k;
+        return [cx + u * cos - v * sin + p.dxMm, cy + u * sin + v * cos + p.dyMm];
+      });
+      // A mirror turns the winding round; reversing keeps outer and hole directions as drawn.
+      return p.mirror ? placed.reverse() : placed;
+    });
     const outer = loops[0] ?? [];
     const xs = outer.map((q) => q[0]);
     const ys = outer.map((q) => q[1]);
@@ -179,10 +206,27 @@ export interface ArtworkPath {
   through?: boolean;
   /** Where the tool runs relative to the loop it follows (for the cut direction). */
   cutSide?: 'outside' | 'inside';
-  /** Tab intervals along the path (arc length from its start, mm). */
+  /**
+   * Tab intervals along the path (arc length from its start, mm). A tab across the start of a
+   * closed path ends past its length.
+   */
   tabs?: [number, number][];
   /** Depth of the tab top below the stock surface (passes deeper than this lift over tabs). */
   tabTopDepthMm?: number;
+  /** Rounded tabs: the tool rises and falls along a cosine over the tab (Estlcam). */
+  tabRound?: boolean;
+  /** The operator chose where the contour starts: the generator keeps that start. */
+  fixedStart?: boolean;
+  /** Finishing pass: the wall at its size, at full depth in one pass after the roughing. */
+  finish?: boolean;
+  /** Innermost ring of a depth of a pocket or hole: the tool enters there on a spiral ramp. */
+  entryRamp?: boolean;
+  /** The shape the path belongs to (contours that take a start or lead-in point). */
+  region?: number;
+  /** Lead-in point: plunge here, then cut straight to the start of the contour. */
+  leadFrom?: Pt;
+  /** Depth cleared by the pass before (the ramp starts there). */
+  rampFromMm?: number;
   /** A drilled hole: one point, pecked (CAM-05). */
   drill?: boolean;
   /**
@@ -484,6 +528,27 @@ export interface ArtworkCutOptions {
   regionDepthMm?: Readonly<Record<number, number>>;
   /** Tab settings per shape index (through modes); missing fields come from `tabs`. */
   regionTabs?: Readonly<Record<number, Partial<TabSettings>>>;
+  /**
+   * Finishing allowance (Estlcam "Schlichten"): the walls of parts, cut-outs, holes and pockets
+   * are first cut this much away from the line, then a finishing pass cuts them to size at full
+   * depth. 0 = no finishing pass.
+   */
+  finishMm?: number;
+  /** Finishing allowance per shape index; missing ones use `finishMm`. */
+  regionFinishMm?: Readonly<Record<number, number>>;
+  /**
+   * Lead-in points (Estlcam "Anfahrpunkt"), by shape index: the tool goes down there and cuts
+   * straight to the start of the shape's contour nearest to the point.
+   */
+  leadPoints?: Readonly<Record<number, readonly Pt[]>>;
+}
+
+/** The finishing allowance of a shape: its own, its source's (copies), or the job's. */
+export function finishFor(
+  region: { index: number; copyOf?: number },
+  options: Pick<ArtworkCutOptions, 'finishMm' | 'regionFinishMm'>,
+): number {
+  return regionSetting(options.regionFinishMm, region) ?? options.finishMm ?? 0;
 }
 
 /** A shape's own setting, else the setting of the shape it was copied from. */
@@ -512,19 +577,13 @@ export function tabsFor(
   return { ...(options.tabs ?? { count: 0, widthMm: 0, heightMm: 0 }), ...own };
 }
 
-/** Turns a closed loop so it starts at the vertex nearest to `at` (no change without a point). */
+/**
+ * Turns a closed loop so it starts at the point on it nearest to `at`, which may lie inside a
+ * segment (Estlcam `Anfahroptimierung`). No change without a point.
+ */
 export function startLoopAt(loop: Pt[], at: Pt | undefined): Pt[] {
   if (!at || loop.length < 4) return loop;
-  const ring = loop.slice(0, -1);
-  let best = 0;
-  let bestDist = Infinity;
-  ring.forEach(([x, y], i) => {
-    const d = Math.hypot(x - at[0], y - at[1]);
-    if (d < bestDist) [best, bestDist] = [i, d];
-  });
-  if (best === 0) return loop;
-  const turned = [...ring.slice(best), ...ring.slice(0, best)];
-  return [...turned, turned[0]!];
+  return loopFrom(loop, arcPositionOf(loop, at));
 }
 
 export function artworkToolpaths(
@@ -536,6 +595,19 @@ export function artworkToolpaths(
   const diagnostics: ArtworkDiagnostic[] = [];
   const vbit = tool.type === 'v-bit' && Boolean(tool.angleDeg);
   const r = tool.diameterMm / 2;
+
+  /** Islands (Estlcam "Insel"): shapes that stay standing inside the pocket around them. */
+  const islands = geometry.regions.filter(
+    (r) => (options.modes[r.index] ?? options.defaultMode) === 'island',
+  );
+  const withIslands = (region: ArtworkRegion): Pt[][] => {
+    const outer = region.loops[0];
+    if (!outer || !islands.length) return region.loops;
+    const inside = islands.filter(
+      (i) => i.index !== region.index && i.loops[0] && pointInPolygon(i.loops[0][0]!, outer),
+    );
+    return inside.length ? [...region.loops, ...inside.flatMap((i) => i.loops)] : region.loops;
+  };
 
   geometry.lines.forEach((line) =>
     paths.push({
@@ -551,7 +623,8 @@ export function artworkToolpaths(
     // Each shape may have its own depth (per object, like a CAM object's milling depth).
     const depthMm = depthFor(region, options);
     const base = (region.index + 1) * 1e7;
-    if (mode === 'skip') continue;
+    // An island is not cut; it stays standing inside the pocket around it (Estlcam "Insel").
+    if (mode === 'skip' || mode === 'island') continue;
     if (THROUGH_MODES.includes(mode)) {
       cutOut(region, mode, options, paths, diagnostics);
       continue;
@@ -588,13 +661,16 @@ export function artworkToolpaths(
       continue;
     }
     if (mode === 'outline') {
+      const start = options.startPoints?.[region.index]?.[0];
       for (const loop of region.loops) {
         paths.push({
-          points: startLoopAt(loop, options.startPoints?.[region.index]?.[0]),
+          points: startLoopAt(loop, start),
           closed: true,
           depthMm,
           stage: base,
           singlePass: false,
+          region: region.index,
+          ...(start ? { fixedStart: true } : {}),
         });
       }
       continue;
@@ -612,7 +688,7 @@ export function artworkToolpaths(
       // V-carve (pocket with a V-bit = V-carve capped at the pocket depth).
       const k = vSlope(tool);
       const tip = tool.tipDiameterMm ?? 0;
-      const field = regionField(region.loops, cellSize(region, 0.04));
+      const field = regionField(withIslands(region), cellSize(region, 0.04));
       // Level spacing keeps the ridges between neighbouring passes below ~0.05 mm.
       const step = Math.min(0.25, Math.max(field.cell, 2 * k * 0.05));
       // Beyond the depth cap the bit clears a flat bottom: there the spacing only has to keep the
@@ -647,10 +723,16 @@ export function artworkToolpaths(
       continue;
     }
     // Pocket with a flat end mill: offset contours from the inside out, per depth pass.
-    const field = regionField(region.loops, cellSize(region, Math.max(0.03, tool.diameterMm / 40)));
+    const field = regionField(
+      withIslands(region),
+      cellSize(region, Math.max(0.03, tool.diameterMm / 40)),
+    );
     const step = Math.max(field.cell, (tool.diameterMm * options.stepoverPercent) / 100);
+    const allowance = finishFor(region, options);
+    const finishWall = allowance > 0 ? (levelLoops(field, [r])[0] ?? []) : [];
+    const first = finishWall.length && r + allowance <= field.maxD ? r + allowance : r;
     const distances: number[] = [];
-    for (let level = r; level <= field.maxD + 1e-9; level += step) distances.push(level);
+    for (let level = first; level <= field.maxD + 1e-9; level += step) distances.push(level);
     const levels = levelLoops(field, distances);
     if (!levels.length) {
       diagnostics.push({
@@ -670,11 +752,7 @@ export function artworkToolpaths(
         region: region.index,
       });
     }
-    const passes: number[] = [];
-    for (let d = options.depthPerPassMm; d < depthMm - 1e-9; d += options.depthPerPassMm)
-      passes.push(d);
-    passes.push(depthMm);
-    passes.forEach((depth, p) => {
+    depthLevels(options.depthPerPassMm, depthMm).forEach((depth, p, all) => {
       levels
         .slice()
         .reverse()
@@ -686,10 +764,51 @@ export function artworkToolpaths(
               depthMm: depth,
               stage: base + p * 1e4 + l,
               singlePass: true,
+              ...entry(l, all[p - 1]),
             });
           }
         });
     });
+    // The finishing pass cuts the wall to size at full depth.
+    if (first > r) {
+      for (const loop of finishWall) {
+        paths.push({
+          points: loop,
+          closed: true,
+          depthMm,
+          stage: base + 9.9e6,
+          singlePass: true,
+          cutSide: 'inside',
+          finish: true,
+        });
+      }
+    }
+  }
+  // Lead-in points: the contour of the shape whose start lies nearest to the point takes it; it
+  // starts at the point of the contour nearest to the lead-in point unless a start was chosen.
+  for (const [key, points] of Object.entries(options.leadPoints ?? {})) {
+    const at = points[0];
+    if (!at) continue;
+    const own = paths.filter((p) => p.region === Number(key) && p.closed && !p.finish);
+    const pick = own.reduce<ArtworkPath | undefined>((best, p) => {
+      const d = (q: ArtworkPath) => Math.hypot(q.points[0]![0] - at[0], q.points[0]![1] - at[1]);
+      return !best || d(p) < d(best) ? p : best;
+    }, undefined);
+    if (!pick) continue;
+    if (!pick.fixedStart) {
+      const turned = startLoopAt(pick.points, at);
+      if (pick.tabs) {
+        const length = pathLength(pick.points);
+        const s = arcPositionOf(pick.points, at);
+        pick.tabs = pick.tabs.map(([a, b]): [number, number] => {
+          const from = (((a - s) % length) + length) % length;
+          return [from, from + (b - a)];
+        });
+      }
+      pick.points = turned;
+      pick.fixedStart = true;
+    }
+    pick.leadFrom = [at[0], at[1]];
   }
   return { paths, diagnostics };
 }
@@ -697,7 +816,9 @@ export function artworkToolpaths(
 /**
  * Tab intervals along a held contour (arc length from its start, mm): where the operator put
  * them (any number, the count does not apply), else `count` evenly spaced. The raised stretch is
- * the bridge plus the tool width (the tool eats a radius at each end).
+ * the bridge plus the tool width (the tool eats a radius at each end, Estlcam
+ * `Anbindungsliste`). A tab may lie across the start of the contour: its interval then starts
+ * inside the contour and ends past its length. Tabs that overlap an earlier one are dropped.
  */
 function tabIntervals(
   loop: Pt[],
@@ -707,26 +828,23 @@ function tabIntervals(
 ): [number, number][] {
   const length = pathLength(loop);
   const span = tabs.widthMm + tool.diameterMm;
-  const intervals: [number, number][] = [];
-  if (chosen?.length) {
-    if (length < span) return [];
-    // Tabs where the operator put them, kept inside the contour and apart from each other.
-    const centres = chosen
-      .map((p) => arcPositionOf(loop, p))
-      .map((c) => Math.min(Math.max(c, span / 2), length - span / 2))
-      .sort((a, b) => a - b);
-    for (const c of centres) {
-      const last = intervals[intervals.length - 1];
-      if (last && c - span / 2 < last[1]) continue;
-      intervals.push([c - span / 2, c + span / 2]);
-    }
-    return intervals;
-  }
+  if (length < span) return [];
   const count = Math.min(tabs.count, Math.floor((0.6 * length) / span));
-  for (let i = 0; i < count; i++) {
-    const c = ((i + 0.5) / count) * length;
-    intervals.push([c - span / 2, c + span / 2]);
+  const centres = chosen?.length
+    ? chosen.map((p) => arcPositionOf(loop, p))
+    : Array.from({ length: count }, (_, i) => ((i + 0.5) / count) * length);
+  const intervals: [number, number][] = [];
+  for (const c of centres
+    .map((c) => (((c - span / 2) % length) + length) % length)
+    .sort((a, b) => a - b)) {
+    const last = intervals[intervals.length - 1];
+    if (last && c < last[1] + 1e-6) continue;
+    intervals.push([c, c + span]);
   }
+  // The last tab may run past the start into the first one.
+  const first = intervals[0];
+  const last = intervals[intervals.length - 1];
+  if (intervals.length > 1 && last![1] - length > first![0] - 1e-6) intervals.pop();
   return intervals;
 }
 
@@ -768,7 +886,8 @@ export function artworkTabMarks(
         options.tool,
         options.tabPoints?.[region.index],
       )) {
-        const [x, y] = pointAtLength(loop, (a + b) / 2);
+        const length = pathLength(loop);
+        const [x, y] = pointAtLength(loop, ((a + b) / 2) % length);
         marks.push({ region: region.index, x, y });
       }
     }
@@ -776,8 +895,65 @@ export function artworkTabMarks(
   return marks;
 }
 
-/** Cutting order: all engraving first, then per part its holes, then its outside. */
+/** Estlcam "Automatic → Create tabs": target distance and the allowed number per contour. */
+export interface AutoTabSettings {
+  distanceMm: number;
+  minCount: number;
+  maxCount: number;
+}
+
+/**
+ * Tab points as Estlcam's automatic tabs place them (`Autoanbindung`): per held contour the
+ * spacing is the target distance, at least five tool diameters; the count is the contour length
+ * over that spacing, clamped to the limits and rounded; tab i sits at (i + 0.5) / count of the
+ * length from the contour start. Only parts and cut-outs among `shapes` get tabs.
+ */
+export function autoTabPoints(
+  geometry: ArtworkGeometry,
+  options: Pick<ArtworkCutOptions, 'tool' | 'modes' | 'defaultMode' | 'startPoints'>,
+  shapes: readonly number[],
+  settings: AutoTabSettings,
+): Record<number, Pt[]> {
+  const out: Record<number, Pt[]> = {};
+  if (options.tool.type === 'v-bit') return out;
+  const r = options.tool.diameterMm / 2;
+  const spacing = Math.max(settings.distanceMm, 5 * options.tool.diameterMm);
+  for (const region of geometry.regions) {
+    if (!shapes.includes(region.index)) continue;
+    const mode = options.modes[region.index] ?? options.defaultMode;
+    if (!THROUGH_MODES.includes(mode)) continue;
+    const outer = region.loops[0];
+    if (!outer) continue;
+    const points: Pt[] = [];
+    for (const raw of offsetLoop(outer, mode === 'cutout' ? -r : r)) {
+      const loop = startLoopAt(raw, options.startPoints?.[region.index]?.[0]);
+      const length = pathLength(loop);
+      const count = Math.round(
+        Math.min(Math.max(length / spacing, settings.minCount), settings.maxCount),
+      );
+      for (let i = 0; i < count; i++) {
+        const [x, y] = pointAtLength(loop, ((i + 0.5) / count) * length);
+        points.push([Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000]);
+      }
+    }
+    out[region.index] = points;
+  }
+  return out;
+}
+
+/** The innermost ring (`l` 0) of each depth enters on a ramp, from the depth cleared before. */
+const entry = (
+  l: number,
+  above: number | undefined,
+): Pick<ArtworkPath, 'entryRamp' | 'rampFromMm'> =>
+  l === 0 ? { entryRamp: true, ...(above !== undefined ? { rampFromMm: above } : {}) } : {};
+
+/**
+ * Cutting order as in Estlcam: all engraving first, then the holes of every part, then the
+ * contours that release a piece (part outsides, cut-outs), inner ones first.
+ */
 const PART_STAGE = 1e12;
+const RELEASE_STAGE = 1e14;
 
 /** Parts, their holes and cut-outs: through the stock, holes before the outer contour, tabs. */
 function cutOut(
@@ -815,43 +991,68 @@ function cutOut(
   const rank =
     listed >= 0 ? listed : (options.partOrder?.length ?? 0) + inner * 2000 + region.index;
   const stage = PART_STAGE + (rank + 1) * 1e7;
+  const releaseStage = RELEASE_STAGE + (rank + 1) * 1e7;
   const thickness = options.stockThicknessMm ?? through;
   const tabs = tabsFor(region, options) ?? { count: 0, widthMm: 0, heightMm: 0 };
-  const tabTop = thickness - tabs.heightMm;
+  // Estlcam measures the tab height from the final depth of the cut (`Z_Anbindung`).
+  const tabTop = through - tabs.heightMm;
   /** Placed tabs count even when the part's tab count is 0. */
   const held = tabs.count > 0 || Boolean(options.tabPoints?.[region.index]?.length);
   if (held && (tabs.heightMm <= 0 || tabTop <= 0)) {
     diagnostics.push({
       severity: 'error',
       code: 'TAB_HEIGHT_INVALID',
-      message: `Tab height ${fmt(tabs.heightMm)} mm must be above 0 and below the stock thickness ${fmt(thickness)} mm`,
+      message: `Tab height ${fmt(tabs.heightMm)} mm must be above 0 and below the cut depth ${fmt(through)} mm (stock ${fmt(thickness)} mm plus the cut into the spoilboard)`,
       region: region.index,
     });
     return;
   }
-  const withTabs = (loop: Pt[]): Pick<ArtworkPath, 'tabs' | 'tabTopDepthMm'> => {
+  const withTabs = (loop: Pt[]): Pick<ArtworkPath, 'tabs' | 'tabTopDepthMm' | 'tabRound'> => {
     const intervals = tabIntervals(loop, tabs, tool, options.tabPoints?.[region.index]);
-    return intervals.length ? { tabs: intervals, tabTopDepthMm: tabTop } : {};
+    if (!intervals.length) return {};
+    return { tabs: intervals, tabTopDepthMm: tabTop, ...(tabs.round ? { tabRound: true } : {}) };
   };
-  const contour = (raw: Pt[], order: number, holds: boolean, cutSide: 'outside' | 'inside') => {
-    const loop = startLoopAt(raw, options.startPoints?.[region.index]?.[0]);
+  const start = options.startPoints?.[region.index]?.[0];
+  const contour = (
+    raw: Pt[],
+    order: number,
+    holds: boolean,
+    cutSide: 'outside' | 'inside',
+    releases = holds,
+    finishing = false,
+  ) => {
+    const loop = startLoopAt(raw, start);
     paths.push({
       cutSide,
       points: loop,
       closed: true,
       depthMm: through,
-      stage: stage + order,
-      singlePass: false,
+      stage: (releases ? releaseStage : stage) + order + (finishing ? 1 : 0),
+      singlePass: finishing,
       through: true,
+      region: region.index,
+      ...(finishing ? { finish: true } : {}),
+      ...(start ? { fixedStart: true } : {}),
       ...(holds ? withTabs(loop) : {}),
     });
   };
 
   const [outer, ...holes] = region.loops;
   if (!outer) return;
+  const allowance = finishFor(region, options);
+  /**
+   * The contours of the tool path around `loop` (outside: `sign` 1, inside: −1): with a
+   * finishing allowance first the roughing contour, then the finishing contour at size.
+   */
+  const walls = (loop: Pt[], sign: 1 | -1): { rough: Pt[][]; finish: Pt[][] } => {
+    const exact = offsetLoop(loop, sign * r);
+    if (allowance <= 0 || !exact.length) return { rough: exact, finish: [] };
+    const rough = offsetLoop(loop, sign * (r + allowance));
+    return rough.length ? { rough, finish: exact } : { rough: exact, finish: [] };
+  };
 
   if (mode === 'cutout') {
-    const inside = offsetLoop(outer, -r);
+    const { rough: inside, finish } = walls(outer, -1);
     if (!inside.length) {
       diagnostics.push({
         severity: 'warning',
@@ -862,6 +1063,7 @@ function cutOut(
       return;
     }
     inside.forEach((loop) => contour(loop, 1, true, 'inside'));
+    finish.forEach((loop) => contour(loop, 1, true, 'inside', true, true));
     if (!held) {
       diagnostics.push({
         severity: 'warning',
@@ -877,9 +1079,10 @@ function cutOut(
   holes.forEach((hole, h) => {
     const order = 1 + h * 1e5;
     if (mode === 'part-open') {
-      const inside = offsetLoop(hole, -r);
+      const { rough: inside, finish } = walls(hole, -1);
       if (inside.length) {
         inside.forEach((loop) => contour(loop, order, false, 'inside'));
+        finish.forEach((loop) => contour(loop, order, false, 'inside', false, true));
         diagnostics.push({
           severity: 'warning',
           code: 'LOOSE_PIECE',
@@ -892,7 +1095,9 @@ function cutOut(
       // Mill the hole out completely, from the centre outwards, pass by pass.
       const step = Math.max(0.05, (tool.diameterMm * options.stepoverPercent) / 100);
       const levels: Pt[][][] = [];
-      for (let d = r; levels.length < 10_000; d += step) {
+      const finish = allowance > 0 ? offsetLoop(hole, -r) : [];
+      const first = finish.length && offsetLoop(hole, -(r + allowance)).length ? r + allowance : r;
+      for (let d = first; levels.length < 10_000; d += step) {
         const loops = offsetLoop(hole, -d);
         if (!loops.length) break;
         levels.push(loops);
@@ -901,12 +1106,7 @@ function cutOut(
         // The outermost ring is the edge of the area the tool centre may roam: inside it the tool
         // only removes waste of this hole.
         const area = { id: region.index * 1000 + h, loops: levels[0]! };
-        const passes: number[] = [];
-        for (let z = options.depthPerPassMm; z < through - 1e-9; z += options.depthPerPassMm) {
-          passes.push(z);
-        }
-        passes.push(through);
-        passes.forEach((depth, p) => {
+        depthLevels(options.depthPerPassMm, through).forEach((depth, p, all) => {
           levels
             .slice()
             .reverse()
@@ -920,10 +1120,26 @@ function cutOut(
                   singlePass: true,
                   through: true,
                   clearArea: area,
+                  ...entry(l, all[p - 1]),
                 });
               }
             });
         });
+        if (first > r) {
+          for (const loop of finish) {
+            paths.push({
+              points: startLoopAt(loop, start),
+              closed: true,
+              depthMm: through,
+              stage: stage + order + 99_000,
+              singlePass: true,
+              through: true,
+              cutSide: 'inside',
+              finish: true,
+              ...(start ? { fixedStart: true } : {}),
+            });
+          }
+        }
         return;
       }
     }
@@ -949,8 +1165,9 @@ function cutOut(
   });
 
   // Then the outside, with the tool outside the edge.
-  const outside = offsetLoop(outer, r);
+  const { rough: outside, finish: outsideFinish } = walls(outer, 1);
   outside.forEach((loop) => contour(loop, 5e6, true, 'outside'));
+  outsideFinish.forEach((loop) => contour(loop, 5e6, true, 'outside', true, true));
   if (!held) {
     diagnostics.push({
       severity: 'warning',

@@ -55,6 +55,7 @@ export const RegionModeSchema = z.enum([
   'pocket',
   'vcarve',
   'skip',
+  'island',
   'part',
   'part-open',
   'cutout',
@@ -140,6 +141,8 @@ export const OperationSchema = z.discriminatedUnion('type', [
           dxMm: z.number().min(-1000).max(1000),
           dyMm: z.number().min(-1000).max(1000),
           rotateDeg: z.number().min(-360).max(360),
+          mirror: z.boolean().optional(),
+          scale: z.number().min(0.01).max(100).optional(),
         }),
       )
       .default({}),
@@ -147,6 +150,11 @@ export const OperationSchema = z.discriminatedUnion('type', [
     startPoints: z
       .record(z.string(), z.array(z.tuple([z.number(), z.number()])).max(1))
       .default({}),
+    /**
+     * Lead-in point per shape index (Estlcam "Anfahrpunkt"): the tool goes down there and cuts
+     * straight to the start of the contour. One point in drawing coordinates.
+     */
+    leadPoints: z.record(z.string(), z.array(z.tuple([z.number(), z.number()])).max(1)).default({}),
     /** Tab centres placed by hand, by shape index: points in drawing coordinates (mm, Y up). */
     tabPoints: z.record(z.string(), z.array(z.tuple([z.number(), z.number()])).max(50)).default({}),
     stepoverPercent: z.number().min(10).max(90).default(40),
@@ -156,8 +164,10 @@ export const OperationSchema = z.discriminatedUnion('type', [
         count: z.number().int().min(0).max(20).default(3),
         widthMm: positiveMm.max(50).default(6),
         heightMm: positiveMm.max(50).default(3),
+        /** Rounded tabs (Estlcam): the tool rises and falls along a cosine over the tab. */
+        round: z.boolean().default(false),
       })
-      .default({ count: 3, widthMm: 6, heightMm: 3 }),
+      .default({ count: 3, widthMm: 6, heightMm: 3, round: false }),
     /**
      * Depth per shape index (engraving modes; V-carve: the depth cap), for objects that do not use
      * `depthMm`. A copy without one uses its source shape's.
@@ -171,9 +181,17 @@ export const OperationSchema = z.discriminatedUnion('type', [
           count: z.number().int().min(0).max(20).optional(),
           widthMm: positiveMm.max(50).optional(),
           heightMm: positiveMm.max(50).optional(),
+          round: z.boolean().optional(),
         }),
       )
       .default({}),
+    /**
+     * Finishing allowance (Estlcam "Schlichten"): walls of parts, cut-outs, holes and pockets are
+     * roughed this far from the line, then cut to size in one pass at full depth. 0 = off.
+     */
+    finishMm: z.number().min(0).max(3).default(0),
+    /** Finishing allowance per shape index; missing ones use `finishMm`. */
+    regionFinishMm: z.record(z.string(), z.number().min(0).max(3)).default({}),
     /** How far parts are cut into the spoilboard (capped by its cut-through allowance). */
     overcutMm: z.number().min(0).max(3).default(0.5),
     placement: PlacementSchema.default({ anchor: 'center' }),
@@ -228,9 +246,15 @@ export const MachiningSpecSchema = z.object({
     direction: z.enum(['as-drawn', 'climb', 'conventional']).default('as-drawn'),
     /**
      * Length along a closed contour over which the tool ramps down to the next depth instead of
-     * plunging straight. 0 plunges straight. Open paths, tabs and drilling always plunge.
+     * plunging straight. 0 plunges straight. Pockets and holes enter on the ramp round their innermost ring; a ramp never runs over a tab. Open paths and drilling plunge.
      */
     rampMm: z.number().min(0).max(100).default(0),
+    /**
+     * Plunge angle of the ramp (Estlcam "Eintauchwinkel"): the ramp is as long as the depth step
+     * over the tangent of this angle, at most one lap of the contour. Replaces `rampMm` when above
+     * 0.
+     */
+    rampAngleDeg: z.number().min(0).max(90).default(0),
     /** Straight approach on the waste side before cutting a closed contour; 0 plunges on the line. */
     leadInMm: z.number().min(0).max(50).default(0),
     /** Full circles (contours of circles) as one G2 or G3 arc instead of short lines. */
