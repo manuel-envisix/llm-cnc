@@ -1,6 +1,12 @@
 import { hasErrors, interpret } from '@envisix/gcode';
 import { describe, expect, it } from 'vitest';
-import { artworkGeometry, artworkToolpaths, autoTabPoints, startLoopAt } from './artwork.ts';
+import {
+  artworkGeometry,
+  artworkToolpaths,
+  autoTabPoints,
+  layoutGeometry,
+  startLoopAt,
+} from './artwork.ts';
 import { generateJob } from './generate.ts';
 import { depthLevels, loopFrom, pathLength } from './offset.ts';
 import type { MachiningSpecInput } from './spec.ts';
@@ -375,5 +381,40 @@ describe('ramped entry into pockets and tabbed contours', () => {
       );
       expect(below).toEqual([]);
     }
+  });
+});
+
+describe('islands (Insel)', () => {
+  // Shape 0: a 40 mm square; shape 1: a 10 mm square in its middle, a separate shape.
+  const geo = layoutGeometry(
+    artworkGeometry(`<svg>${square(0, 0, 40)}</svg>`, 40),
+    [
+      {
+        points: [
+          [15, 15],
+          [25, 15],
+          [25, 25],
+          [15, 25],
+        ],
+      },
+    ],
+    {},
+  );
+  const options = (modes: ('pocket' | 'island' | 'skip')[]) => ({
+    tool: flat3,
+    depthMm: 2,
+    depthPerPassMm: 3,
+    stepoverPercent: 40,
+    modes,
+    defaultMode: 'pocket' as const,
+  });
+  const crosses = (paths: { points: [number, number][] }[]) =>
+    paths.some((p) => p.points.some(([x, y]) => x > 15 && x < 25 && y > 15 && y < 25));
+
+  it('leaves an island standing inside the pocket around it', () => {
+    expect(crosses(artworkToolpaths(geo, options(['pocket', 'skip'])).paths)).toBe(true);
+    const { paths } = artworkToolpaths(geo, options(['pocket', 'island']));
+    expect(paths.length).toBeGreaterThan(0);
+    expect(crosses(paths)).toBe(false);
   });
 });

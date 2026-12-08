@@ -34,12 +34,13 @@ import { svgToPolylines } from './svg.ts';
  * of the distance to the outline (offset curves for arbitrary shapes with holes).
  */
 export type RegionMode =
-  'outline' | 'pocket' | 'vcarve' | 'skip' | 'part' | 'part-open' | 'cutout' | 'drill';
+  'outline' | 'pocket' | 'vcarve' | 'skip' | 'part' | 'part-open' | 'cutout' | 'drill' | 'island';
 export const REGION_MODES = [
   'outline',
   'pocket',
   'vcarve',
   'skip',
+  'island',
   'part',
   'part-open',
   'cutout',
@@ -570,6 +571,19 @@ export function artworkToolpaths(
   const vbit = tool.type === 'v-bit' && Boolean(tool.angleDeg);
   const r = tool.diameterMm / 2;
 
+  /** Islands (Estlcam "Insel"): shapes that stay standing inside the pocket around them. */
+  const islands = geometry.regions.filter(
+    (r) => (options.modes[r.index] ?? options.defaultMode) === 'island',
+  );
+  const withIslands = (region: ArtworkRegion): Pt[][] => {
+    const outer = region.loops[0];
+    if (!outer || !islands.length) return region.loops;
+    const inside = islands.filter(
+      (i) => i.index !== region.index && i.loops[0] && pointInPolygon(i.loops[0][0]!, outer),
+    );
+    return inside.length ? [...region.loops, ...inside.flatMap((i) => i.loops)] : region.loops;
+  };
+
   geometry.lines.forEach((line) =>
     paths.push({
       points: line,
@@ -584,7 +598,8 @@ export function artworkToolpaths(
     // Each shape may have its own depth (per object, like a CAM object's milling depth).
     const depthMm = depthFor(region, options);
     const base = (region.index + 1) * 1e7;
-    if (mode === 'skip') continue;
+    // An island is not cut; it stays standing inside the pocket around it (Estlcam "Insel").
+    if (mode === 'skip' || mode === 'island') continue;
     if (THROUGH_MODES.includes(mode)) {
       cutOut(region, mode, options, paths, diagnostics);
       continue;
@@ -647,7 +662,7 @@ export function artworkToolpaths(
       // V-carve (pocket with a V-bit = V-carve capped at the pocket depth).
       const k = vSlope(tool);
       const tip = tool.tipDiameterMm ?? 0;
-      const field = regionField(region.loops, cellSize(region, 0.04));
+      const field = regionField(withIslands(region), cellSize(region, 0.04));
       // Level spacing keeps the ridges between neighbouring passes below ~0.05 mm.
       const step = Math.min(0.25, Math.max(field.cell, 2 * k * 0.05));
       // Beyond the depth cap the bit clears a flat bottom: there the spacing only has to keep the
@@ -682,7 +697,10 @@ export function artworkToolpaths(
       continue;
     }
     // Pocket with a flat end mill: offset contours from the inside out, per depth pass.
-    const field = regionField(region.loops, cellSize(region, Math.max(0.03, tool.diameterMm / 40)));
+    const field = regionField(
+      withIslands(region),
+      cellSize(region, Math.max(0.03, tool.diameterMm / 40)),
+    );
     const step = Math.max(field.cell, (tool.diameterMm * options.stepoverPercent) / 100);
     const allowance = finishFor(region, options);
     const finishWall = allowance > 0 ? (levelLoops(field, [r])[0] ?? []) : [];

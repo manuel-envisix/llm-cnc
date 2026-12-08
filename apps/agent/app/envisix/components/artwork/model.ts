@@ -6,11 +6,18 @@ export type Mode =
   | 'part'
   | 'part-open'
   | 'cutout'
-  | 'drill';
+  | 'drill'
+  | 'island';
 /** Modes that cut through the stock (need a spoilboard). */
 export const THROUGH: readonly Mode[] = ['part', 'part-open', 'cutout'];
 export const ENGRAVE_MODES: readonly Mode[] = ['outline', 'pocket', 'vcarve', 'drill', 'skip'];
-export const ALL_MODES: readonly Mode[] = ['part', 'part-open', 'cutout', ...ENGRAVE_MODES];
+export const ALL_MODES: readonly Mode[] = [
+  'part',
+  'part-open',
+  'cutout',
+  ...ENGRAVE_MODES,
+  'island',
+];
 
 export interface Tabs {
   count: number;
@@ -124,6 +131,7 @@ export const MODE_LABEL: Record<Mode, string> = {
   'part-open': 'Part, holes as contour',
   cutout: 'Cut-out',
   drill: 'Drill',
+  island: 'Island',
 };
 export const MODE_HINT: Record<Mode, string> = {
   outline: 'Tool centre follows the line',
@@ -134,5 +142,6 @@ export const MODE_HINT: Record<Mode, string> = {
   'part-open': 'Cut out with tabs; holes only along their edge (faster, the waste falls out)',
   cutout: 'Removed from the stock: cut inside the edge, with tabs',
   drill: 'Round hole of the tool diameter at the centre of the shape, in pecks',
+  island: 'Not cut: stays standing inside the pocket around it',
 };
 

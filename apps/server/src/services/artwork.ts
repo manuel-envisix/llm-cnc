@@ -282,7 +282,7 @@ export class ArtworkService {
     return geometry.regions
       .filter((r) => {
         const m = modes[r.index]!;
-        if (m === 'skip' || THROUGH_MODES.includes(m)) return false;
+        if (m === 'skip' || m === 'island' || THROUGH_MODES.includes(m)) return false;
         return (
           own[r.index] === undefined && (r.copyOf === undefined || own[r.copyOf] === undefined)
         );
@@ -292,7 +292,7 @@ export class ArtworkService {
 
   /** Only engraving modes need an engraving depth; parts go through the stock. */
   needsDepth(modes: readonly RegionMode[]): boolean {
-    return modes.some((m) => m !== 'skip' && !THROUGH_MODES.includes(m));
+    return modes.some((m) => m !== 'skip' && m !== 'island' && !THROUGH_MODES.includes(m));
   }
 
   /** Suggested mode per shape: DXF shapes are parts; images follow the shape analysis. */
@@ -568,7 +568,10 @@ export class ArtworkService {
    * mill is cut as two jobs (ADR-0005: no tool change inside a job).
    */
   groupModes(modes: readonly RegionMode[], group: ToolGroup): RegionMode[] {
-    return modes.map((m) => ((m === 'vcarve') === (group === 'vcarve') ? m : 'skip'));
+    // Islands stay in both jobs: they keep pockets of either tool from clearing them.
+    return modes.map((m) =>
+      m === 'island' || (m === 'vcarve') === (group === 'vcarve') ? m : 'skip',
+    );
   }
 
   /**
@@ -578,7 +581,7 @@ export class ArtworkService {
    */
   toolPlan(modes: readonly RegionMode[], tool: ArtworkTool) {
     const vbit = modes.filter((m) => m === 'vcarve').length;
-    const flat = modes.filter((m) => m !== 'vcarve' && m !== 'skip').length;
+    const flat = modes.filter((m) => m !== 'vcarve' && m !== 'skip' && m !== 'island').length;
     return {
       installed: isVbit(tool) ? ('v-bit' as const) : ('flat' as const),
       vbitShapes: vbit,
@@ -639,7 +642,7 @@ export class ArtworkService {
         ownTabs[index] ?? (region.copyOf !== undefined ? ownTabs[region.copyOf] : undefined);
       return {
         depthMm:
-          mode === 'skip'
+          mode === 'skip' || mode === 'island'
             ? null
             : through
               ? throughDepth === null
@@ -647,7 +650,7 @@ export class ArtworkService {
                 : r2(throughDepth)
               : (own ?? depth),
         depthSource:
-          mode === 'skip'
+          mode === 'skip' || mode === 'island'
             ? ('none' as const)
             : through
               ? ('through' as const)

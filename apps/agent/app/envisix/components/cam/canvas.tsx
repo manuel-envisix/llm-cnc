@@ -31,7 +31,7 @@ export const STATE_COLOUR = {
 export type ObjectState = 'none' | 'missing' | 'engrave' | 'through';
 
 export function objectState(s: Shape): ObjectState {
-  if (s.mode === 'skip') return 'none';
+  if (s.mode === 'skip' || s.mode === 'island') return 'none';
   if (s.depthSource === 'missing' || s.depthMm === null) return 'missing';
   return THROUGH.includes(s.mode) ? 'through' : 'engrave';
 }

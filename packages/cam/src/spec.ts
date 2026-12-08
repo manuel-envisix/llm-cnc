@@ -55,6 +55,7 @@ export const RegionModeSchema = z.enum([
   'pocket',
   'vcarve',
   'skip',
+  'island',
   'part',
   'part-open',
   'cutout',

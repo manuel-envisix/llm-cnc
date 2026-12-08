@@ -417,11 +417,11 @@ export const PALETTE: readonly PaletteTool[] = [
     id: 'island',
     label: 'Island',
     estlcam: 'Insel',
-    hint: 'Leave a contour standing inside a pocket.',
+    hint: 'The selected contours stay standing inside the pocket around them; they are not cut.',
     icon: Layers,
     hotkey: 'I',
     kind: 'apply',
-    status: 'planned',
+    mode: 'island',
   }),
 ];
 
