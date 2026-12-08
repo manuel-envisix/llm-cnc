@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '@/envisix/lib/api';
 import { useStore } from '@/envisix/state/store';
 import { mergeGeometry } from '@/envisix/components/artwork/cutting-controls';
-import type { Artwork, Mode, ShapeSettings } from '@/envisix/components/artwork/model';
+import type { AddedShape, Artwork, Mode, ShapeSettings } from '@/envisix/components/artwork/model';
 
 /** What one undo step restores: operations, per-object settings, placed tabs and copies. */
 interface Snapshot {
@@ -10,7 +10,7 @@ interface Snapshot {
   modes: Mode[];
   settings: Record<string, ShapeSettings>;
   tabPoints: Record<string, [number, number][]>;
-  copies: number[];
+  copies: AddedShape[];
   layout: Artwork['layout'];
 }
 

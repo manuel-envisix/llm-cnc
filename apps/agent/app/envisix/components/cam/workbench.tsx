@@ -9,6 +9,7 @@ import { PlaceShapes } from '@/envisix/components/artwork/cutting-controls';
 import { useToolpath } from '@/envisix/components/artwork/toolpath-view';
 import { useImageOpen } from '@/envisix/components/artwork/use-image-open';
 import { CamCanvas } from '@/envisix/components/cam/canvas';
+import { useDrawTools } from '@/envisix/components/cam/draw-tools';
 import { EditPanel, type WorkArea } from '@/envisix/components/cam/edit-panel';
 import { useCamHotkeys } from '@/envisix/components/cam/hotkeys';
 import { JobPanel, jobBlocked } from '@/envisix/components/cam/job-panel';
@@ -55,6 +56,15 @@ export function CamWorkbench() {
   const [grid, setGrid] = useState(0);
   const toolpath = useToolpath(model.revisionId, showPath, data);
   const active = toolById(activeId);
+  const draw = useDrawTools({
+    data,
+    tool: active,
+    selection,
+    onCommit: async (change, select) => {
+      await edit(change);
+      if (select) setSelection(new Set(select));
+    },
+  });
 
   // A new drawing starts with nothing selected and the Select tool.
   const artworkId = data?.artworkId ?? null;
@@ -99,6 +109,7 @@ export function CamWorkbench() {
     if (!data.shapes.some((s) => THROUGH.includes(s.mode))) d.tabs = 'Make a part or cutout first.';
     if (selection.size === 0) d.pocket = 'Select contours first.';
     if (!model.revisionId) d.preview = 'Create the job first.';
+    if (selection.size === 0) d.stamp = 'Select objects first.';
     return d;
   }, [data, vbit, model.revisionId, selection.size]);
 
@@ -122,13 +133,6 @@ export function CamWorkbench() {
         return setArrange((v) => !v);
       case 'filter':
         return setFilter(t.id);
-      case 'auto':
-        if (data && t.mode)
-          setModes(
-            data.shapes.filter((s) => s.mode === 'skip').map((s) => s.index),
-            t.mode,
-          );
-        return;
       case 'apply':
         if (t.mode) setModes([...selection], t.mode);
         return;
@@ -198,8 +202,9 @@ export function CamWorkbench() {
   };
 
   /** A click with Tabs, Start point or Zero point. */
-  const placeAt = (x: number, y: number) => {
-    if (!data) return;
+  const placeAt = (x: number, y: number, right = false) => {
+    if (!data || draw.point(x, y, right)) return;
+    if (right) return;
     if (activeId === 'zero') {
       setActiveId('select');
       setMainId('select');
@@ -261,6 +266,7 @@ export function CamWorkbench() {
 
   const escape = () => {
     if (jobOpen) return setJobOpen(false);
+    if (draw.cancel()) return;
     if (activeId !== 'select') {
       setActiveId('select');
       setMainId('select');
@@ -273,8 +279,11 @@ export function CamWorkbench() {
     onSelectAll: () =>
       data && setSelection(new Set(data.shapes.filter((s) => s.mode !== 'skip').map((s) => s.index))),
     onRemove: () => setModes([...selection], 'skip'),
-    onUndo: () => void undo(),
+    onUndo: () => {
+      if (!draw.back()) void undo();
+    },
     onRedo: () => void redo(),
+    onEnter: draw.close,
   });
 
   if (missing || !data) {
@@ -381,6 +390,8 @@ export function CamWorkbench() {
           onTabMove={moveTab}
           onBox={boxSelect}
           workArea={areaRect}
+          onCursor={draw.cursor}
+          overlay={draw.overlay}
         />
 
         {/* Status line under the zoom buttons. */}
@@ -391,13 +402,14 @@ export function CamWorkbench() {
         >
           <span className="font-semibold">{active.label}:</span>
           <span className="truncate text-muted-foreground">
-            {hovered
+            {draw.status ??
+              (hovered
               ? `${hovered.label}, ${hovered.mode === 'skip' ? 'no operation' : MODE_LABEL[hovered.mode]}${
                   active.kind === 'assign' && active.mode && active.mode !== hovered.mode
                     ? `. Click: ${MODE_LABEL[active.mode]}`
                     : ''
                 }`
-              : active.hint}
+              : active.hint)}
           </span>
           {activeId !== 'select' && (
             <button
@@ -453,6 +465,7 @@ export function CamWorkbench() {
 
         {/* Bottom right: move panel and the properties of the selection. */}
         <div className="pointer-events-none absolute bottom-2 right-2 flex flex-col items-end gap-2">
+          {draw.stampPanel}
           {arrange && (
             <section className={cn(CARD, 'w-[30rem] p-2')} aria-label="Move, turn, copy">
               <div className="mb-1 flex items-center">

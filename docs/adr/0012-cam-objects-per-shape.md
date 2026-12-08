@@ -54,3 +54,24 @@ tool row above the drawing, and contour colours that show the state of each obje
   removes it and a drag moves it. Removing the last tab sets the part's count to 0.
 - The page reports the selection and the active tool to the agent (`set_ui_context`, read by
   `view_screen`), and `select_cam_objects` lets the agent select shapes on the page.
+
+## Amendment, 2026-12-08: Auto and Manual as in Estlcam, drawn contours, stamping
+
+The analysis in `estlcam_rea/tool-mode-ui-map.md` and `estlcam_rea/manual-contours.md` showed
+that Estlcam's gear and hand are two ways to build a contour, not "all at once" and "one click".
+
+- Auto (gear) recognises the contour under the pointer: it lights up, a click gives it the
+  operation of the main tool, a box gives it to every contour inside. Giving every contour its
+  suggested operation stays in the edit panel.
+- Manual (hand) draws a new contour along the drawing. A click sets the start, the page then
+  suggests the way along the drawing lines from the last point to the pointer (shortest way, at
+  most five times the straight distance, lines that end on another line connect there). A left
+  click takes the suggestion, a right click a straight line. Back at the start the contour
+  closes; Enter closes it straight, Backspace takes back a step, Escape drops it.
+- A drawn contour is an added shape: `copies` on `update_artwork` takes a shape index (a copy)
+  or `{points}` (a closed contour in drawing millimetres). Both get index N + k, so undo, modes,
+  settings and placement work the same for both. The page receives the open lines of the drawing
+  (`lines`) and every shape's placement pivot for this.
+- Stamp (Stempeln) puts a copy of the selection at every click, centred on the pointer and turned
+  by the stamp angle; the angle adds up from stamp to stamp, as in Estlcam. Each copy is a
+  `copies` entry with a placement.

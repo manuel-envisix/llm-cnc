@@ -1,0 +1,323 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { AddedShape, Artwork, Mode } from '@/envisix/components/artwork/model';
+import { NumberField } from '@/envisix/components/cam/number-field';
+import type { PaletteTool } from '@/envisix/components/cam/operations';
+import {
+  buildGraph,
+  closes,
+  enclosedArea,
+  route,
+  snap,
+  type Pt,
+  type Snap,
+} from '@/envisix/components/cam/trace';
+import { cn } from '@/envisix/lib/utils';
+
+/** Snap distance on screen, in pixels. */
+const SNAP_PX = 8;
+const STROKE = { vectorEffect: 'non-scaling-stroke' as const, fill: 'none', pointerEvents: 'none' as const };
+const r2 = (v: number) => Math.round(v * 100) / 100;
+const pathOf = (pts: readonly Pt[], close = false) =>
+  pts.length ? `M${pts.map(([x, y]) => `${x},${y}`).join('L')}${close ? 'Z' : ''}` : '';
+
+interface Trace {
+  points: Pt[];
+  /** Point count and snap before every step, for Backspace. */
+  steps: { count: number; last: Snap | null }[];
+  /** Where the last point sits on the drawing (null: a free point). */
+  last: Snap | null;
+}
+
+export interface DrawChange extends Record<string, unknown> {
+  copies: AddedShape[];
+  layout?: Artwork['layout'];
+  modes?: Record<string, Mode>;
+}
+
+/**
+ * Manual contours (trace tools) and stamping: pointer state, the preview drawn over the
+ * objects, and what a click commits.
+ */
+export function useDrawTools({
+  data,
+  tool,
+  selection,
+  onCommit,
+}: {
+  data: Artwork | null;
+  tool: PaletteTool;
+  selection: ReadonlySet<number>;
+  /** Saves the added shapes and selects `select` (null: the selection stays). */
+  onCommit(change: DrawChange, select: number[] | null): Promise<void>;
+}) {
+  const [cursor, setCursor] = useState<Pt | null>(null);
+  const [mmPerPx, setMmPerPx] = useState(0.1);
+  const [trace, setTrace] = useState<Trace | null>(null);
+  const [stampAngle, setStampAngle] = useState(0);
+  const [turned, setTurned] = useState(0);
+  const [note, setNote] = useState<string | null>(null);
+  const tracing = tool.kind === 'trace';
+  const stamping = tool.kind === 'stamp';
+
+  // Another tool or drawing drops the unfinished contour and the stamp turn (Estlcam resets both
+  // when the main tool changes).
+  useEffect(() => {
+    setTrace(null);
+    setTurned(0);
+    setNote(null);
+  }, [tool.id, data?.artworkId]);
+  useEffect(() => setTurned(0), [selection]);
+
+  const graph = useMemo(() => {
+    if (!data || !tracing) return null;
+    return buildGraph([...data.shapes.flatMap((s) => s.loops), ...(data.lines ?? [])]);
+  }, [data, tracing]);
+
+  const tol = SNAP_PX * mmPerPx;
+  const snapped = useMemo(
+    () => (graph && cursor ? snap(graph, cursor, tol) : null),
+    [graph, cursor, tol],
+  );
+  const target: Pt | null = snapped?.at ?? cursor;
+  const suggestion = useMemo(
+    () => (graph && trace?.last && snapped ? route(graph, trace.last, snapped) : null),
+    [graph, trace, snapped],
+  );
+
+  const finish = async (points: Pt[]) => {
+    if (!data || !tool.mode) return;
+    if (enclosedArea(points) < 0.01) {
+      setNote('The contour encloses no area.');
+      return;
+    }
+    const index = data.shapes.length;
+    setTrace(null);
+    await onCommit(
+      {
+        copies: [...data.copies, { points: points.map(([x, y]): Pt => [r2(x), r2(y)]) }],
+        modes: { [String(index)]: tool.mode },
+      },
+      [index],
+    );
+  };
+
+  const traceClick = (at: Pt, straight: boolean) => {
+    const p = target ?? at;
+    if (!trace) {
+      setNote(null);
+      setTrace({ points: [p], steps: [], last: snapped });
+      return;
+    }
+    const add = !straight && suggestion ? suggestion.slice(1) : [p];
+    if (closes(trace.points, p, tol)) {
+      // Back at the start: the way there, without repeating the start point.
+      void finish([...trace.points, ...add.slice(0, -1)]);
+      return;
+    }
+    setTrace({
+      points: [...trace.points, ...add],
+      steps: [...trace.steps, { count: trace.points.length, last: trace.last }],
+      last: snapped,
+    });
+  };
+
+  /** The selection and its centre, the reference point of stamping (Estlcam: Ref). */
+  const stampSource = useMemo(() => {
+    if (!data || selection.size === 0) return null;
+    const shapes = data.shapes.filter((s) => selection.has(s.index) && s.loops[0]);
+    if (!shapes.length) return null;
+    const b = shapes.reduce<[number, number, number, number]>(
+      (a, s) => [
+        Math.min(a[0], s.bounds[0]),
+        Math.min(a[1], s.bounds[1]),
+        Math.max(a[2], s.bounds[2]),
+        Math.max(a[3], s.bounds[3]),
+      ],
+      [Infinity, Infinity, -Infinity, -Infinity],
+    );
+    return { shapes, centre: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] as Pt };
+  }, [data, selection]);
+
+  const stampTurn = turned + stampAngle;
+  const stampPoint = (p: Pt, at: Pt, centre: Pt, a: number): Pt => {
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const x = p[0] - centre[0];
+    const y = p[1] - centre[1];
+    return [at[0] + x * c - y * s, at[1] + x * s + y * c];
+  };
+
+  const stampClick = async (at: Pt) => {
+    if (!data || !stampSource) return;
+    const { shapes, centre } = stampSource;
+    const a = (stampTurn * Math.PI) / 180;
+    const first = data.shapes.length;
+    const originals = first - data.copies.length;
+    const layout: Artwork['layout'] = {};
+    const copies = [...data.copies];
+    shapes.forEach((s, j) => {
+      // A copy of an added shape repeats its entry (a copy of a copy copies the original).
+      copies.push(s.index >= originals ? data.copies[s.index - originals]! : s.index);
+      // Placement: x = pivot + R(rotate)(x0 − pivot) + d. The copy is the source turned by the
+      // stamp angle about the selection centre and moved to the pointer.
+      const p = data.layout[String(s.index)] ?? { dxMm: 0, dyMm: 0, rotateDeg: 0 };
+      const pivot = s.pivot ?? [(s.bounds[0] + s.bounds[2]) / 2, (s.bounds[1] + s.bounds[3]) / 2];
+      const moved = stampPoint([pivot[0] + p.dxMm, pivot[1] + p.dyMm], at, centre, a);
+      const rotate = ((((p.rotateDeg + stampTurn) % 360) + 540) % 360) - 180;
+      layout[String(first + j)] = {
+        dxMm: r2(moved[0] - pivot[0]),
+        dyMm: r2(moved[1] - pivot[1]),
+        rotateDeg: r2(rotate),
+      };
+    });
+    await onCommit({ copies, layout }, null);
+    setTurned(stampTurn);
+  };
+
+  /** A click on the drawing; false when these tools do not take it. */
+  const point = (x: number, y: number, right = false) => {
+    if (tracing) {
+      traceClick([x, y], right);
+      return true;
+    }
+    if (stamping) {
+      if (!right) void stampClick([x, y]);
+      return true;
+    }
+    return false;
+  };
+
+  const overlay = (
+    <g data-testid="cam-draw-overlay">
+      {tracing && trace && (
+        <>
+          <path
+            d={pathOf(trace.points)}
+            stroke="oklch(0.55 0.15 150)"
+            strokeWidth={2}
+            {...STROKE}
+            data-testid="cam-trace"
+          />
+          {target && (
+            <path
+              d={pathOf(suggestion ?? [trace.points[trace.points.length - 1]!, target])}
+              stroke={suggestion ? 'oklch(0.55 0.15 150)' : 'oklch(0.5 0.01 250)'}
+              strokeWidth={2}
+              strokeDasharray="5 3"
+              {...STROKE}
+              data-testid="cam-trace-suggestion"
+            />
+          )}
+          <circle
+            cx={trace.points[0]![0]}
+            cy={trace.points[0]![1]}
+            r={5 * mmPerPx}
+            stroke="oklch(0.55 0.15 150)"
+            strokeWidth={2}
+            {...STROKE}
+          />
+        </>
+      )}
+      {tracing && snapped && (
+        <rect
+          x={snapped.at[0] - 4 * mmPerPx}
+          y={snapped.at[1] - 4 * mmPerPx}
+          width={8 * mmPerPx}
+          height={8 * mmPerPx}
+          stroke={snapped.kind === 'node' ? 'oklch(0.58 0.22 27)' : 'oklch(0.52 0.17 255)'}
+          strokeWidth={1.5}
+          {...STROKE}
+          data-testid="cam-snap"
+        />
+      )}
+      {stamping && stampSource && cursor && (
+        <g data-testid="cam-stamp-preview">
+          {stampSource.shapes.map((s) =>
+            s.loops.map((loop, k) => (
+              <path
+                key={`${s.index}-${k}`}
+                d={pathOf(
+                  loop.map((q) =>
+                    stampPoint(q, cursor, stampSource.centre, (stampTurn * Math.PI) / 180),
+                  ),
+                  true,
+                )}
+                stroke="oklch(0.52 0.17 255)"
+                strokeWidth={1.5}
+                strokeDasharray="4 3"
+                {...STROKE}
+              />
+            )),
+          )}
+        </g>
+      )}
+    </g>
+  );
+
+  const status = tracing
+    ? (note ??
+      (trace
+        ? `${trace.points.length} points. Left click: ${suggestion ? 'the green way' : 'a straight line'}; right click: straight; Enter closes, Backspace takes back.`
+        : 'Click the start point on the drawing (or anywhere for a free point).'))
+    : stamping
+      ? stampSource
+        ? `Click to place a copy of ${stampSource.shapes.length} object${stampSource.shapes.length === 1 ? '' : 's'}; turned ${r2(stampTurn)}°.`
+        : 'Select objects first (Select tool), then stamp them.'
+      : null;
+
+  const stampPanel = stamping ? (
+    <section
+      className={cn(
+        'pointer-events-auto flex items-center gap-2 rounded-lg border border-line-strong bg-[oklch(0.92_0.003_250)] p-2 text-xs shadow-sm',
+      )}
+      aria-label="Stamp"
+    >
+      <h3 className="font-semibold">Stamp (Stempeln)</h3>
+      <span className="text-muted-foreground">angle per stamp</span>
+      <NumberField
+        aria-label="Angle per stamp (degrees)"
+        title="Every stamp turns the copy this much further (Estlcam: Winkel)."
+        value={stampAngle}
+        min={-360}
+        onCommit={(v) => setStampAngle(v ?? 0)}
+        className="h-6 w-16 bg-white"
+      />
+      <span className="text-muted-foreground">° · turned {r2(turned)}°</span>
+    </section>
+  ) : null;
+
+  return {
+    overlay,
+    status,
+    stampPanel,
+    /** Pointer position from the canvas. */
+    cursor: (at: Pt | null, perPx: number) => {
+      setCursor(at);
+      if (perPx !== mmPerPx) setMmPerPx(perPx);
+    },
+    point,
+    /** Backspace while drawing: takes back the last step; false when nothing is drawn. */
+    back: () => {
+      if (!trace) return false;
+      const step = trace.steps[trace.steps.length - 1];
+      if (!step) setTrace(null);
+      else
+        setTrace({
+          points: trace.points.slice(0, step.count),
+          steps: trace.steps.slice(0, -1),
+          last: step.last,
+        });
+      return true;
+    },
+    /** Enter: closes the contour with a straight line. */
+    close: () => {
+      if (trace && trace.points.length >= 3) void finish(trace.points);
+    },
+    /** Escape: drops the unfinished contour; false when there is none. */
+    cancel: () => {
+      if (!trace) return false;
+      setTrace(null);
+      return true;
+    },
+  };
+}

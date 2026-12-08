@@ -184,6 +184,36 @@ it('copies and moves shapes of an artwork', async () => {
   const bad = await h.act('update_artwork', { copies: [99] });
   expect(bad.json.error).toBe('SHAPE_UNKNOWN');
   expect((await h.act('update_artwork', { copies: [] })).json.shapes).toHaveLength(count);
+
+  // A drawn contour (manual contour) is an added shape too, with its own operation.
+  const square: [number, number][] = [
+    [40, 0],
+    [50, 0],
+    [50, 10],
+    [40, 10],
+  ];
+  const drawn = (
+    await h.act('update_artwork', {
+      copies: [0, { points: square }],
+      modes: { [String(count + 1)]: 'pocket' },
+    })
+  ).json;
+  expect(drawn.shapes).toHaveLength(count + 2);
+  expect(drawn.shapes[count + 1].mode).toBe('pocket');
+  expect(drawn.shapes[count + 1].maxWidthMm).toBeCloseTo(10, 0);
+  expect(drawn.copies[1]).toEqual({ points: square });
+  const flat = await h.act('update_artwork', {
+    copies: [
+      {
+        points: [
+          [0, 0],
+          [1, 1],
+          [2, 2],
+        ],
+      },
+    ],
+  });
+  expect(flat.json.error).toBe('SHAPE_UNKNOWN');
 });
 
 it('sets the mode of all shapes on a DXF layer', async () => {

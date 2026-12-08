@@ -61,6 +61,21 @@ export const RegionModeSchema = z.enum([
   'drill',
 ]);
 
+/**
+ * An added shape of an artwork: the index of a drawing shape to copy, or a closed contour drawn
+ * on the CAM page (3 to 2000 points in drawing mm, without the closing point).
+ */
+export const AddedShapeSchema = z.union([
+  z.number().int().min(0),
+  z.object({
+    points: z
+      .array(z.tuple([mm, mm]))
+      .min(3)
+      .max(2000),
+    layer: z.string().max(100).nullable().optional(),
+  }),
+]);
+
 export const OperationSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('engrave-text'),
@@ -112,8 +127,11 @@ export const OperationSchema = z.discriminatedUnion('type', [
     defaultMode: RegionModeSchema.default('outline'),
     /** Shape indexes in the order their parts and cut-outs are cut; others follow by index. */
     partOrder: z.array(z.number().int().min(0)).max(2000).default([]),
-    /** Copies of shapes: source shape index; the k-th copy gets index shapes + k (CAM-09). */
-    copies: z.array(z.number().int().min(0)).max(100).default([]),
+    /**
+     * Added shapes: a source shape index (a copy) or a drawn contour; the k-th gets index
+     * shapes + k (CAM-09).
+     */
+    copies: z.array(AddedShapeSchema).max(100).default([]),
     /** Move and rotation per shape index, about the shape's own centre (CAM-09). */
     layout: z
       .record(

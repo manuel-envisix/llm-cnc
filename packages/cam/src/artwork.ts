@@ -75,6 +75,8 @@ export interface ArtworkRegion {
    * inside another shape run before it, so the outer piece is still held while they are cut.
    */
   insideDepth?: number;
+  /** A placed shape: the centre it was turned about (its centre before placement). */
+  pivot?: Pt;
 }
 
 /** Where a shape sits: moved by `dxMm`, `dyMm` and turned by `rotateDeg` about its own centre. */
@@ -85,20 +87,47 @@ export interface ShapePlacement {
 }
 
 /**
- * Applies hand placement to the geometry: appends `copies` (each a copy of the shape with the
- * given index, getting the next free index), then moves and turns every shape by its placement.
+ * A closed contour drawn on the CAM page (Estlcam: manual contour). Its points are drawing
+ * coordinates in mm, without the closing point.
+ */
+export interface DrawnContour {
+  points: Pt[];
+  layer?: string | null | undefined;
+}
+
+/** An added shape: a copy of the drawing shape with that index, or a drawn contour. */
+export type AddedShape = number | DrawnContour;
+
+/** The region of a drawn contour, with the given index. */
+export function drawnRegion(contour: DrawnContour, index: number): ArtworkRegion | null {
+  const loop = close(contour.points);
+  if (loop.length < 4) return null;
+  const area = Math.abs(signedArea(loop));
+  if (area < 1e-6) return null;
+  return { index, loops: [loop], ...bbox(loop), areaMm2: area, layer: contour.layer ?? null };
+}
+
+/**
+ * Applies hand placement to the geometry: appends the added shapes (copies of a drawing shape or
+ * drawn contours, each getting the next free index), then moves and turns every shape by its
+ * placement. An added shape that does not exist (an unknown index, a contour without area) is
+ * left out; the server refuses those before they are stored.
  */
 export function layoutGeometry(
   geometry: ArtworkGeometry,
-  copies: readonly number[],
+  copies: readonly AddedShape[],
   layout: Readonly<Record<string, ShapePlacement>>,
 ): ArtworkGeometry {
   if (copies.length === 0 && Object.keys(layout).length === 0) return geometry;
   const source = geometry.regions;
   const all: ArtworkRegion[] = [...source];
-  for (const src of copies) {
-    const base = source[src];
-    if (base) all.push({ ...base, index: all.length, copyOf: src });
+  for (const entry of copies) {
+    const index = all.length;
+    const region =
+      typeof entry === 'number'
+        ? source[entry] && { ...source[entry], index, copyOf: entry }
+        : drawnRegion(entry, index);
+    if (region) all.push(region);
   }
   const regions = all.map((region) => {
     const p = layout[String(region.index)];
@@ -124,6 +153,7 @@ export function layoutGeometry(
       maxX: Math.max(...xs),
       minY: Math.min(...ys),
       maxY: Math.max(...ys),
+      pivot: [cx, cy] as Pt,
     };
   });
   return { ...geometry, regions };
