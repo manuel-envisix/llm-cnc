@@ -263,6 +263,17 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   `apps/server/src/feed-override.test.ts`.
 - Open: open manual engraving (C4), helical and thread drilling, Ref point, Kacheln (C8).
 
+### B-32 Estlcam 12 tutorial (Tic Tac Toe) from the page and the chat — done
+- CAM tool and tool per object, one job per tool with a shared zero.
+- Objects per contour, outline-only parts, start depth, negative allowance.
+- Open lines one by one; the work area centres what is cut.
+- Touch-off at the left or front edge with tool radius and paper.
+- A DXF attached in the chat opens on the CAM page.
+- Acceptance: `apps/server/src/tutorial-workflow.test.ts`,
+  `packages/cam/src/contour-objects.test.ts`, `apps/agent/server/envisix/chat-drawing.test.ts`,
+  the touch-off test in `packages/machine-core/src/controller.test.ts`.
+- Open: open questions C9 to C14.
+
 ## P2 — Hardware fidelity and diagnostics
 
 ### B-10 GRBL session recorder and replay — done (real-machine fixture pending, open question S5)

@@ -133,3 +133,33 @@ The second round follows the same Estlcam traces:
 
 The comparison with the Estlcam export of the Spielfiguren (open question C7) found the same
 depth steps and tab top, and a cut length within 1.1 %.
+
+## Amendment 2026-12-09: the Tic Tac Toe tutorial of Estlcam 12
+
+The beginner tutorial of Estlcam 12 ("CAM und Steuerung in Version 12", Tic Tac Toe) cuts a box
+in three drawings with two tools. Replaying it found these gaps, now built:
+
+- CAM tool (`toolId` of `update_artwork`, the tool table on the page): the drawing is planned
+  with a tool from the list, installed or not. Validation refuses the job with TOOL_MISMATCH
+  until `install_tool` records that tool.
+- Tool per object (`shapeSettings.toolId`, Estlcam "Wkz."): a drawing whose objects use two
+  tools becomes one job per tool (`create_engraving_job` with `toolId`). Both jobs share one
+  zero. A job still runs with one tool (ADR-0005).
+- Objects per contour (`copies` entry `{shape, loop}`): one hole or the outline of a shape
+  becomes an object of its own, as Estlcam treats every closed contour. The page adds one when
+  an operation is clicked on a hole.
+- Outline only (`shapeSettings.holes: false`): a part whose holes hold other objects is cut
+  along its outside only.
+- Start depth (`startDepthMm`, Estlcam "Start"): the object is cut from that depth down, e.g.
+  magnet holes in the floor of a ledge.
+- Negative allowance (`finishMm` down to −3): the wall moves out, e.g. pockets 0.3 mm larger
+  so the game pieces fit.
+- Open lines one by one (`lineModes`, `allLines`): construction lines and the other side of the
+  part are left out. `get_artwork` lists them as `openLines`.
+- Work area: origin `stock` centres what is cut on the board, not the whole drawing.
+- Touch-off at an edge (`set_work_zero` with `edges` and `paperMm`): the zero is set one tool
+  radius and the paper thickness off the edge the tool touches.
+- Chat: a DXF attached to the chat opens on the CAM page (`open-chat-drawing`).
+
+Still open from the tutorial: see open questions C9 to C14.
+
