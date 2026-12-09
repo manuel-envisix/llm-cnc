@@ -87,6 +87,42 @@ describe('SimulatedMachineAdapter: target machine fidelity', () => {
     expect((await t.status()).pins).toMatchObject({ limitX: false, limitY: false });
   });
 
+  it('times homing like GRBL 1.1: acceleration per axis and $26 after every phase', async () => {
+    const t = setup({ powerOnPosition: { x: -100, y: -120, z: -30 } });
+    await t.run(t.sim.connect());
+    const { homing, axes } = t.profile;
+    const debounce = 250;
+    // Each phase of the slowest axis: up to speed with its acceleration, stop at once on the
+    // switch, slow down at the end of a pull-off.
+    const move = (d: number, rate: number, accel: number, onSwitch: boolean) => {
+      const v = rate / 60_000;
+      const a = accel / 1_000_000;
+      const ramp = (v * v) / (2 * a);
+      if (onSwitch) return d <= ramp ? Math.sqrt((2 * d) / a) : (d - ramp) / v + v / a;
+      return d <= 2 * ramp ? 2 * Math.sqrt(d / a) : (d - 2 * ramp) / v + (2 * v) / a;
+    };
+    const phases = (axis: 'X' | 'Y', seekMm: number) => {
+      const a = axes[axis].accelerationMmPerS2;
+      const p = homing.pullOffMm;
+      return [
+        move(seekMm, homing.seekRateMmPerMin, a, true),
+        move(p, homing.seekRateMmPerMin, a, false),
+        move(p, homing.feedRateMmPerMin, a, true),
+        move(p, homing.seekRateMmPerMin, a, false),
+      ];
+    };
+    const x = phases('X', 100);
+    const y = phases('Y', 300 - 120);
+    const expected = x.reduce((sum, ms, i) => sum + Math.max(ms, y[i]!), 0) + 4 * debounce;
+    const startedAt = t.clock.now();
+    let doneAt = 0;
+    const home = t.sim.home().then(() => (doneAt = t.clock.now()));
+    while (!doneAt) await t.clock.advanceAsync(10);
+    await home;
+    expect(doneAt - startedAt).toBeGreaterThan(expected - 20);
+    expect(doneAt - startedAt).toBeLessThan(expected + 20);
+  });
+
   it('keeps the physical position when homing is interrupted and reconnect resets the DRO', async () => {
     const t = setup();
     await t.run(t.sim.connect());

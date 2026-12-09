@@ -25,9 +25,9 @@ B-40); decisions moved to the ADRs, `docs/architecture.md` and `docs/hardware/`.
 
 | # | Question |
 |---|---|
-| S3 | Spoilboard height, stock position and clearances, spindle and gantry sizes of the real machine. The twin uses virtual values. Take what the live-run logs record and list the rest for the operator to measure (B-39). |
-| S4 | Compare a timed X/Y homing run from the logs to the twin's seek, locate and pull-off phases; the twin moves at a constant rate per axis without acceleration or switch hysteresis (B-39). |
-| S5 | A recorded real-machine session as a replay fixture in `packages/grbl-adapter/fixtures/` (B-10, B-39). |
+| S3 | No live-run log with machine dimensions exists in the repository or `data/` (checked 2026-12-09; the real database holds only simulation entries and no session was recorded). The twin's values to replace, measured with the 3 mm end mill at the machine: (1) table or spoilboard top in machine Z after probing on it (twin: table 90 mm below the power-up Z, no spoilboard); (2) spoilboard thickness; (3) the usual front-left stock corner in machine X/Y (twin: X −255, Y −290); (4) free height from the spindle nose at Z top to the table; (5) height under the gantry beam, for clamps (not modelled); (6) stick-out of the 3 mm end mill below the collet nut. |
+| S4 | The twin now homes like GRBL 1.1: acceleration per axis ($120, $121), an abrupt stop on the switch, the pull-off at the seek rate, the locate at the feed rate and `$26` after each of the four phases (B-39). Still to compare: one recorded homing on the real machine, time from `$H` to `ok`, against the twin (`simulated-adapter.test.ts`, "times homing like GRBL 1.1"). Switch hysteresis is not modelled. |
+| S5 | No real session has been recorded yet. Next live run: set `ENVISIX_GRBL_RECORD_DIR=data/grbl-sessions` before `pnpm dev`, connect, home, jog, probe Z; then copy the file into `packages/grbl-adapter/fixtures/` (see `docs/hardware/simulator-gaps.md`). The same file answers S4. |
 
 ## CAM page (Estlcam layout, ADR-0012)
 

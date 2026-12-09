@@ -328,11 +328,14 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   the E2E setup set `envisix-offline` together with the offline endpoint. A model stored in
   Settings still wins. The update to 0.239.0 waits (V6); V7 stays open.
 
-### B-39 Digital twin from the real machine
+### B-39 Digital twin from the real machine — partly done
 - Take spoilboard height, stock position, spindle and gantry sizes from the live-run logs where
   they are recorded; the operator measures the rest (S3).
 - Fit the homing phases to timed homing runs from the logs (S4).
 - Turn a recorded real session into a replay fixture in `packages/grbl-adapter/fixtures/` (S5).
+- Done 2026-12-09: homing follows GRBL 1.1 (acceleration, abrupt stop on the switch, `$26` after
+  every phase). Open: no real log or recording exists yet; the measurements and the recording
+  steps are listed in S3 to S5.
 
 ### B-40 Spindle on and off through the relay — done
 - The spindle is switched by hand today. The operator may wire the relay to GRBL later; then

@@ -18,7 +18,7 @@ lets such behaviour be replayed in tests once it has been observed.
 | Serial link | No USB latency, line noise, dropped or garbled bytes, buffer overruns, or a board that does not reset on open. |
 | Power and USB | No brown-outs, USB disconnects from EMI, or controller reboots mid-job (connection loss can be injected, but not its causes). |
 | Probe input | Clean, instant contact. No bounce, noise, a mis-wired normally-closed probe (`$6`), or a clip falling off. |
-| Limit switches | Ideal switches at exact positions. No noise-triggered alarms or switch hysteresis. |
+| Limit switches | Ideal switches at exact positions. No noise-triggered alarms or switch hysteresis. Homing follows GRBL 1.1 (acceleration per axis, abrupt stop on the switch, `$26` after each phase), but its timing is not compared with a real run yet (open question S4). |
 | Settings storage | `$` settings are kept in memory; no EEPROM write delays or wear, no settings lost after a firmware update. |
 | Controller variants | One GRBL 1.1 behaviour. Forks and other firmware versions answer differently. |
 | Work holding | Clamps, tape or screws are not modelled: the twin will cut through a clamp in the path. |
