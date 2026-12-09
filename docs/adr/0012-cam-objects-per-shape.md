@@ -161,5 +161,20 @@ in three drawings with two tools. Replaying it found these gaps, now built:
   radius and the paper thickness off the edge the tool touches.
 - Chat: a DXF attached to the chat opens on the CAM page (`open-chat-drawing`).
 
-Still open from the tutorial: see open questions C9 to C14.
+The rest of the tutorial, built after that:
 
+- Resume after a broken tool (`list_resume_points`, `create_resume_job`): a new job continues
+  the old one at a line where a cut begins. It sets the modal state of that line, lifts to safe
+  Z, moves above the start and goes down at the plunge feed. It is a new program, so it is
+  validated and needs its own approval.
+- Jogging while paused is not built: GRBL 1.1 takes `$J=` only in Idle or Jog, never in Hold.
+  The operator stops, jogs and resumes from a line instead.
+- Angle correction (`rotationDeg`): the job turns about X0 Y0 by up to 45° either way. The stock
+  checks run before the turn; validation checks the turned program against the machine travel.
+- Text (`texts`): stroke-font text at a point and angle, or along an open line of the drawing.
+  The strokes become open lines after the lines of the drawing. A QR code is imported as an
+  image and traced like any logo.
+- Saved drawings (`list_artworks`, `open_artwork`) are kept 30 days after their last use. A new
+  version of a drawing (`replaceArtworkId`) keeps the settings of shapes and lines in the same
+  place with the same size, within 2 %.
+- Number fields calculate (`19-10,5`).

@@ -272,7 +272,10 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Acceptance: `apps/server/src/tutorial-workflow.test.ts`,
   `packages/cam/src/contour-objects.test.ts`, `apps/agent/server/envisix/chat-drawing.test.ts`,
   the touch-off test in `packages/machine-core/src/controller.test.ts`.
-- Open: open questions C9 to C14.
+- Also built: resume from a line, angle correction, text along a line, saved drawings and
+  drawing replacement, calculating number fields (`apps/server/src/resume-job.test.ts`,
+  `apps/agent/app/envisix/lib/calc.test.ts`).
+- Open: a project file between computers (C13); readability of a traced QR code (C12).
 
 ## P2 — Hardware fidelity and diagnostics
 

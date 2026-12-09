@@ -31,7 +31,7 @@ job archive, image open/drop in Artwork. Candidates, roughly by value:
 
 | Feature | Seen in | Notes |
 |---|---|---|
-| Resume a stopped job from a line | UGS, Estlcam | Must rebuild modal state (units, WCS, feed, Z) and re-validate from that line; needs its own approval binding |
+| Resume a stopped job from a line | UGS, Estlcam | Done (2026-12-09): `create_resume_job` makes a new job from that line, validated and approved like any other |
 | X/Y(/Z) corner probing with the touch plate | UGS probe module | Extends the guided Z probe; profile needs plate geometry |
 | Surface probing / height-map levelling | UGS, Estlcam | Valuable for engraving on uneven stock; probe grid + G-code Z warping, validated as a new revision |
 | GRBL settings table (`$$`) with profile diff | UGS | `compare_machine_settings` exists; a read-only table first |
