@@ -129,9 +129,9 @@ The second round follows the same Estlcam traces:
   turn, and `scale` sizes it about its centre. Top to bottom is a mirror plus 180°. The Select
   flyout has Mirror, Scale and Tile for the selection; the stamp can mirror its copies.
   Tile repeats the selection in columns and rows. Estlcam's Kacheln splits a job that is larger
-  than the machine into tiles; that is not built (open question C8).
+  than the machine into tiles; that is backlog item B-36.
 
-The comparison with the Estlcam export of the Spielfiguren (open question C7) found the same
+The comparison with the Estlcam export of the Spielfiguren (open question E7) found the same
 depth steps and tab top, and a cut length within 1.1 %.
 
 ## Amendment 2026-12-09: the Tic Tac Toe tutorial of Estlcam 12

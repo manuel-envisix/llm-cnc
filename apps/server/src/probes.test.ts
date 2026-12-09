@@ -23,7 +23,7 @@ describe('probe library', () => {
     expect(ids).toEqual(expect.arrayContaining(['generic-z-plate', 'ottertools-xyz-90']));
     expect(lib.activeProbeId).toBe('generic-z-plate');
     const otter = lib.probes.find((p: { id: string }) => p.id === 'ottertools-xyz-90');
-    expect(otter.offsets).toEqual({ xMm: 10, yMm: 10, zMm: 5 });
+    expect(otter.offsets).toEqual({ xMm: 10, yMm: 10, zMm: 3 });
     expect(otter.axes).toEqual(['X', 'Y', 'Z']);
     // The former single plate thickness is the active probe's Z offset (simulation: 10 mm).
     const ws = (await h.act('get_workspace_state')).json.workspace;
@@ -150,8 +150,8 @@ describe('probing with the probe geometry (B-02)', () => {
     await moveTo(h, 40, 40); // over the plate body (it covers -10…80 mm from the corner)
     const r = await h.act('probe_z', {}, { advanceMs: 90_000 });
     expect(r.status, JSON.stringify(r.json)).toBe(200);
-    // Body 8 − 3 = 5 mm on the stock = effective Z offset 5, then 2 mm retract.
-    expect((await position(h)).work.z).toBeCloseTo(7, 1);
+    // Body 8 − 5 = 3 mm on the stock = effective Z offset 3, then 2 mm retract.
+    expect((await position(h)).work.z).toBeCloseTo(5, 1);
   });
 
   it('misses the corner plate outside its footprint', async () => {
@@ -256,9 +256,9 @@ describe('probe in the 3D workspace (B-04)', () => {
     const probes = async () => (await h.act('list_probes')).json.probes as ProbeProfile[];
     let probe = (await probes()).find((p) => p.id === 'ottertools-xyz-90')!;
     expect(sim.virtualTouchPlate).toEqual(probeLayout(probe, stock));
-    // Front-left corner: lips 10 mm beyond the stock edges, body 5 mm on the stock.
+    // Front-left corner: lips 10 mm beyond the stock edges, body 3 mm on the stock.
     expect(sim.virtualTouchPlate).toMatchObject({
-      thicknessMm: 5,
+      thicknessMm: 3,
       heightMm: 8,
       placement: { mode: 'fixed', x: stock.origin.x - 10 + 45, y: stock.origin.y - 10 + 45 },
     });
@@ -272,7 +272,7 @@ describe('probe in the 3D workspace (B-04)', () => {
     probe = (await probes()).find((p) => p.id === 'ottertools-xyz-90')!;
     expect(sim.virtualTouchPlate).toEqual(probeLayout(probe, stock));
     expect(sim.virtualTouchPlate).toMatchObject({
-      thicknessMm: 6,
+      thicknessMm: 4,
       footprint: { kind: 'rect', widthMm: 100 },
       placement: { x: stock.origin.x + stock.size.x + 10 - 50 },
     });

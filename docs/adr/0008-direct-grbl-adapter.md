@@ -24,8 +24,8 @@ documented.
 - Safety behaviour in the adapter: never sends `M6` or `$` lines from programs; an `error:n` while
   streaming feed-holds the machine and fails the job; alarms fail all pending commands.
 - `ENVISIX_SERIAL_PORT=emulator` gives a hardware-mode dress rehearsal with no machine attached.
-- CNCjs remains an option: a `CncjsTransport` can be added behind the same interface once C1–C6 are
-  answered (ADR-0002 stays *proposed*).
+- CNCjs was kept as an option behind the same interface. On 2026-12-09 the operator dropped it
+  (ADR-0002 rejected).
 
 ## Consequences
 

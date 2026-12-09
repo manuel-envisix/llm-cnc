@@ -35,4 +35,4 @@ machine by accident. The product must be demonstrable without a workshop.
 
 - Mock adapter for tests only: would let the UI and AI drift from real behaviour. Rejected.
 - Running `grbl-sim` (C) behind a virtual serial port: realistic, but needs native builds and
-  real-time clocks; may still be used for adapter integration tests (open question S1).
+  real-time clocks; not used: the own twin and its GRBL emulator cover these tests (decided 2026-12-09).

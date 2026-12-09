@@ -175,7 +175,7 @@ Each phase ends with: build green, tests green, docs updated, small coherent com
 - Machine state model: `DISCONNECTED → CONNECTING → CONNECTED_UNKNOWN → ALARM | IDLE(unhomed) →
   IDLE(homed XY, Z unreferenced) → READY(Z referenced)`; `RUNNING`, `HOLD`, `TOOL_CHANGE`, `PROBING`,
   `BLOCKED`, `CONNECTION_LOST`. Transition table + which commands are legal in each.
-- `docs/open-questions.md` (E-stop behaviour, touch plate thickness, CNCjs JWT secret, spindle control).
+- `docs/open-questions.md` (touch plate wiring, homing coordinates, chat, digital twin, CAM).
 - **Done when:** reviewed by you.
 
 ### Phase 2 — Monorepo scaffold & tooling

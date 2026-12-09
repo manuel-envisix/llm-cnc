@@ -30,9 +30,11 @@ post-processor, mm, mm/min); Estlcam's "program controller" fails because its bo
 - Orientation: X+ right, Y+ back, Z+ up.
 - Nominal travel: 270 × 300 × 100 mm (X × Y × Z).
 - Spindle is **manually controlled**; `M3`/`M5` have no physical effect.
-- Z probe input on A5, electrically tested OK. Physical touch plate **not yet installed**.
-- Hardware emergency stop installed and verified by the operator (2026-12-06). What exactly it
-  cuts (motors, spindle, controller power) is not recorded yet (open question H1).
+- Z probe input on A5, electrically tested OK. The Ottertools XYZ plate is present; the capacitor
+  and resistor on its input are missing, as on the probe (open question H2).
+- Hardware emergency stop installed and verified by the operator (2026-12-06). It cuts power to
+  motors and spindle. With USB connected the controller stays on, so GRBL sees no reset; the
+  motors lose holding torque, so home again after an E-stop.
 
 The digital twin shows the front-right X/Y homing position after the configured 5 mm pull-off.
 The front-left corner of the virtual stock is the intended G54 work origin. Its position in the
@@ -100,11 +102,11 @@ until both values agree. Soft limits are off (`$20=0`), so GRBL itself does not 
 
 Envisix never writes GRBL settings. To make both agree, the operator does this at the machine:
 
-1. Back up the settings first: `$$` in the Console, save the output (open question H9).
+1. Back up the settings first: `$$` in the Console, save the output.
 2. Measure again if in doubt: home, jog X to the far end by hand in 1 mm steps, read machine X.
    The travel is that distance plus the 5 mm pull-off (`$27`).
 3. Type `$130=278.5` in the Console. GRBL stores it in its EEPROM.
 4. Run "Compare settings" again: it must report no mismatch for X.
 5. Home again before the next job.
 
-Y is not measured yet (open question H11).
+Y needs no calibration (operator, 2026-12-09).

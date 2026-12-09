@@ -5,8 +5,9 @@ Envisix runs the same workflow on the physical machine as in simulation. Only th
 commands) over `SerialTransport`. See [ADR-0008](../adr/0008-direct-grbl-adapter.md).
 
 > Do these steps **at the machine**, with the hardware emergency stop within reach, eye protection,
-> and nobody near the work area. Software stops are not emergency stops. The E-stop behaviour of
-> this machine is still unverified (open question H1) — verify it first.
+> and nobody near the work area. Software stops are not emergency stops. The E-stop cuts power to
+> motors and spindle. With USB connected the controller stays on, so GRBL sees no reset; home
+> again after an E-stop.
 
 ## 0. Dress rehearsal without the machine
 
@@ -47,7 +48,7 @@ that tests can replay; see [simulator gaps](simulator-gaps.md#recording-a-real-s
 2. In the UI: **Arm hardware** (explicit, per server session) → **Connect**.
 3. Expect `ALARM` (GRBL homing lock) and the banner `Grbl 1.1h`.
 4. Console: `$$`, `$#`, `$I` and `$N` (all read-only) and save the output as a backup of the
-   controller configuration (open question H9). Do this before anything else.
+   controller configuration. Do this before anything else.
 5. Compare settings: ask the chat *compare machine settings*, or
    `Invoke-RestMethod -Method Post http://127.0.0.1:4100/api/actions/compare_machine_settings`.
    It must return no mismatches against the machine profile. Any mismatch is resolved by editing

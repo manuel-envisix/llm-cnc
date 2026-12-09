@@ -160,8 +160,8 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   is refused; saving 279.5 mm returns `$130=279.5` and ordinary jogs then use it; Y, Z, long
   steps and agent calls are refused; a saved value survives a restart
   (`apps/server/src/machine-travel.test.ts`).
-- Open: Y homes in the negative direction (open question H11). The page does not write `$130`
-  to the controller; the operator sets it in the console.
+- Y needs no calibration (operator, 2026-12-09). The page does not write `$130` to the
+  controller; the operator sets it in the console.
 
 ### B-22 Tabs visible, zero point on the drawing — done
 - Every tab of parts and cut-outs is drawn: in the CAM drawing (amber dots on the tool path,
@@ -232,7 +232,7 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - The agent reads the CAM selection with `view_screen` and selects with `select_cam_objects`.
 - Acceptance: `packages/cam/src/region-settings.test.ts` (placed tabs),
   `apps/server/src/cam-selection.test.ts`.
-- Open: flyout behaviour per Estlcam mode (open question C1).
+- Done: the analysis in `estlcam_rea/tool-mode-ui-map.md` settled the flyout behaviour per mode (ADR-0012).
 
 ### B-29 Auto and Manual contours, stamping — done
 - Auto lights up the contour under the pointer and gives it the operation on a click; Manual
@@ -275,7 +275,52 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Also built: resume from a line, angle correction, text along a line, saved drawings and
   drawing replacement, calculating number fields (`apps/server/src/resume-job.test.ts`,
   `apps/agent/app/envisix/lib/calc.test.ts`).
-- Open: a project file between computers (C13); readability of a traced QR code (C12).
+- Saved drawings move to B-33 (kept in the database without expiry).
+
+### B-33 Drawings stay in the database
+- The operator decided on 2026-12-09: every drawing and its CAM settings stay in the database
+  without expiry and without a save or load step. This replaces the 30-day expiry.
+- Acceptance: a drawing is still listed after a restart and after 31 days; every edit is stored
+  at once.
+
+### B-34 Open manual engraving
+- Estlcam's checkmark for Engraving and Carve: a contour drawn by hand stays open and is engraved
+  along its line.
+- Acceptance: an open drawn contour becomes an engraved line in the job, from the page and the chat.
+
+### B-35 Shorter rapid moves, no air cuts over cleared areas
+- Order the contours so the rapid way is no longer than Estlcam's for the Spielfiguren (1032 mm,
+  Envisix 1249 mm on 2026-12-08). Use `estlcam_rea/machining-order.md`.
+- A contour inside an area that a pocket or the surround of an island already cleared starts its
+  passes at the cleared depth, not at Z0.
+- Acceptance: rapid length of the Spielfiguren job at or below Estlcam's; a hole inside a pocket
+  has no pass above the pocket floor.
+
+### B-36 Tiling of jobs larger than the machine
+- Estlcam's Kacheln: split a job into tiles that are cut one after another. Between tiles the
+  operator moves the stock and sets the zero again.
+- Acceptance: a drawing wider than the X travel becomes tile jobs that each pass validation, with
+  the stock move and the new zero as operator steps.
+
+### B-37 Angle correction about a chosen point
+- `rotationDeg` turns the job about X0 Y0 today. The operator picks another pivot.
+- Acceptance: a job turned about a chosen point keeps that point fixed, from the page and the chat.
+
+### B-38 The chat shows the real model and the approval text
+- The model picker names the provider that answers, and the approval card shows `approvalLabel`
+  (open question V5).
+- Check an Agent-Native update past `core 0.235.0` / toolkit `0.231.0` (V6) and whether the
+  composer warning of V7 remains.
+
+### B-39 Digital twin from the real machine
+- Take spoilboard height, stock position, spindle and gantry sizes from the live-run logs where
+  they are recorded; the operator measures the rest (S3).
+- Fit the homing phases to timed homing runs from the logs (S4).
+- Turn a recorded real session into a replay fixture in `packages/grbl-adapter/fixtures/` (S5).
+
+### B-40 Spindle on and off through the relay
+- The spindle is switched by hand today. The operator may wire the relay to GRBL later; then
+  `M3`/`M5` switch it and the machine profile says so.
 
 ## P2 — Hardware fidelity and diagnostics
 

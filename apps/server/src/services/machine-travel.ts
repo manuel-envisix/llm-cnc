@@ -36,7 +36,7 @@ export class MachineTravel {
   /**
    * Only axes that home in the positive direction: their far end is at -travel and the homed
    * position stays at -pull-off. GRBL puts a negative-homing axis at -travel + pull-off, so a new
-   * travel would shift its machine coordinates (open question H11).
+   * travel would shift its machine coordinates. Y needs no calibration on the target machine.
    */
   private calibratable(axis: 'X' | 'Y' | 'Z'): boolean {
     return axis !== 'Z' && this.profile.axes[axis].homing.direction === 'positive';

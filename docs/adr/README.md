@@ -6,7 +6,7 @@ records. Status is one of `proposed`, `accepted`, `superseded by ADR-xxxx`.
 | ADR | Title | Status |
 |---|---|---|
 | [0001](0001-monorepo-and-stack.md) | pnpm TypeScript monorepo and technology stack | accepted |
-| [0002](0002-cncjs-as-headless-sidecar.md) | CNCjs as headless sidecar for GRBL communication | proposed (verify C1–C6); alternative to ADR-0008 |
+| [0002](0002-cncjs-as-headless-sidecar.md) | CNCjs as headless sidecar for GRBL communication | rejected (2026-12-09); ADR-0008 is the hardware path |
 | [0003](0003-simulation-first-adapters.md) | Simulation-first machine adapters and digital twin | accepted |
 | [0004](0004-ai-boundary-and-approval-binding.md) | AI boundary and approval binding | accepted |
 | [0005](0005-sender-managed-tool-changes.md) | Sender-managed tool changes, never M6 to GRBL | accepted |

@@ -27,4 +27,4 @@ switch and no absolute Z reference.
 
 - Multi-tool jobs work on GRBL without firmware changes.
 - Requires CNCjs streaming to be paused/resumed at segment boundaries, or streaming segments as
-  separate loads (open question C3).
+  separate loads. CNCjs was dropped on 2026-12-09 (ADR-0002); the direct adapter streams segments itself.

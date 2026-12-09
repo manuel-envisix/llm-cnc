@@ -116,17 +116,17 @@ export const PROBE_PRESETS: readonly ProbeProfileInput[] = [
       widthMm: 90,
       lengthMm: 90,
       heightMm: 8,
-      recessDepthMm: 3,
-      overhangMm: { x: 10, y: 10, z: 3 },
+      recessDepthMm: 5,
+      overhangMm: { x: 10, y: 10, z: 5 },
     },
-    // Manufacturer drawing: 8 mm plate, 3 mm step, 10 mm lips → Z 5 mm, X/Y 10 mm.
-    offsets: { xMm: 10, yMm: 10, zMm: 5 },
+    // Measured by the operator: the plate top is 3 mm above the stock, the lips are 10 mm.
+    offsets: { xMm: 10, yMm: 10, zMm: 3 },
     probing: { feedRateMmPerMin: 50, maxDistanceMm: 15, retractMm: 2 },
     axes: ['X', 'Y', 'Z'],
     contact: 'normally-open',
     placement: { mode: 'stock-corner', corner: 'front-left' },
     notes:
-      'From the manufacturer drawing (90 × 90 × 8 mm, 3 mm step, 10 mm lips over two stock edges). Calibrate the offsets with your plate.',
+      '90 × 90 × 8 mm plate with 10 mm lips over two stock edges; its top is 3 mm above the stock. Calibrate the offsets with your plate.',
   },
 ];
 
