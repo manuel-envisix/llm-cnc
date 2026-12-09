@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { Input } from '@/envisix/components/ui/input';
+import { evalNumber } from '@/envisix/lib/calc';
 import { cn } from '@/envisix/lib/utils';
 
 /**
  * Numeric field that commits on Enter or blur and cancels on Escape. Empty commits null
- * ("use the default"); a comma counts as a decimal point.
+ * ("use the default"); a comma counts as a decimal point. A calculation such as `19-10,5` is
+ * worked out first, as in Estlcam.
  */
 export function NumberField({
   id,
@@ -37,8 +39,8 @@ export function NumberField({
       if (value !== null) onCommit(null);
       return;
     }
-    const v = Number(draft.replace(',', '.'));
-    if (!Number.isFinite(v) || v < min || (integer && !Number.isInteger(v))) return;
+    const v = evalNumber(draft);
+    if (v === null || v < min || (integer && !Number.isInteger(v))) return;
     if (!integer && min === 0 && v === 0) return;
     if (v !== value) onCommit(v);
   };

@@ -18,6 +18,7 @@ const INITIAL_TOOL_NAMES = [
   "navigate",
   "ask-question",
   "engrave-chat-image",
+  "open-chat-drawing",
   ...ENVISIX_INITIAL_TOOLS,
 ];
 

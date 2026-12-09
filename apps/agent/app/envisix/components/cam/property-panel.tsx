@@ -1,5 +1,7 @@
 import { AlertTriangle } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { api } from '@/envisix/lib/api';
+import type { Tool } from '@/envisix/lib/types';
 import { cn } from '@/envisix/lib/utils';
 import {
   ALL_MODES,
@@ -45,6 +47,9 @@ const TONE = {
 export interface SettingsChange {
   depthMm?: number | null;
   finishMm?: number | null;
+  startDepthMm?: number | null;
+  holes?: boolean | null;
+  toolId?: string | null;
   tabs?: Record<string, number> | null;
 }
 
@@ -77,6 +82,17 @@ export function SelectionPanel({
   onEvenTabs(): void;
   onPick(tool: PaletteTool): void;
 }) {
+  const [tools, setTools] = useState<Tool[]>([]);
+  useEffect(() => {
+    let live = true;
+    void api
+      .action<Tool[]>('list_tools', {})
+      .then((t) => live && setTools(t))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
   const mode = common(selected, (s) => s.mode);
   const name = selected.length === 1 ? selected[0]!.label : `${selected.length} objects`;
   const notes = selected.flatMap((s) => s.notes.map((n) => `${s.label}: ${n}`));
@@ -115,9 +131,31 @@ export function SelectionPanel({
 
       <div className="grid grid-cols-2 gap-x-3 gap-y-1">
         {FIELDS.map((f) => (
-          <FieldRow key={f.id} field={f} data={data} selected={selected} onSettings={onSettings} />
+          <FieldRow
+            key={f.id}
+            field={f}
+            data={data}
+            selected={selected}
+            tools={tools}
+            onSettings={onSettings}
+          />
         ))}
       </div>
+
+      {selected.some((s) => s.holes > 0) && (
+        <label
+          className="flex items-center gap-1.5"
+          title="Off: only the outer outline is cut, the holes are left alone (Estlcam cuts each contour on its own). Use it when a hole holds other objects, e.g. the outline of a box whose inside is machined separately. Click into a hole with an operation to cut that hole as an object of its own."
+        >
+          <input
+            type="checkbox"
+            aria-label="Cut the holes of the selected objects"
+            checked={selected.every((s) => s.cutsHoles !== false)}
+            onChange={(e) => onSettings({ holes: e.target.checked ? null : false })}
+          />
+          Cut holes too (Löcher mitfräsen)
+        </label>
+      )}
 
       {notes.length > 0 && (
         <ul className="max-h-16 space-y-0.5 overflow-auto rounded border border-warn/40 bg-warn-surface p-1.5 text-warn-ink">
@@ -163,11 +201,13 @@ function FieldRow({
   field,
   data,
   selected,
+  tools,
   onSettings,
 }: {
   field: PropertyField;
   data: Artwork;
   selected: readonly Shape[];
+  tools: readonly Tool[];
   onSettings(change: SettingsChange): void;
 }) {
   const id = `cam-field-${field.id}`;
@@ -231,7 +271,44 @@ function FieldRow({
         value={own === 'mixed' || own === undefined ? null : own}
         placeholder={own === 'mixed' ? 'mixed' : `job ${fmt(data.finishMm ?? 0)}`}
         className={cn('text-right', TONE[field.tone])}
+        min={-3}
         onCommit={(v) => onSettings({ finishMm: v })}
+      />,
+    );
+  }
+
+  if (field.id === 'tool') {
+    if (!appliesToAll(field, selected)) return na();
+    const own = common(selected, (s) => s.ownToolId ?? null);
+    return row(
+      <select
+        id={id}
+        aria-label="Tool of the selected objects"
+        className={cn('h-7 rounded border px-1 text-xs', TONE[field.tone])}
+        value={own === 'mixed' || own === undefined || own === null ? '' : own}
+        onChange={(e) => onSettings({ toolId: e.target.value || null })}
+      >
+        <option value="">{own === 'mixed' ? 'mixed' : 'Drawing tool'}</option>
+        {tools.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.name}
+          </option>
+        ))}
+      </select>,
+    );
+  }
+
+  if (field.id === 'startDepth') {
+    if (!appliesToAll(field, selected)) return na();
+    const own = common(selected, (s) => s.startDepthMm ?? 0);
+    return row(
+      <NumberField
+        id={id}
+        aria-label="Start depth of the selected objects"
+        value={own === 'mixed' || own === undefined || own === 0 ? null : own}
+        placeholder={own === 'mixed' ? 'mixed' : '0'}
+        className={cn('text-right', TONE[field.tone])}
+        onCommit={(v) => onSettings({ startDepthMm: v })}
       />,
     );
   }

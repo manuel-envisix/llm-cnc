@@ -44,6 +44,8 @@ export interface CutPath {
   leadFrom?: Point2;
   /** Depth already cleared above this ring (the pass before): the ramp starts there. */
   rampFromMm?: number;
+  /** Depth where the cut starts (Estlcam "Starttiefe"). */
+  startDepthMm?: number;
   /** Where the tool runs relative to the closed loop it follows; used for the cut direction. */
   cutSide?: 'outside' | 'inside';
   /** The path is a full circle; with `cutting.arcs` it is cut as one G2 or G3 arc. */
@@ -289,7 +291,12 @@ function operationPaths(
     case 'engrave-artwork': {
       let geometry;
       try {
-        geometry = layoutGeometry(artworkGeometry(op.svg, op.widthMm), op.copies, op.layout);
+        geometry = layoutGeometry(
+          artworkGeometry(op.svg, op.widthMm),
+          op.copies,
+          op.layout,
+          op.texts,
+        );
       } catch (err) {
         diags.push({
           severity: 'error',
@@ -336,6 +343,11 @@ function operationPaths(
         tabPoints: Object.fromEntries(
           Object.entries(op.tabPoints).map(([k, v]) => [Number(k), v as Point2[]]),
         ),
+        regionStartDepthMm: Object.fromEntries(
+          Object.entries(op.regionStartDepthMm).map(([k, v]) => [Number(k), v]),
+        ),
+        outerOnly: op.outerOnly,
+        skipLines: op.skipLines,
       });
       for (const d of result.diagnostics) {
         diags.push({ severity: d.severity, code: d.code, message: d.message, operation: index });
@@ -359,6 +371,7 @@ function operationPaths(
           ? { leadFrom: [p.leadFrom[0] + origin.x, p.leadFrom[1] + origin.y] as Point2 }
           : {}),
         ...(p.rampFromMm !== undefined ? { rampFromMm: p.rampFromMm } : {}),
+        ...(p.startDepthMm ? { startDepthMm: p.startDepthMm } : {}),
         ...(p.clearArea
           ? {
               clearArea: {
@@ -736,6 +749,7 @@ export function generateJob(input: MachiningSpecInput): CamResult {
   }
 
   paths = orderPaths(paths.map((p) => applyDirection(p, cutting.direction)));
+  if (spec.rotationDeg) paths = paths.map((p) => rotatePath(p, spec.rotationDeg));
   const safe = cutting.safeZMm;
   const lines: string[] = [
     `(Envisix CNC - ${spec.name.replace(/[()]/g, '')})`,
@@ -759,7 +773,11 @@ export function generateJob(input: MachiningSpecInput): CamResult {
   const linked = paths.map((p, i) => cutting.linkRings && i > 0 && canLink(paths[i - 1]!, p));
   for (const [pathIndex, path] of paths.entries()) {
     const step = path.drill ? (path.peckMm ?? cutting.depthPerPassMm) : cutting.depthPerPassMm;
-    const levels = path.singlePass ? [path.depthMm] : depthLevels(step, path.depthMm);
+    // A cut with a start depth (Estlcam "Starttiefe") steps down from there.
+    const from = path.startDepthMm ?? 0;
+    const levels = path.singlePass
+      ? [path.depthMm]
+      : depthLevels(step, path.depthMm - from).map((l) => l + from);
     let pts = path.points;
     const start = pts[0];
     if (!start) continue;
@@ -774,7 +792,7 @@ export function generateJob(input: MachiningSpecInput): CamResult {
       lines.push(`G0 X${fmt(start[0])} Y${fmt(start[1])}`);
       lines.push(`G0 Z${fmt(Math.min(1, safe))}`);
     }
-    let previousDepth = previous ? previous.depthMm : 0;
+    let previousDepth = previous ? previous.depthMm : from;
     const rampOn = cutting.rampMm > 0 || cutting.rampAngleDeg > 0;
     // Contours cut in steps ramp; so does the first ring of each depth of a pocket or hole
     // (Estlcam enters a pocket on a spiral instead of plunging).
@@ -987,5 +1005,27 @@ export function generateJob(input: MachiningSpecInput): CamResult {
           : [],
       ),
     },
+  };
+}
+
+/** Turns a path about X0 Y0 (angle correction for a workpiece that lies askew). */
+function rotatePath(path: CutPath, deg: number): CutPath {
+  const a = (deg * Math.PI) / 180;
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  const turn = ([x, y]: Point2): Point2 => [x * c - y * s, x * s + y * c];
+  return {
+    ...path,
+    points: path.points.map(turn),
+    ...(path.leadFrom ? { leadFrom: turn(path.leadFrom) } : {}),
+    ...(path.clearArea
+      ? { clearArea: { ...path.clearArea, loops: path.clearArea.loops.map((l) => l.map(turn)) } }
+      : {}),
+    ...(path.circle
+      ? (() => {
+          const [cx, cy] = turn([path.circle.cx, path.circle.cy]);
+          return { circle: { cx, cy, r: path.circle.r } };
+        })()
+      : {}),
   };
 }

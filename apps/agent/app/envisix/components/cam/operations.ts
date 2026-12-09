@@ -238,10 +238,10 @@ export const PALETTE: readonly PaletteTool[] = [
     id: 'text',
     label: 'Text',
     estlcam: 'Text',
-    hint: 'Type text and engrave or carve it.',
+    hint: 'Click where the text starts, or let it follow an open line; it is engraved at the job depth.',
     icon: Type,
     kind: 'place',
-    status: 'planned',
+    status: 'ready',
   }),
   main({
     id: 'zero',

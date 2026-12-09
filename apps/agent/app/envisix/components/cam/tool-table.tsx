@@ -10,8 +10,9 @@ import { cn } from '@/envisix/lib/utils';
 
 /**
  * Tool table at the top right, like Estlcam's: every tool of the library with its cutting data
- * for the parameter set (the workpiece material). The installed tool is the one the job uses;
- * changing it is a machine step on the Tools page.
+ * for the parameter set (the workpiece material). A click on a row plans the drawing with that
+ * tool (red, as in Estlcam). The dot marks the installed tool: changing it is a machine step on
+ * the Tools page, and the machine refuses a job until its tool is installed.
  */
 export function ToolTable({
   artwork,
@@ -19,12 +20,14 @@ export function ToolTable({
   workpiece,
   busy,
   onMaterial,
+  onTool,
 }: {
   artwork: Artwork;
   installed: Tool | null;
   workpiece: Workpiece | undefined;
   busy: boolean;
   onMaterial(material: string): void;
+  onTool(toolId: string): void;
 }) {
   const navigate = useNavigate();
   const [tools, setTools] = useState<Tool[]>([]);
@@ -101,7 +104,8 @@ export function ToolTable({
           </thead>
           <tbody>
             {rows.map((t, i) => {
-              const on = t.id === installed?.id;
+              const on = t.id === (artwork.toolId ?? installed?.id);
+              const isInstalled = t.id === installed?.id;
               const c = cuttingData(
                 t,
                 material,
@@ -115,11 +119,17 @@ export function ToolTable({
               return (
                 <tr
                   key={t.id}
-                  className={cn('border-t', on ? 'bg-[oklch(0.88_0.07_25)]' : 'text-muted-foreground')}
-                  title={on ? 'Installed: the job uses this tool' : 'Not installed (install it on the Tools page)'}
+                  className={cn(
+                    'cursor-pointer border-t',
+                    on ? 'bg-[oklch(0.88_0.07_25)]' : 'text-muted-foreground hover:bg-muted/60',
+                  )}
+                  title={`${on ? 'The drawing is planned with this tool' : 'Click: plan the drawing with this tool'}. ${isInstalled ? 'Installed in the spindle.' : 'Not installed: the machine runs the job only after you install it on the Tools page.'}`}
                   aria-current={on || undefined}
+                  onClick={() => !busy && !on && onTool(t.id)}
                 >
-                  <td className="px-1 font-sans">{on ? '●' : ''}</td>
+                  <td className="px-1 font-sans" aria-label={isInstalled ? 'installed' : undefined}>
+                    {isInstalled ? '●' : ''}
+                  </td>
                   <td className="px-1.5">{i + 1}</td>
                   <td className="max-w-40 truncate px-1.5 font-sans">{t.name}</td>
                   <td className="px-1.5">{fmt(t.diameterMm)}</td>

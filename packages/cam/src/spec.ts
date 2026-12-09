@@ -75,6 +75,11 @@ export const AddedShapeSchema = z.union([
       .max(2000),
     layer: z.string().max(100).nullable().optional(),
   }),
+  z
+    .object({ shape: z.number().int().min(0), loop: z.number().int().min(0) })
+    .describe(
+      'One contour of a drawing shape as an object of its own (Estlcam works per contour): loop 0 is the outer outline, 1 and up are its holes in the order get_artwork lists them.',
+    ),
 ]);
 
 export const OperationSchema = z.discriminatedUnion('type', [
@@ -133,6 +138,21 @@ export const OperationSchema = z.discriminatedUnion('type', [
      * shapes + k (CAM-09).
      */
     copies: z.array(AddedShapeSchema).max(100).default([]),
+    /** Text in the stroke font, added as open lines after the drawing's own (Estlcam: Text). */
+    texts: z
+      .array(
+        z.object({
+          text: z.string().min(1).max(200),
+          heightMm: z.number().min(1).max(500),
+          xMm: z.number().min(-5000).max(5000).optional(),
+          yMm: z.number().min(-5000).max(5000).optional(),
+          angleDeg: z.number().min(-360).max(360).optional(),
+          line: z.number().int().min(0).optional(),
+          offsetMm: z.number().min(-500).max(500).optional(),
+        }),
+      )
+      .max(50)
+      .default([]),
     /** Move and rotation per shape index, about the shape's own centre (CAM-09). */
     layout: z
       .record(
@@ -189,9 +209,15 @@ export const OperationSchema = z.discriminatedUnion('type', [
      * Finishing allowance (Estlcam "Schlichten"): walls of parts, cut-outs, holes and pockets are
      * roughed this far from the line, then cut to size in one pass at full depth. 0 = off.
      */
-    finishMm: z.number().min(0).max(3).default(0),
+    finishMm: z.number().min(-3).max(3).default(0),
     /** Finishing allowance per shape index; missing ones use `finishMm`. */
-    regionFinishMm: z.record(z.string(), z.number().min(0).max(3)).default({}),
+    regionFinishMm: z.record(z.string(), z.number().min(-3).max(3)).default({}),
+    /** Start depth per shape index (Estlcam "Starttiefe"), mm below the stock top. */
+    regionStartDepthMm: z.record(z.string(), z.number().min(0).max(50)).default({}),
+    /** Shapes cut along their outer outline only (their holes are left alone). */
+    outerOnly: z.array(z.number().int().min(0)).max(2000).default([]),
+    /** Open lines of the drawing (by index) that are not engraved. */
+    skipLines: z.array(z.number().int().min(0)).max(5000).default([]),
     /** How far parts are cut into the spoilboard (capped by its cut-through allowance). */
     overcutMm: z.number().min(0).max(3).default(0.5),
     placement: PlacementSchema.default({ anchor: 'center' }),
@@ -219,6 +245,12 @@ export const MachiningSpecSchema = z.object({
       .optional(),
   }),
   workOrigin: z.literal('stock-front-left-top').default('stock-front-left-top'),
+  /**
+   * Angle correction (Estlcam "Winkelkorrektur"): the whole program turns about X0 Y0 by this
+   * angle, counter-clockwise positive, for a workpiece that lies askew on the table. The stock
+   * checks run before the turn, in the workpiece's own coordinates.
+   */
+  rotationDeg: z.number().min(-45).max(45).default(0),
   tool: z.object({
     id: z.string().optional(),
     name: z.string().optional(),

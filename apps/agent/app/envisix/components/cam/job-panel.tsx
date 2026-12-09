@@ -13,9 +13,79 @@ import {
   fmt,
 } from '@/envisix/components/artwork/cutting-controls';
 import { NumberField } from '@/envisix/components/cam/number-field';
+import { api } from '@/envisix/lib/api';
 import type { ArtworkModel } from '@/envisix/components/cam/use-artwork';
 
 /** A collapsible group of the job panel. */
+/**
+ * Angle correction (Estlcam "Winkelkorrektur") for a board that lies askew: touch the front edge
+ * with the tool at a left and at a right point; the angle of the line between them turns the job
+ * about X0 Y0. The angle can also be typed.
+ */
+function AngleCorrection({
+  value,
+  busy,
+  onChange,
+}: {
+  value: number;
+  busy: boolean;
+  onChange(deg: number): void;
+}) {
+  const [first, setFirst] = useState<{ x: number; y: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const here = async () => {
+    const p = await api.action<{ work: { x: number; y: number } | null }>(
+      'get_machine_position',
+      {},
+    );
+    if (!p.work) throw new Error('The work position is not known: set the zero first');
+    return p.work;
+  };
+  const measure = async () => {
+    setError(null);
+    try {
+      const p = await here();
+      if (!first) {
+        setFirst(p);
+        return;
+      }
+      setFirst(null);
+      if (Math.abs(p.x - first.x) < 20) {
+        throw new Error('Touch the two points at least 20 mm apart along the edge');
+      }
+      const deg = (Math.atan2(p.y - first.y, p.x - first.x) * 180) / Math.PI;
+      onChange(Math.round(deg * 1000) / 1000);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  return (
+    <div className="space-y-1 text-xs">
+      <div className="flex items-center gap-2">
+        <NumberField
+          aria-label="Angle correction in degrees"
+          className="w-20"
+          value={value}
+          min={-45}
+          disabled={busy}
+          onCommit={(v) => onChange(v ?? 0)}
+        />
+        <span>° about X0 Y0</span>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          title="Touch the front edge with the tool, click; move along the edge, touch again, click"
+          onClick={() => void measure()}
+        >
+          {first ? 'Second point' : 'First point'}
+        </Button>
+      </div>
+      {error && <p className="text-destructive">{error}</p>}
+    </div>
+  );
+}
+
 function Group({ title, open, children }: { title: string; open?: boolean; children: ReactNode }) {
   return (
     <details open={open} className="group border-b">
@@ -168,6 +238,14 @@ export function JobPanel({
             arcs={data.arcs}
             busy={busy}
             onChange={(change) => void update(change)}
+          />
+        </Group>
+
+        <Group title="Angle correction">
+          <AngleCorrection
+            value={data.rotationDeg ?? 0}
+            busy={busy}
+            onChange={(rotationDeg) => void update({ rotationDeg })}
           />
         </Group>
 

@@ -13,7 +13,7 @@ Created 2026-11-29. Target repo: `github.com/manuel-envisix/llm-cnc`.
 | 4 — Digital twin simulator | done: GRBL twin, speeds/single step, failure injection, heightmap removal |
 | 5 — Server, persistence, jobs, validation, approvals | done |
 | 6 — Web workspace | done (MVP). The pages now live in `apps/agent` and follow the Paper design ([ADR-0011](adr/0011-workspace-inside-the-agent-native-app.md), [plan](design-migration.md)); `apps/web` is removed |
-| 7 — CAM | done: stroke-font text, contours, pockets, SVG; JONAS demo |
+| 7 — CAM | done: stroke-font text, contours, pockets, SVG; JONAS demo. The Estlcam 12 beginner tutorial (Tic Tac Toe) runs from the CAM page and the chat, with one job per tool (2026-12-09, B-32) |
 | 8 — AI assistant & MCP | done, reworked as agent-native ([ADR-0009](adr/0009-agent-native-sidecar-and-shared-actions.md)): shared action contract, Agent-Native chat/MCP sidecar, chat approvals, offline model; real providers untested |
 | 9 — Docker & CI | done; Docker image verified only in CI (no Docker locally) |
 | 10 — Tool management, probing, tool change | partial: tool library, guided Z probe; guided M6 workflow **open** |
@@ -31,7 +31,7 @@ job archive, image open/drop in Artwork. Candidates, roughly by value:
 
 | Feature | Seen in | Notes |
 |---|---|---|
-| Resume a stopped job from a line | UGS, Estlcam | Must rebuild modal state (units, WCS, feed, Z) and re-validate from that line; needs its own approval binding |
+| Resume a stopped job from a line | UGS, Estlcam | Done (2026-12-09): `create_resume_job` makes a new job from that line, validated and approved like any other |
 | X/Y(/Z) corner probing with the touch plate | UGS probe module | Extends the guided Z probe; profile needs plate geometry |
 | Surface probing / height-map levelling | UGS, Estlcam | Valuable for engraving on uneven stock; probe grid + G-code Z warping, validated as a new revision |
 | GRBL settings table (`$$`) with profile diff | UGS | `compare_machine_settings` exists; a read-only table first |

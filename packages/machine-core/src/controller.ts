@@ -488,12 +488,26 @@ export class MachineController {
     this.record(ctx.actor, 'jogCancel', 'accepted');
   }
 
-  async setWorkZero(ctx: CommandContext, axes: readonly Axis[]): Promise<void> {
+  /**
+   * Sets the work zero of `axes` so that the current position reads `at` (default 0): touching an
+   * edge with the tool, the tool centre is a tool radius away from the zero (Estlcam "Antasten").
+   */
+  async setWorkZero(
+    ctx: CommandContext,
+    axes: readonly Axis[],
+    at: Partial<Record<Axis, number>> = {},
+  ): Promise<void> {
     this.authorize('setWorkZero', ctx);
     if (axes.length === 0)
       this.reject('setWorkZero', 'INVALID_REQUEST', 'No axes given', ctx.actor);
     const values: Partial<Record<Axis, number>> = {};
-    for (const a of axes) values[a] = 0;
+    for (const a of axes) {
+      const v = at[a] ?? 0;
+      if (!Number.isFinite(v) || Math.abs(v) > 50) {
+        this.reject('setWorkZero', 'INVALID_REQUEST', `Offset for ${a} out of range`, ctx.actor);
+      }
+      values[a] = v;
+    }
     return this.serialize('setWorkZero', ctx, async () => {
       await this.adapter.setWorkOffset({ wcs: this.activeWcs, values });
       if (axes.includes('X'))

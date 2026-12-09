@@ -178,6 +178,11 @@ export function JobsPanel() {
             >
               <Archive />
             </Button>
+            <ResumeButton
+              key={selected.id}
+              jobId={selected.id}
+              onCreated={(id) => selectJob(id)}
+            />
             <Button
               size="sm"
               variant="outline"
@@ -259,6 +264,77 @@ export function JobsPanel() {
         </section>
       )}
     </div>
+  );
+}
+
+interface ResumePoint {
+  line: number;
+  x: number;
+  y: number;
+  z: number;
+}
+
+/**
+ * Resume after a broken tool (Estlcam): pick where a cut begins and make a new job from there.
+ * The new job is validated and needs its own approval.
+ */
+function ResumeButton({ jobId, onCreated }: { jobId: string; onCreated(id: string): void }) {
+  const { act } = useStore();
+  const [points, setPoints] = useState<ResumePoint[] | null>(null);
+  const [line, setLine] = useState('');
+  if (!points) {
+    return (
+      <Button
+        size="sm"
+        variant="outline"
+        title="Resume from a later cut, e.g. after a broken tool: makes a new job that starts there"
+        onClick={async () => {
+          const r = await act(() =>
+            api.action<{ points: ResumePoint[] }>('list_resume_points', { jobId }),
+          );
+          if (r) setPoints(r.points);
+        }}
+      >
+        Resume from…
+      </Button>
+    );
+  }
+  return (
+    <span className="flex items-center gap-1">
+      <select
+        aria-label="Resume from line"
+        className="h-8 rounded border px-1 text-xs"
+        value={line}
+        onChange={(e) => setLine(e.target.value)}
+      >
+        <option value="">Line…</option>
+        {points.map((p) => (
+          <option key={p.line} value={p.line}>
+            {`Line ${p.line}: X${p.x.toFixed(1)} Y${p.y.toFixed(1)} Z${p.z.toFixed(2)}`}
+          </option>
+        ))}
+      </select>
+      <Button
+        size="sm"
+        disabled={!line}
+        onClick={async () => {
+          const r = await act(
+            () =>
+              api.action<{ job: { id: string } }>('create_resume_job', {
+                jobId,
+                fromLine: Number(line),
+              }),
+            `Resume job from line ${line} created`,
+          );
+          if (r) {
+            setPoints(null);
+            onCreated(r.job.id);
+          }
+        }}
+      >
+        Create
+      </Button>
+    </span>
   );
 }
 

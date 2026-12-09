@@ -1,3 +1,4 @@
+import { ResumeError } from './services/resume.ts';
 import { timingSafeEqual } from 'node:crypto';
 import {
   ACTIONS,
@@ -28,7 +29,12 @@ import type { AppContext } from './context.ts';
 import { LOCAL_OPERATOR } from './runtime.ts';
 
 const SERVER_VERSION = pkg.version;
-import { ArtworkError, ArtworkService, artworkTool } from './services/artwork.ts';
+import {
+  ArtworkError,
+  ArtworkService,
+  artworkTool,
+  type StagedArtwork,
+} from './services/artwork.ts';
 import { decodeImage } from './services/image-decode.ts';
 import { JobError } from './services/jobs.ts';
 import { simulationState } from './services/simulation.ts';
@@ -336,9 +342,16 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
     if (!runtime.sim) throw new ActionError('SIMULATION_ONLY', 'Only available in simulation mode');
     return runtime.sim;
   };
-  const artworkSetup = () => {
-    const tool = workspace.getInstalledTool();
-    if (!tool) throw new ActionError('TOOL_REQUIRED', 'Record the installed tool first');
+  /** The tool an artwork is planned for: its own CAM tool, else the installed one. */
+  const artworkSetup = (item?: StagedArtwork) => {
+    const tool =
+      (item?.toolId ? workspace.getTool(item.toolId) : null) ?? workspace.getInstalledTool();
+    if (!tool) {
+      throw new ActionError(
+        'TOOL_REQUIRED',
+        'Choose the tool for this drawing (toolId) or record the installed tool first',
+      );
+    }
     return { tool, stock: workspace.getWorkpiece() };
   };
   const artworkCall = <T>(fn: () => T): T => {
@@ -346,6 +359,14 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       return fn();
     } catch (err) {
       if (err instanceof ArtworkError) throw new ActionError(err.code, err.message, err.status);
+      throw err;
+    }
+  };
+  const resumeCall = <T>(fn: () => T): T => {
+    try {
+      return fn();
+    } catch (err) {
+      if (err instanceof ResumeError) throw new ActionError(err.code, err.message, 409);
       throw err;
     }
   };
@@ -927,7 +948,20 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       await controller.restoreWorkZero(cmd(actor), { x: saved.x, y: saved.y });
       return { restored: saved };
     },
-    set_work_zero: async ({ axes }, actor) => {
+    set_work_zero: async ({ axes, edges, paperMm }, actor) => {
+      // Touching off by hand: the tool centre is a radius (plus the paper) away from the edge.
+      const at: Partial<Record<'X' | 'Y' | 'Z', number>> = {};
+      const paper = paperMm ?? 0;
+      if (edges?.X || edges?.Y) {
+        const tool = workspace.getInstalledTool();
+        if (!tool) {
+          throw new ActionError('TOOL_REQUIRED', 'Record the installed tool to touch off an edge');
+        }
+        const reach = tool.diameterMm / 2 + paper;
+        if (edges.X && axes.includes('X')) at.X = edges.X === 'left' ? -reach : reach;
+        if (edges.Y && axes.includes('Y')) at.Y = edges.Y === 'front' ? -reach : reach;
+      }
+      if (paper > 0 && axes.includes('Z')) at.Z = paper;
       if (axes.includes('Z')) {
         const snapshot = controller.getSnapshot();
         if (!snapshot.flags.statusFresh || !snapshot.installedToolId) {
@@ -938,7 +972,7 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
           );
         }
       }
-      await controller.setWorkZero(cmd(actor), axes);
+      await controller.setWorkZero(cmd(actor), axes, at);
       return machineStatus();
     },
     probe_z: async (args, actor) => {
@@ -1094,7 +1128,28 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
     },
 
     // jobs
-    stage_engraving_artwork: ({ name, image, width, height, rgba, dxf }) => {
+    list_artworks: () => artwork.list(),
+    open_artwork: ({ artworkId }) =>
+      artworkCall(() => {
+        const item = artwork.get(artworkId);
+        artwork.save();
+        hub.publish({ type: 'artwork', artworkId: item.id });
+        hub.publish({ type: 'ui', command: { tab: 'cam' } });
+        const { tool, stock } = artworkSetup(item);
+        return artwork.describe(item, stock, artworkTool(tool), false);
+      }),
+    stage_engraving_artwork: ({ name, image, width, height, rgba, dxf, replaceArtworkId }) => {
+      const put = (
+        outline: { svg: string; width: number; height: number },
+        options: { source?: 'image' | 'dxf'; nativeWidthMm?: number } = {},
+      ) => {
+        if (!replaceArtworkId)
+          return { item: artwork.stage(name, outline, options), replaced: null };
+        const r = artworkCall(() =>
+          artwork.replace(replaceArtworkId, outline, { ...options, name }),
+        );
+        return { item: r.item, replaced: r.report };
+      };
       if (dxf) {
         let drawing: ReturnType<typeof parseDxf>;
         try {
@@ -1103,11 +1158,15 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
           throw new ActionError('ARTWORK_UNREADABLE', (err as Error).message);
         }
         const outline = dxfToSvg(drawing);
-        const item = artwork.stage(name, outline, { source: 'dxf', nativeWidthMm: outline.width });
+        const { item, replaced } = put(outline, {
+          source: 'dxf',
+          nativeWidthMm: outline.width,
+        });
         hub.publish({ type: 'artwork', artworkId: item.id });
         return {
           artworkId: item.id,
           name,
+          ...(replaced ? { replaced } : {}),
           source: 'dxf',
           sizeMm: [Math.round(outline.width * 100) / 100, Math.round(outline.height * 100) / 100],
           contours: drawing.loops.length,
@@ -1125,39 +1184,81 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       } catch (err) {
         throw new ActionError('ARTWORK_UNREADABLE', (err as Error).message);
       }
-      const item = artwork.stage(name, outline);
+      const { item, replaced } = put(outline);
       hub.publish({ type: 'artwork', artworkId: item.id });
-      return { artworkId: item.id, name };
+      return { artworkId: item.id, name, ...(replaced ? { replaced } : {}) };
     },
     get_artwork: ({ artworkId, includeGeometry }) =>
       artworkCall(() => {
-        const { tool, stock } = artworkSetup();
-        return artwork.describe(artwork.get(artworkId), stock, artworkTool(tool), includeGeometry);
-      }),
-    update_artwork: ({ artworkId, ...change }) =>
-      artworkCall(() => {
-        const { tool, stock } = artworkSetup();
         const item = artwork.get(artworkId);
+        const { tool, stock } = artworkSetup(item);
+        return artwork.describe(item, stock, artworkTool(tool), includeGeometry);
+      }),
+    update_artwork: ({ artworkId, toolId, ...change }) =>
+      artworkCall(() => {
+        const item = artwork.get(artworkId);
+        if (toolId !== undefined) {
+          if (toolId !== null && !workspace.getTool(toolId)) {
+            throw new ActionError('UNKNOWN_TOOL', `Unknown tool '${toolId}' (see list_tools)`);
+          }
+          item.toolId = toolId;
+        }
+        for (const set of Object.values(change.shapeSettings ?? {})) {
+          if (set.toolId && !workspace.getTool(set.toolId)) {
+            throw new ActionError('UNKNOWN_TOOL', `Unknown tool '${set.toolId}' (see list_tools)`);
+          }
+        }
+        const { tool, stock } = artworkSetup(item);
         artwork.update(item, stock, artworkTool(tool), change);
         hub.publish({ type: 'artwork', artworkId: item.id });
         return artwork.describe(item, stock, artworkTool(tool), false);
       }),
-    create_engraving_job: ({ artworkId, widthMm, depthMm, name, group, request }, actor) =>
+    create_engraving_job: (
+      { artworkId, widthMm, depthMm, name, group, toolId: forTool, request },
+      actor,
+    ) =>
       artworkCall(() => {
-        const { tool, stock } = artworkSetup();
         const item = artwork.get(artworkId);
-        // Tool default → workpiece material → this job's overrides.
+        const setup = artworkSetup(item);
+        const { stock } = setup;
+        // A tool per object (Estlcam): one job per tool, each with only that tool's objects.
+        const analyzed = artwork.analyze(item, stock, artworkTool(setup.tool));
+        const used = artwork.toolsUsed(item, analyzed.geometry, analyzed.modes);
+        if (!forTool && !group && used.length > 1) {
+          throw new ActionError(
+            'ONE_JOB_PER_TOOL',
+            `The objects use ${used.length} tools (${used.join(', ')}). Create one job per tool with toolId; run them one after the other with a tool change between.`,
+          );
+        }
+        const jobToolId = forTool ?? null;
+        const jobTool =
+          jobToolId === null
+            ? setup.tool
+            : jobToolId === 'installed'
+              ? workspace.getInstalledTool()
+              : workspace.getTool(jobToolId);
+        if (!jobTool) {
+          throw new ActionError(
+            'UNKNOWN_TOOL',
+            `Unknown tool '${String(jobToolId)}' (see list_tools)`,
+          );
+        }
+        const tool = jobTool;
+        const ownJob = jobToolId === null || jobToolId === (item.toolId ?? 'installed');
+        // Tool default → workpiece material → this job's overrides (for the drawing's tool).
         const cut = workspace.cuttingData({
           toolId: tool.id,
-          job: { feedRateMmPerMin: item.feedRateMmPerMin, depthPerPassMm: item.depthPerPassMm },
+          job: ownJob
+            ? { feedRateMmPerMin: item.feedRateMmPerMin, depthPerPassMm: item.depthPerPassMm }
+            : {},
         })!;
         if (!cut.feedRateMmPerMin || !cut.plungeRateMmPerMin || !cut.depthPerPassMm) {
           throw new ActionError(
             'TOOL_SETTINGS_REQUIRED',
-            'Set the feed, plunge feed and depth per pass of the installed tool (Workpiece & tools)',
+            `Set the feed, plunge feed and depth per pass of the tool "${tool.name}" (Workpiece & tools)`,
           );
         }
-        artwork.update(item, stock, artworkTool(tool), { depthMm, widthMm, name });
+        artwork.update(item, stock, artworkTool(setup.tool), { depthMm, widthMm, name });
         const spec = artwork.spec(
           item,
           stock,
@@ -1174,8 +1275,10 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
           },
           cut.stepoverPercent,
           group,
+          jobToolId ?? undefined,
         );
-        const linked = group ? item.groupJobs?.[group] : item.jobId;
+        const key = jobToolId ? (`tool:${jobToolId}` as const) : group;
+        const linked = key ? item.groupJobs?.[key] : item.jobId;
         const existing = linked && jobs.list().some((j) => j.id === linked);
         const r = jobs.createFromSpec(spec, actor, {
           source: actor.kind === 'ai' ? 'assistant' : 'cam',
@@ -1193,12 +1296,12 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
         });
         if (!r.ok)
           throw new JobError('CAM_FAILED', 'CAM could not generate the job', r.diagnostics);
-        if (group) item.groupJobs = { ...(item.groupJobs ?? {}), [group]: r.job.id };
+        if (key) item.groupJobs = { ...(item.groupJobs ?? {}), [key]: r.job.id };
         else item.jobId = r.job.id;
         artwork.save();
         hub.publish({ type: 'ui', command: { jobId: r.job.id } });
         hub.publish({ type: 'artwork', artworkId: item.id });
-        const shapes = artwork.describe(item, stock, artworkTool(tool), false);
+        const shapes = artwork.describe(item, stock, artworkTool(setup.tool), false);
         return {
           jobId: r.job.id,
           name: r.job.name,
@@ -1210,6 +1313,13 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
         };
       }),
     list_jobs: () => jobs.list(),
+    list_resume_points: ({ jobId }) => resumeCall(() => jobs.resumePoints(jobId)),
+    create_resume_job: (args, actor) =>
+      resumeCall(() => {
+        const r = jobs.createResume(args, actor);
+        hub.publish({ type: 'ui', command: { jobId: r.job.id } });
+        return r;
+      }),
     get_job: ({ jobId }) => jobs.get(jobId),
     generate_cam_job: (spec) => {
       const cam = generateJob(spec);

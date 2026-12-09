@@ -340,6 +340,10 @@ export class WorkspaceService {
     return this.store.listTools();
   }
 
+  getTool(id: string): ToolRecord | null {
+    return this.store.getTool(id);
+  }
+
   /** Removes a tool from the library. The installed tool cannot be deleted. */
   deleteTool(id: string): void {
     if (!this.store.getTool(id)) throw new Error(`Unknown tool '${id}'`);

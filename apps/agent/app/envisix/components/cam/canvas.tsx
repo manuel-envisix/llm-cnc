@@ -47,6 +47,8 @@ export function CamCanvas({
   toolpath,
   onHover,
   onObjectClick,
+  onHoleClick,
+  onLineClick,
   onBackgroundClick,
   onPoint,
   gridMm = 0,
@@ -66,6 +68,13 @@ export function CamCanvas({
   toolpath: Preview | null;
   onHover(index: number | null): void;
   onObjectClick(shape: Shape, additive: boolean): void;
+  /**
+   * Click inside a hole of a shape with an operation tool: Estlcam works per contour, so the hole
+   * becomes an object of its own (`loop` 1 and up).
+   */
+  onHoleClick?(shape: Shape, loop: number): void;
+  /** Click on an open line (Select: engrave or leave it out; Engrave: engrave it). */
+  onLineClick?(line: number): void;
   onBackgroundClick(): void;
   /**
    * Click with a place, trace or stamp tool, in drawing millimetres (Y up). `right` is a right
@@ -110,6 +119,7 @@ export function CamCanvas({
 
   /** The selection box: start and current point, in SVG user units. */
   const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const [holeHover, setHoleHover] = useState<string | null>(null);
   const boxStart = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(
     null,
   );
@@ -285,18 +295,56 @@ export function CamCanvas({
               vectorEffect="non-scaling-stroke"
             />
           </g>
-          {/* Open lines of the drawing: engraved as lines, followed by manual contours. */}
+          {/* Open lines of the drawing: engraved at the job depth unless left out. */}
           {data.lines && data.lines.length > 0 && (
-            <path
-              data-testid="cam-open-lines"
-              d={data.lines.map((l) => `M${l.map(([x, y]) => `${x},${y}`).join('L')}`).join('')}
-              fill="none"
-              stroke={STATE_COLOUR.none}
-              strokeWidth={1}
-              vectorEffect="non-scaling-stroke"
-              pointerEvents="none"
-            />
+            <g data-testid="cam-open-lines" pointerEvents="none">
+              {data.lines.map((l, i) => {
+                const engraved = data.openLines?.[i]?.mode !== 'skip';
+                return (
+                  <path
+                    key={i}
+                    data-engraved={engraved || undefined}
+                    d={`M${l.map(([x, y]) => `${x},${y}`).join('L')}`}
+                    fill="none"
+                    stroke={engraved ? STATE_COLOUR.engrave : STATE_COLOUR.none}
+                    strokeDasharray={engraved ? undefined : '4 3'}
+                    strokeWidth={engraved ? 1.5 : 1}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                );
+              })}
+            </g>
           )}
+          {/* Holes under the shapes: a click with an operation cuts that hole on its own. */}
+          {tool.kind === 'assign' &&
+            onHoleClick &&
+            !placing &&
+            data.shapes.flatMap((s) =>
+              s.loops.slice(1).map((loop, h) => {
+                const key = `${s.index}-${h + 1}`;
+                return (
+                  <path
+                    key={`hole-${key}`}
+                    data-testid="cam-hole"
+                    d={loopPath(loop)}
+                    fill="transparent"
+                    stroke={holeHover === key ? STATE_COLOUR.pick : 'none'}
+                    strokeOpacity={0.6}
+                    strokeWidth={6}
+                    vectorEffect="non-scaling-stroke"
+                    className="cursor-pointer"
+                    onMouseEnter={() => setHoleHover(key)}
+                    onMouseLeave={() => setHoleHover((k) => (k === key ? null : k))}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onHoleClick(s, h + 1);
+                    }}
+                  >
+                    <title>{`${s.label}, hole ${h + 1}: click to cut this contour on its own`}</title>
+                  </path>
+                );
+              }),
+            )}
           {data.shapes.map((s) => (
             <ObjectPath
               key={s.index}
@@ -309,6 +357,30 @@ export function CamCanvas({
               onHover={(on) => onHover(on ? s.index : null)}
             />
           ))}
+          {/* Open lines take clicks above the shapes: engrave or leave out a line. */}
+          {onLineClick &&
+            !placing &&
+            (tool.kind === 'select' || (tool.kind === 'assign' && tool.mode === 'outline')) &&
+            (data.lines ?? []).map((l, i) => (
+              <path
+                key={`line-hit-${i}`}
+                data-testid="cam-open-line"
+                d={`M${l.map(([x, y]) => `${x},${y}`).join('L')}`}
+                fill="none"
+                stroke="transparent"
+                strokeWidth={8}
+                vectorEffect="non-scaling-stroke"
+                className="cursor-pointer"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onLineClick(i);
+                }}
+              >
+                <title>{`Open line ${i + 1}: ${
+                  data.openLines?.[i]?.mode === 'skip' ? 'left out' : 'engraved at the job depth'
+                }. Click to ${tool.kind === 'select' ? 'switch' : 'engrave'}.`}</title>
+              </path>
+            ))}
           {(data.tabMarks ?? []).map((t, i) => (
             <TabMark
               key={`tab-${i}-${t.x}-${t.y}`}
@@ -440,7 +512,7 @@ function ObjectPath({
       {band && (shape.mode === 'pocket' || shape.mode === 'vcarve') && (
         <path d={d} fillRule="evenodd" fill={`url(#cam-hatch-${band})`} pointerEvents="none" />
       )}
-      {band && shape.mode === 'part' &&
+      {band && shape.mode === 'part' && shape.cutsHoles !== false &&
         shape.loops.slice(1).map((loop, i) => (
           <path key={i} d={loopPath(loop)} fill={`url(#cam-hatch-${band})`} pointerEvents="none" />
         ))}
