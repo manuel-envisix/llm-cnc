@@ -1,3 +1,4 @@
+import { resumePoints, resumeProgram } from './resume.ts';
 import {
   generateJob,
   MachiningSpecSchema,
@@ -164,6 +165,46 @@ export class JobService {
     const validation = this.validate(revision.id);
     this.hub.publish({ type: 'jobs', reason: 'created', jobId: job.id });
     return { job: this.summarize(job), revisionId: revision.id, validation };
+  }
+
+  /** Where the current revision of a job can resume (starts of cuts). */
+  resumePoints(jobId: string) {
+    const job = this.get(jobId);
+    return {
+      jobId,
+      name: job.name,
+      lines: job.gcode.split('\n').length,
+      points: resumePoints(job.gcode),
+    };
+  }
+
+  /** A new job that continues `jobId` at `fromLine`; validated, approved and started as usual. */
+  createResume(
+    input: { jobId: string; fromLine: number; request?: string | undefined },
+    actor: Actor,
+  ) {
+    const source = this.get(input.jobId);
+    const spec = source.spec as { cutting?: { plungeRateMmPerMin?: number } } | null;
+    const gcode = resumeProgram(source.gcode, input.fromLine, {
+      safeZMm: this.profile.safety.defaultSafeZMm,
+      plungeRateMmPerMin: spec?.cutting?.plungeRateMmPerMin,
+      note: `Resumed from line ${input.fromLine} of ${source.name}`,
+    });
+    const { job, revision } = this.store.createJob({
+      name: `${source.name} · from line ${input.fromLine}`.slice(0, 100),
+      source: 'import',
+      gcode,
+      context: this.revisionContext({ request: input.request }),
+      createdBy: actor,
+    });
+    const validation = this.validate(revision.id);
+    this.hub.publish({ type: 'jobs', reason: 'created', jobId: job.id });
+    return {
+      job: this.summarize(job),
+      revisionId: revision.id,
+      fromLine: input.fromLine,
+      validation,
+    };
   }
 
   /** Runs deterministic CAM on a spec and stores the result as a job (or a new revision). */
