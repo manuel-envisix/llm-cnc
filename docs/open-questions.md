@@ -33,4 +33,4 @@ B-40); decisions moved to the ADRs, `docs/architecture.md` and `docs/hardware/`.
 
 | # | Question |
 |---|---|
-| E6 | Estlcam's manual route search is time-limited and branches from both ends; the page uses a shortest-way search with the same five-times limit. Check with a drawing that has gaps and crossings without shared points, against `estlcam_rea/manual-contours.md`, whether the suggestions match. |
+| E6 | The route search now follows Estlcam's order (2026-12-09, `trace.ts`): shared end points first, then lines that cross without a shared point (`Schnittpunkt`), then the smallest gap (`Nahpunkt`), within five times the straight distance. Not modelled: Estlcam's time budget (150 ms, 50 ms on fast pointer moves), its turn-angle check of 179°, and the extrapolated point at a dead end. Compare live on the verification drawings of `estlcam_rea/manual-contours.md` (Y branch, crossing, dead end, gaps). |

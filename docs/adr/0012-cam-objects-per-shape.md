@@ -202,5 +202,8 @@ The rest of the tutorial, built after that:
   two halves would leave a step where they meet. Tile k is moved by k times the pitch; the
   operator moves the board that far in -X and sets the zero at the marked board point. Each tile
   job is validated and approved on its own.
+- Manual route search (E6): if no way along shared end points exists, the page also changes
+  lines where they cross and then bridges the smallest gap, in Estlcam's order. A way over
+  shared points always wins, because Estlcam only tries the others when the first search fails.
 - Tabs are drawn as the bridge they keep: as long as the tab, as wide as the tool, along the
   tool path.

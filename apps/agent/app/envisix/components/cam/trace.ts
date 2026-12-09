@@ -3,10 +3,11 @@
  * while the pointer moves, the page suggests the way along the drawing from the last point to the
  * pointer. A left click takes the suggestion, a right click a straight line to the pointer.
  *
- * Estlcam's route search is time-limited and grows branches from both ends. Here a shortest path
- * search over the drawing's segments does the same job: the drawings of the CAM page have a few
- * thousand segments, and the search stops at five times the straight distance, as Estlcam's
- * fallback does.
+ * The search runs in the order of Estlcam's (`estlcam_rea/manual-contours.md`): first along lines
+ * that share end points; if that finds nothing, also across lines that cross without a shared
+ * point (Estlcam `Schnittpunkt`); if that finds nothing either, across the smallest gap between
+ * what both ends reach (Estlcam `Nahpunkt`). Estlcam limits its search by time; here a shortest
+ * path search stops at five times the straight distance, Estlcam's length limit.
  */
 
 export type Pt = [number, number];
@@ -143,6 +144,41 @@ function ends(g: TraceGraph, s: Snap): [number, number][] {
  */
 export function route(g: TraceGraph, from: Snap, to: Snap): Pt[] | null {
   if (from.kind === 'node' && to.kind === 'node' && from.node === to.node) return null;
+  const direct = shortest(g, from, to);
+  if (direct) return direct;
+  // Lines that cross without a shared point: the search may change lines at the crossing.
+  const crossed = withCrossings(g);
+  const from2 = snap(crossed, from.at, 0.01);
+  const to2 = snap(crossed, to.at, 0.01);
+  if (!from2 || !to2) return null;
+  const across = shortest(crossed, from2, to2);
+  if (across) return across;
+  // Across a gap: the start and the end become drawing points, so the way never turns back.
+  const split = splitAt(crossed, [from2, to2]);
+  const from3 = snap(split, from2.at, 1e-3);
+  const to3 = snap(split, to2.at, 1e-3);
+  return from3 && to3 ? bridge(split, from3, to3) : null;
+}
+
+/** The graph with the segments of edge snaps split at the snap point. */
+function splitAt(g: TraceGraph, snaps: Snap[]): TraceGraph {
+  const cuts = new Map<number, Pt[]>();
+  for (const s of snaps) {
+    if (s.kind !== 'edge') continue;
+    const k = g.segs.findIndex(([a, b]) => a === s.seg[0] && b === s.seg[1]);
+    if (k >= 0) cuts.set(k, [...(cuts.get(k) ?? []), s.at]);
+  }
+  if (cuts.size === 0) return g;
+  const lines = g.segs.map(([a, b], k): Pt[] => {
+    const pa = pt(g, a);
+    const extra = (cuts.get(k) ?? []).sort((p, q) => dist(pa, p) - dist(pa, q));
+    return [pa, ...extra, pt(g, b)];
+  });
+  return buildGraph(lines);
+}
+
+/** Shortest way along the drawing's segments, within five times the straight distance. */
+function shortest(g: TraceGraph, from: Snap, to: Snap): Pt[] | null {
   // Both on one segment: straight along it.
   const sameSeg = (s: Snap, a: number, b: number) =>
     s.kind === 'edge' ? s.seg.includes(a) && s.seg.includes(b) : s.node === a || s.node === b;
@@ -186,6 +222,145 @@ export function route(g: TraceGraph, from: Snap, to: Snap): Pt[] | null {
   const points: Pt[] = [from.at, ...nodes.map((u) => pt(g, u)), to.at];
   // A snap on a drawing point repeats it at the ends.
   return points.filter((p, i) => i === 0 || dist(p, points[i - 1]!) > 1e-6);
+}
+
+/** Distances along the drawing from a snap, up to `limit` (Dijkstra). */
+function explore(g: TraceGraph, from: Snap, limit: number) {
+  const n = g.xs.length;
+  const d = new Float64Array(n).fill(Infinity);
+  const prev = new Int32Array(n).fill(-1);
+  const heap = new Heap();
+  for (const [node, cost] of ends(g, from)) {
+    if (cost < d[node]!) {
+      d[node] = cost;
+      heap.push(cost, node);
+    }
+  }
+  while (heap.size) {
+    const [cost, u] = heap.pop();
+    if (cost > d[u]! || cost > limit) continue;
+    const pu = pt(g, u);
+    for (const v of g.adj[u]!) {
+      const c = cost + dist(pu, pt(g, v));
+      if (c < d[v]!) {
+        d[v] = c;
+        prev[v] = u;
+        heap.push(c, v);
+      }
+    }
+  }
+  return { d, prev };
+}
+
+/** The drawing points from the snap to `node`. */
+function pathTo(g: TraceGraph, prev: Int32Array, node: number): Pt[] {
+  const nodes: number[] = [];
+  for (let u = node; u >= 0; u = prev[u]!) nodes.push(u);
+  return nodes.reverse().map((u) => pt(g, u));
+}
+
+/**
+ * Across a gap (Estlcam `Nahpunkt`): the closest pair of what the start and the end reach, a
+ * drawing point on one side and a drawing point or segment point on the other. The whole way,
+ * gap included, stays within five times the straight distance.
+ */
+function bridge(g: TraceGraph, from: Snap, to: Snap): Pt[] | null {
+  const limit = 5 * dist(from.at, to.at) + 1e-6;
+  const a = explore(g, from, limit);
+  const b = explore(g, to, limit);
+  const reached = (d: Float64Array) => [...d.keys()].filter((i) => d[i]! <= limit);
+  const ra = reached(a.d);
+  const rb = reached(b.d);
+  let best: { gap: number; total: number; points: () => Pt[] } | null = null;
+  const consider = (gap: number, total: number, points: () => Pt[]) => {
+    if (total > limit) return;
+    if (!best || gap < best.gap - 1e-9 || (Math.abs(gap - best.gap) <= 1e-9 && total < best.total))
+      best = { gap, total, points };
+  };
+  const onSeg = (p: Pt, s0: number, s1: number): [Pt, number] => {
+    const p0 = pt(g, s0);
+    const p1 = pt(g, s1);
+    const dx = p1[0] - p0[0];
+    const dy = p1[1] - p0[1];
+    const len2 = dx * dx + dy * dy;
+    const t = len2 ? Math.max(0, Math.min(1, ((p[0] - p0[0]) * dx + (p[1] - p0[1]) * dy) / len2)) : 0;
+    return [[p0[0] + t * dx, p0[1] + t * dy], t];
+  };
+  // Point to point.
+  for (const u of ra) {
+    for (const v of rb) {
+      const gap = dist(pt(g, u), pt(g, v));
+      consider(gap, a.d[u]! + gap + b.d[v]!, () => [
+        ...pathTo(g, a.prev, u),
+        ...pathTo(g, b.prev, v).reverse(),
+      ]);
+    }
+  }
+  // Point of one side to a segment of the other (a line ending short of another line).
+  const segsOf = (d: Float64Array) =>
+    g.segs.filter(([s0, s1]) => d[s0]! <= limit && d[s1]! <= limit);
+  for (const [side, other, nodes, segs] of [
+    [a, b, ra, segsOf(b.d)],
+    [b, a, rb, segsOf(a.d)],
+  ] as const) {
+    for (const u of nodes) {
+      const pu = pt(g, u);
+      for (const [s0, s1] of segs) {
+        const [q, t] = onSeg(pu, s0, s1);
+        if (t <= 0 || t >= 1) continue;
+        const gap = dist(pu, q);
+        const via = other.d[s0]! + dist(q, pt(g, s0)) <= other.d[s1]! + dist(q, pt(g, s1)) ? s0 : s1;
+        const total = side.d[u]! + gap + other.d[via]! + dist(q, pt(g, via));
+        consider(gap, total, () => {
+          const near = [...pathTo(g, side.prev, u), q, ...pathTo(g, other.prev, via).reverse()];
+          return side === a ? near : near.reverse();
+        });
+      }
+    }
+  }
+  if (!best) return null;
+  const points: Pt[] = [from.at, ...(best as { points: () => Pt[] }).points(), to.at];
+  return points.filter((p, i) => i === 0 || dist(p, points[i - 1]!) > 1e-6);
+}
+
+const crossingGraphs = new WeakMap<TraceGraph, TraceGraph>();
+
+/** The graph with every pair of crossing segments split at the crossing (computed once). */
+function withCrossings(g: TraceGraph): TraceGraph {
+  const cached = crossingGraphs.get(g);
+  if (cached) return cached;
+  const cuts: number[][] = g.segs.map(() => []);
+  for (let i = 0; i < g.segs.length; i++) {
+    const [a0, a1] = g.segs[i]!;
+    const p = pt(g, a0);
+    const r: Pt = [g.xs[a1]! - p[0], g.ys[a1]! - p[1]];
+    for (let j = i + 1; j < g.segs.length; j++) {
+      const [b0, b1] = g.segs[j]!;
+      if (b0 === a0 || b0 === a1 || b1 === a0 || b1 === a1) continue;
+      const q = pt(g, b0);
+      const s: Pt = [g.xs[b1]! - q[0], g.ys[b1]! - q[1]];
+      const den = r[0] * s[1] - r[1] * s[0];
+      if (Math.abs(den) < 1e-12) continue;
+      const t = ((q[0] - p[0]) * s[1] - (q[1] - p[1]) * s[0]) / den;
+      const u = ((q[0] - p[0]) * r[1] - (q[1] - p[1]) * r[0]) / den;
+      if (t <= 1e-9 || t >= 1 - 1e-9 || u <= 1e-9 || u >= 1 - 1e-9) continue;
+      cuts[i]!.push(t);
+      cuts[j]!.push(u);
+    }
+  }
+  const lines: Pt[][] = g.segs.map(([a, b], i) => {
+    const pa = pt(g, a);
+    const pb = pt(g, b);
+    const ts = cuts[i]!.sort((x, y) => x - y);
+    return [
+      pa,
+      ...ts.map((t): Pt => [pa[0] + t * (pb[0] - pa[0]), pa[1] + t * (pb[1] - pa[1])]),
+      pb,
+    ];
+  });
+  const split = buildGraph(lines);
+  crossingGraphs.set(g, split);
+  return split;
 }
 
 /** Binary min-heap of (cost, node). */
