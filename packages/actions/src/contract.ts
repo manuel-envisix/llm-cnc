@@ -475,6 +475,15 @@ export const ACTIONS = {
       travelMm: z.number().min(10).max(2000),
     }),
   }),
+  set_spindle_control: action({
+    name: 'set_spindle_control',
+    title: 'How the spindle is switched',
+    description:
+      'Workspace only: manual (switched by hand, M3/M5 have no effect) or grbl (the spindle relay is wired to the GRBL spindle enable output; jobs switch it with M3 and M5). Approvals become invalid. The agent cannot call it.',
+    safety: 'guarded',
+    uiOnly: true,
+    schema: z.object({ control: z.enum(['manual', 'grbl']) }),
+  }),
   jog_hold_keepalive: action({
     name: 'jog_hold_keepalive',
     title: 'Hold-to-jog keep-alive',

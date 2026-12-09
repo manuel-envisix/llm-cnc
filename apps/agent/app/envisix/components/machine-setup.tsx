@@ -110,6 +110,12 @@ export function MachineSetup() {
             travel cannot be calibrated here yet.
           </p>
         ))}
+      <SpindleControl
+        control={state?.profile.spindle.control}
+        maxRpm={state?.profile.spindle.maxRpm}
+        idle={!m || ['IDLE', 'DISCONNECTED', 'CONNECTED_UNKNOWN', 'ALARM'].includes(m.state)}
+        act={act}
+      />
       {controllerLine && (
         <p
           className="rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-xs"
@@ -263,6 +269,50 @@ function AxisCalibration({
             Prefilled from the position: the distance from machine 0 to here.
           </span>
         </div>
+      </div>
+    </Panel>
+  );
+}
+
+/**
+ * How the spindle is switched (B-40): by hand, or through a relay on GRBL's spindle enable
+ * output. Changing it withdraws all approvals.
+ */
+function SpindleControl({
+  control,
+  maxRpm,
+  idle,
+  act,
+}: {
+  control: 'manual' | 'grbl' | undefined;
+  maxRpm: number | undefined;
+  idle: boolean;
+  act: ReturnType<typeof useStore>['act'];
+}) {
+  const set = (next: 'manual' | 'grbl') =>
+    void act(() => api.action('set_spindle_control', { control: next }));
+  return (
+    <Panel title="Spindle">
+      <div className="space-y-2 p-3 text-sm">
+        <Label className="flex items-center gap-2">
+          Switched
+          <Select
+            aria-label="Spindle control"
+            value={control ?? 'manual'}
+            disabled={!idle || !control}
+            onChange={(e) => set(e.target.value as 'manual' | 'grbl')}
+          >
+            <option value="manual">by hand (M3/M5 do nothing)</option>
+            <option value="grbl">by GRBL through the relay (M3 on, M5 off)</option>
+          </Select>
+        </Label>
+        <p className="text-[11px] text-muted-foreground">
+          Choose GRBL only once the relay is wired to the spindle enable output and you have
+          checked that M3 switches the spindle on and M5 off. Jobs then start with M3 S
+          {maxRpm ?? '$30'} and end with M5, and the start dialog no longer asks whether you switched
+          the spindle on. A feed hold does not stop the spindle; the emergency stop on the machine
+          does. Changing this withdraws all approvals.
+        </p>
       </div>
     </Panel>
   );

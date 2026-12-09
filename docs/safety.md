@@ -88,8 +88,11 @@ no longer passes (e.g. the spoilboard was removed after approving a cut-through)
 - Job revision validated with zero errors; warnings acknowledged.
 - Valid approval for the current context.
 - Exclusive control lock acquired by the executing session.
-- Operator confirmed spindle state manually (the target machine's spindle is manual; `M3/M5` have
-  no physical effect).
+- Operator confirmed spindle state manually when the profile's spindle control is `manual` (the
+  target machine today; `M3/M5` have no physical effect). With `grbl` the relay is wired to the
+  spindle enable output and the job switches the spindle with `M3` and `M5`. Only the operator
+  changes this in Machine setup, with the machine idle; the change withdraws all approvals. A
+  feed hold does not stop the spindle in either case.
 
 ## 5. Validation rules (Phase 5, partly Phase 3)
 

@@ -433,6 +433,11 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
             ? cut.depthPerPassMm
             : Math.min(cut.depthPerPassMm, tool.diameterMm),
         safeZMm: profile.safety.defaultSafeZMm,
+        // Spindle on the relay (B-40): M3 at the start, M5 at the end. A relay only switches,
+        // so the speed is the maximum ($30).
+        ...(profile.spindle.control === 'grbl' && profile.spindle.maxRpm > 0
+          ? { spindleRpm: profile.spindle.maxRpm }
+          : {}),
       },
       cut.stepoverPercent,
       group,
@@ -842,6 +847,24 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       return { accepted: true };
     },
     get_machine_travel: () => ctx.machineTravel.describe(),
+    set_spindle_control: ({ control }, actor) => {
+      if (actor.kind !== 'operator')
+        throw new ActionError(
+          'FORBIDDEN_ACTOR',
+          'Only the operator can change the spindle control',
+          403,
+        );
+      const state = controller.getSnapshot().state;
+      if (!['IDLE', 'DISCONNECTED', 'CONNECTED_UNKNOWN', 'ALARM'].includes(state))
+        throw new ActionError(
+          'ILLEGAL_STATE',
+          `Change the spindle control while the machine is idle (now ${state})`,
+          409,
+        );
+      const r = ctx.machineSpindle.set(control);
+      const invalidatedApprovals = jobs.invalidateApprovals('Spindle control changed');
+      return { ...r, invalidatedApprovals };
+    },
     calibration_jog: async ({ axis, distanceMm, feedRateMmPerMin }, actor) => {
       await controller.jog(cmd(actor), {
         distance: { [axis]: distanceMm },

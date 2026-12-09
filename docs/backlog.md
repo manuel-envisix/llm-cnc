@@ -317,11 +317,16 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Acceptance: a job turned about a chosen point keeps that point fixed, from the page and the chat
   (`packages/cam/src/contour-objects.test.ts`).
 
-### B-38 The chat shows the real model and the approval text
+### B-38 The chat shows the real model and the approval text — done
 - The model picker names the provider that answers, and the approval card shows `approvalLabel`
   (open question V5).
 - Check an Agent-Native update past `core 0.235.0` / toolkit `0.231.0` (V6) and whether the
   composer warning of V7 remains.
+- Agent-Native drops `approvalLabel` in the client, also in 0.239.0. Two pnpm patches
+  (`patches/`) keep it in the live event, the stored thread and both approval cards. The OpenAI
+  engine's default model comes from `AGENT_NATIVE_OPENAI_DEFAULT_MODEL`; `pnpm dev`, Docker and
+  the E2E setup set `envisix-offline` together with the offline endpoint. A model stored in
+  Settings still wins. The update to 0.239.0 waits (V6); V7 stays open.
 
 ### B-39 Digital twin from the real machine
 - Take spoilboard height, stock position, spindle and gantry sizes from the live-run logs where
@@ -329,9 +334,15 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Fit the homing phases to timed homing runs from the logs (S4).
 - Turn a recorded real session into a replay fixture in `packages/grbl-adapter/fixtures/` (S5).
 
-### B-40 Spindle on and off through the relay
+### B-40 Spindle on and off through the relay — done
 - The spindle is switched by hand today. The operator may wire the relay to GRBL later; then
   `M3`/`M5` switch it and the machine profile says so.
+- `set_spindle_control` (workspace only, operator, machine idle) sets `spindle.control` to
+  `manual` or `grbl`, stored across restarts, and withdraws all approvals. Machine setup has the
+  "Spindle" panel. With `grbl`, engraving jobs start with `M3 S<$30>` and end with `M5`, and the
+  start dialog does not ask about the spindle (`apps/server/src/spindle-control.test.ts`).
+- Before switching to `grbl` the operator checks on the machine that `M3 S<$30>` switches the
+  relay and `M5` releases it (open question H14).
 
 ## P2 — Hardware fidelity and diagnostics
 

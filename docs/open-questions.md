@@ -12,14 +12,14 @@ B-40); decisions moved to the ADRs, `docs/architecture.md` and `docs/hardware/`.
 |---|---|
 | H2 | Touch plate: the Ottertools XYZ plate is present, but the capacitor and resistor on its input are missing, as on the probe. Once they are in: contact type (normally open or closed) and `$6`. The preset uses 10 mm for X and Y and 3 mm for Z (plate top above the stock, measured by the operator); each value is editable in the probe library. |
 | H3 | Exact machine coordinates after homing with `$23=2` and front-right homing. |
+| H14 | Spindle relay (B-40): once it is wired to the spindle enable output, check that `M3 S<$30>` switches it on and `M5` off, also with `S0`, before choosing "by GRBL" in Machine setup. Whether the relay also follows the PWM output is not known. |
 
 ## Implementation status to verify
 
 | # | Item |
 |---|---|
-| V5 | The chat's model picker shows the OpenAI engine's default model name (e.g. "GPT-6 Luna") while the offline endpoint answers, and the approval card does not show `approvalLabel`. The page must show what really answers; a pinned model is not the fix, because it overrides the operator's provider choice. Work in B-38. |
-| V6 | Agent-Native is pinned (`core 0.235.0`, toolkit `0.231.0`). Check the update path and template drift in B-38. |
-| V7 | The framework's prompt composer logs "Maximum update depth exceeded" while the JONAS test types the prompt into the chat sidebar (tiptap `onUpdate` in `PromptComposer`, dev server log of `e2e/jonas.spec.ts`). The test passes and the chat works. Check it with the update in B-38. |
+| V6 | Agent-Native stays on `core 0.235.0` and toolkit `0.231.0` with two patches (`patches/`, B-38). Version 0.239.0 (2026-12-08) moves the chat UI to another component library and still drops `approvalLabel` in the client. Before an update: check whether the patches are still needed, port them, and run the E2E tests. |
+| V7 | The framework's prompt composer logs "Maximum update depth exceeded" while the JONAS test types the prompt into the chat sidebar (tiptap `onUpdate` in `PromptComposer`, dev server log of `e2e/jonas.spec.ts`). The test passes and the chat works. Not updated in B-38 (see V6); check again with the next Agent-Native update. |
 
 ## Simulation
 
