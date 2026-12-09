@@ -209,4 +209,86 @@ describe('Estlcam tutorial workflow from the chat', () => {
     const again = await h.act('create_engraving_job', { toolId: big }, agent);
     expect(again.json.jobId).toBe(a.json.jobId);
   }, 60_000);
+
+  it('engraves text along an open line of the drawing', async () => {
+    const h = harness();
+    const agent = { as: 'agent' as const };
+    await h.act('set_workpiece', { widthMm: 130, depthMm: 130, thicknessMm: 19, material: 'MDF' });
+    await h.act('stage_engraving_artwork', { name: 'Deckel', dxf: DXF }, agent);
+    const before = (await h.act('get_artwork', {}, agent)).json.openLines as unknown[];
+    const refused = await h.act('update_artwork', { texts: [{ text: '€', heightMm: 5 }] }, agent);
+    expect(refused.json.error).toBe('TEXT_UNSUPPORTED');
+    const u = await h.act(
+      'update_artwork',
+      {
+        allModes: 'skip',
+        allLines: 'skip',
+        depthMm: 0.5,
+        texts: [{ text: 'TIC TAC TOE', heightMm: 6, line: 0 }],
+      },
+      agent,
+    );
+    expect(u.status, JSON.stringify(u.json)).toBe(200);
+    const lines = u.json.openLines as { index: number; mode: string; fromText?: number }[];
+    const text = lines.filter((l) => l.fromText === 0);
+    expect(lines).toHaveLength(before.length + text.length);
+    expect(text.length).toBeGreaterThan(5);
+    // allLines skip came before the text: text lines are engraved unless skipped by index.
+    expect(text.every((l) => l.mode === 'outline')).toBe(true);
+    const job = await h.act('create_engraving_job', {}, agent);
+    expect(job.status, JSON.stringify(job.json)).toBe(200);
+    expect(job.json.summary.bounds.minZ).toBeCloseTo(-0.5, 3);
+  }, 60_000);
+
+  it('replaces the drawing and keeps the objects; drawings can be listed and opened', async () => {
+    const h = harness();
+    const agent = { as: 'agent' as const };
+    await h.act('set_workpiece', { widthMm: 130, depthMm: 130, thicknessMm: 19, material: 'MDF' });
+    const first = await h.act('stage_engraving_artwork', { name: 'Unterteil', dxf: DXF }, agent);
+    const id = first.json.artworkId as string;
+    const shapes = (await h.act('get_artwork', {}, agent)).json.shapes as {
+      index: number;
+      label: string;
+    }[];
+    const pocket = shapes.findIndex((s) => s.label.includes('20 × 20'));
+    await h.act(
+      'update_artwork',
+      {
+        allModes: 'skip',
+        modes: { [String(pocket)]: 'pocket' },
+        shapeSettings: { [String(pocket)]: { depthMm: 7 } },
+        copies: [{ shape: 0, loop: 1 }],
+      },
+      agent,
+    );
+    // Version 2 of the drawing: one more square at the front, the rest unchanged.
+    const v2 = DXF.replace('\n0\nENDSEC', `\n${square(120, 120, 5)}\n0\nENDSEC`);
+    expect(v2).not.toBe(DXF);
+    const r = await h.act(
+      'stage_engraving_artwork',
+      { name: 'Unterteil v2', dxf: v2, replaceArtworkId: id },
+      agent,
+    );
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    expect(r.json.artworkId).toBe(id);
+    expect(r.json.replaced.lost).toEqual([]);
+    expect(r.json.replaced.added).toHaveLength(1);
+    const after = (await h.act('get_artwork', {}, agent)).json;
+    const moved = (after.shapes as { label: string; mode: string; depthMm: number }[]).find((s) =>
+      s.label.includes('20 × 20'),
+    )!;
+    expect(moved).toMatchObject({ mode: 'pocket', depthMm: 7 });
+    expect(after.copies).toHaveLength(1);
+
+    await h.act('stage_engraving_artwork', { name: 'Other', dxf: DXF }, agent);
+    const list = (await h.act('list_artworks', {}, agent)).json as {
+      artworkId: string;
+      current: boolean;
+    }[];
+    expect(list).toHaveLength(2);
+    expect(list.find((a) => a.current)!.artworkId).not.toBe(id);
+    const opened = await h.act('open_artwork', { artworkId: id }, agent);
+    expect(opened.json.name).toBe('Unterteil v2');
+    expect((await h.act('get_artwork', {}, agent)).json.artworkId).toBe(id);
+  }, 60_000);
 });

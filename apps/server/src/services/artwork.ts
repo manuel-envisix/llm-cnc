@@ -7,6 +7,9 @@ import {
   addedRegion,
   layoutGeometry,
   type AddedShape,
+  type ArtworkText,
+  textStrokes,
+  unsupportedCharacters,
   type ShapePlacement,
   isNeutralPlacement,
   type ArtworkAnalysis,
@@ -19,6 +22,7 @@ import {
   THROUGH_MODES,
 } from '@envisix/cam';
 import type { ToolRecord } from '@envisix/persistence';
+import { remapArtwork, type ReplaceReport } from './artwork-replace.ts';
 import type { Workpiece } from './workspace.ts';
 
 /** Own settings of one object (shape). */
@@ -82,6 +86,8 @@ export interface StagedArtwork {
   rampMm?: number | null;
   /** Plunge angle of the ramp (Estlcam); above 0 it replaces `rampMm`. */
   rampAngleDeg?: number | null;
+  /** Angle correction: the job turns about X0 Y0 by this angle (counter-clockwise positive). */
+  rotationDeg?: number | null;
   /** Circles as G2/G3 arcs (CAM-08). */
   arcs?: boolean | null;
   /** Straight approach before a closed contour (mm); 0 or null plunges on the line. */
@@ -98,6 +104,8 @@ export interface StagedArtwork {
   tabPoints?: Record<string, [number, number][]> | null;
   /** Copies of shapes (source indexes) and per shape placement (CAM-09). */
   copies?: AddedShape[] | null;
+  /** Text in the stroke font, added as open lines after the drawing's own. */
+  texts?: ArtworkText[] | null;
   layout?: Record<string, ShapePlacement> | null;
   /** Depth per pass for this job; null = the tool and material setting. */
   depthPerPassMm?: number | null;
@@ -144,7 +152,8 @@ export class ArtworkError extends Error {
   }
 }
 
-const TTL_MS = 24 * 60 * 60_000;
+/** Unused drawings stay 30 days (a project in Estlcam terms); every use extends that. */
+const TTL_MS = 30 * 24 * 60 * 60_000;
 const MAX_ITEMS = 32;
 
 export function artworkTool(tool: ToolRecord): ArtworkTool {
@@ -195,6 +204,11 @@ export class ArtworkService {
   /** The parsed drawing at its current size, before copies and placement. */
   private drawing: { key: string; geometry: ArtworkGeometry } | null = null;
 
+  /** Open lines of the drawing itself, before any text (valid after analyze). */
+  private drawingLines(_item: StagedArtwork): number {
+    return this.drawing?.geometry.lines.length ?? 0;
+  }
+
   stage(
     name: string,
     outline: { svg: string; width: number; height: number },
@@ -222,6 +236,50 @@ export class ArtworkService {
     this.currentId = item.id;
     this.save();
     return item;
+  }
+
+  /**
+   * Replaces the drawing of an artwork and keeps its objects (Estlcam: update the drawing): shapes
+   * and open lines in the same place keep their settings, see `remapArtwork`.
+   */
+  replace(
+    id: string,
+    outline: { svg: string; width: number; height: number },
+    options: { source?: 'image' | 'dxf'; nativeWidthMm?: number; name?: string } = {},
+  ): { item: StagedArtwork; report: ReplaceReport } {
+    const item = this.get(id);
+    const oldWidth = item.nativeWidthMm ?? item.widthMm ?? 100;
+    const newWidth = options.nativeWidthMm ?? item.widthMm ?? 100;
+    const report = remapArtwork(
+      item,
+      artworkGeometry(item.svg, oldWidth),
+      artworkGeometry(outline.svg, newWidth),
+    );
+    item.svg = outline.svg;
+    item.aspect = outline.height > 0 ? outline.width / outline.height : 1;
+    if (options.source) item.source = options.source;
+    if (options.nativeWidthMm !== undefined) item.nativeWidthMm = options.nativeWidthMm;
+    if (options.name) item.name = options.name;
+    this.cache = null;
+    this.drawing = null;
+    this.save();
+    return { item, report };
+  }
+
+  /** The kept drawings, newest use first. */
+  list() {
+    const now = Date.now();
+    return [...this.items.values()]
+      .filter((i) => i.expiresAt > now)
+      .sort((a, b) => b.expiresAt - a.expiresAt)
+      .map((i) => ({
+        artworkId: i.id,
+        name: i.name,
+        source: i.source ?? 'image',
+        jobId: i.jobId,
+        current: i.id === this.currentId,
+        keptUntil: new Date(i.expiresAt).toISOString(),
+      }));
   }
 
   get current(): string | null {
@@ -374,10 +432,16 @@ export class ArtworkService {
       item.modes,
       item.copies,
       item.layout,
+      item.texts,
       item.shapeSettings,
     ]);
     if (this.cache?.key !== key) {
-      const placed = layoutGeometry(this.drawing.geometry, item.copies ?? [], item.layout ?? {});
+      const placed = layoutGeometry(
+        this.drawing.geometry,
+        item.copies ?? [],
+        item.layout ?? {},
+        item.texts ?? [],
+      );
       // Shapes cut along their outline only have no holes for the analysis and the page either.
       const bare = new Set(this.outerOnly(item, placed));
       const geometry = bare.size
@@ -437,6 +501,7 @@ export class ArtworkService {
       direction?: 'as-drawn' | 'climb' | 'conventional' | undefined;
       rampMm?: number | undefined;
       rampAngleDeg?: number | undefined;
+      rotationDeg?: number | undefined;
       arcs?: boolean | undefined;
       leadInMm?: number | undefined;
       startPoints?: Record<string, [number, number][]> | undefined;
@@ -444,6 +509,7 @@ export class ArtworkService {
       partOrder?: number[] | undefined;
       tabPoints?: Record<string, [number, number][]> | undefined;
       copies?: AddedShape[] | undefined;
+      texts?: ArtworkText[] | undefined;
       layout?: Record<string, ShapePlacement> | undefined;
       depthPerPassMm?: number | null | undefined;
       feedRateMmPerMin?: number | null | undefined;
@@ -471,6 +537,7 @@ export class ArtworkService {
     if (change.direction !== undefined) item.direction = change.direction;
     if (change.rampMm !== undefined) item.rampMm = change.rampMm;
     if (change.rampAngleDeg !== undefined) item.rampAngleDeg = change.rampAngleDeg;
+    if (change.rotationDeg !== undefined) item.rotationDeg = change.rotationDeg || null;
     if (change.arcs !== undefined) item.arcs = change.arcs;
     if (change.leadInMm !== undefined) item.leadInMm = change.leadInMm;
     if (change.startPoints !== undefined) {
@@ -499,6 +566,21 @@ export class ArtworkService {
     }
     const previousCopies = item.copies;
     if (change.copies !== undefined) item.copies = change.copies;
+    if (change.texts !== undefined) {
+      for (const t of change.texts) {
+        const bad = unsupportedCharacters(t.text).filter((c) => c !== ' ');
+        if (bad.length) {
+          throw new ArtworkError(
+            'TEXT_UNSUPPORTED',
+            `The stroke font has no ${bad.map((c) => `"${c}"`).join(', ')}`,
+          );
+        }
+        if (t.line !== undefined && !(t.line < this.drawingLines(item))) {
+          throw new ArtworkError('LINE_UNKNOWN', `The drawing has no open line ${t.line}`);
+        }
+      }
+      item.texts = change.texts.length ? change.texts : null;
+    }
     if (change.layout !== undefined) {
       const next = { ...(item.layout ?? {}) };
       for (const [shape, place] of Object.entries(change.layout)) {
@@ -618,12 +700,11 @@ export class ArtworkService {
     }
     if (change.allLines !== undefined || change.lineModes !== undefined) {
       const count = geometry.lines.length;
+      // allLines applies to the drawing's own lines; text lines keep their choice.
+      const own = this.drawingLines(item);
+      const kept = (item.skipLines ?? []).filter((i) => change.allLines === undefined || i >= own);
       const skip = new Set(
-        change.allLines === 'skip'
-          ? geometry.lines.map((_, i) => i)
-          : change.allLines === 'outline'
-            ? []
-            : (item.skipLines ?? []),
+        change.allLines === 'skip' ? [...kept, ...Array.from({ length: own }, (_, i) => i)] : kept,
       );
       for (const [k, mode] of Object.entries(change.lineModes ?? {})) {
         const i = Number(k);
@@ -899,6 +980,8 @@ export class ArtworkService {
       direction: item.direction ?? 'as-drawn',
       rampMm: item.rampMm ?? 0,
       rampAngleDeg: item.rampAngleDeg ?? 0,
+      /** Angle correction of the job about X0 Y0 (degrees, counter-clockwise positive). */
+      rotationDeg: item.rotationDeg ?? 0,
       arcs: item.arcs ?? false,
       leadInMm: item.leadInMm ?? 0,
       startPoints: item.startPoints ?? {},
@@ -920,6 +1003,7 @@ export class ArtworkService {
         startPoints: (item.startPoints ?? {}) as Record<number, [number, number][]>,
       }).map((t) => ({ region: t.region, x: r2(t.x), y: r2(t.y) })),
       copies: item.copies ?? [],
+      texts: item.texts ?? [],
       layout: item.layout ?? {},
       toolPlan: this.toolPlan(modes, tool),
       groupJobs: item.groupJobs ?? {},
@@ -997,11 +1081,21 @@ export class ArtworkService {
        * bounds [x0, y0, x1, y1] in drawing mm. lineModes switches single lines.
        */
       openLines: geometry.lines.map((line, index) => {
+        const own = this.drawingLines(item);
+        const textOf = (i: number) => {
+          let k = own;
+          for (const [t, entry] of (item.texts ?? []).entries()) {
+            k += textStrokes(entry, this.drawing?.geometry.lines ?? []).length;
+            if (i < k) return t;
+          }
+          return -1;
+        };
         const xs = line.map((p) => p[0]);
         const ys = line.map((p) => p[1]);
         return {
           index,
           mode: (item.skipLines ?? []).includes(index) ? ('skip' as const) : ('outline' as const),
+          ...(index >= own ? { fromText: textOf(index) } : {}),
           bounds: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map(r2),
         };
       }),
@@ -1073,6 +1167,7 @@ export class ArtworkService {
           ? `${item.name} · ${GROUP_LABEL[group]}`
           : item.name,
       stock,
+      rotationDeg: item.rotationDeg ?? 0,
       tool: { id: tool.id, name: tool.name, ...at },
       cutting: {
         ...cutting,
@@ -1109,6 +1204,7 @@ export class ArtworkService {
           startPoints: item.startPoints ?? {},
           leadPoints: item.leadPoints ?? {},
           copies: item.copies ?? [],
+          texts: item.texts ?? [],
           layout: item.layout ?? {},
           placement,
           ...(onDrawing ? { zeroOnDrawing: true } : {}),

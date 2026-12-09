@@ -1,4 +1,4 @@
-import { ImageIcon, ImagePlus, RefreshCw, Settings2, X } from 'lucide-react';
+import { FileDiff, ImageIcon, ImagePlus, RefreshCw, Settings2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/envisix/components/ui/button';
 import { api } from '@/envisix/lib/api';
@@ -26,6 +26,8 @@ import {
 import { Palette } from '@/envisix/components/cam/palette';
 import { Legend, SelectionPanel } from '@/envisix/components/cam/property-panel';
 import { ToolTable } from '@/envisix/components/cam/tool-table';
+import { SavedDrawings } from '@/envisix/components/cam/saved-drawings';
+import { TextPanel } from '@/envisix/components/cam/text-panel';
 import { TransformPanel, type TransformTool } from '@/envisix/components/cam/transform-panel';
 import { useArtwork } from '@/envisix/components/cam/use-artwork';
 
@@ -47,6 +49,7 @@ export function CamWorkbench() {
     model;
   const { act, camSelectRequest, reportCam } = useStore();
   const image = useImageOpen();
+  const replaceFile = useImageOpen({ replaceArtworkId: model.data?.artworkId });
   const [mainId, setMainId] = useState<PaletteId>('select');
   const [activeId, setActiveId] = useState<PaletteId>('select');
   const [filter, setFilter] = useState<PaletteId>('filter-object');
@@ -57,6 +60,7 @@ export function CamWorkbench() {
   const [panel, setPanel] = useState<'arrange' | TransformTool | null>(null);
   const arrange = panel === 'arrange';
   const [jobOpen, setJobOpen] = useState(false);
+  const [textAt, setTextAt] = useState<[number, number] | null>(null);
   const [grid, setGrid] = useState(0);
   /** Lead-in point (Estlcam two clicks): the shape whose start was clicked, waiting for the plunge point. */
   const [leadShape, setLeadShape] = useState<number | null>(null);
@@ -234,6 +238,10 @@ export function CamWorkbench() {
   const placeAt = (x: number, y: number, right = false) => {
     if (!data || draw.point(x, y, right)) return;
     if (right) return;
+    if (activeId === 'text') {
+      setTextAt([x, y]);
+      return;
+    }
     if (activeId === 'zero') {
       setActiveId('select');
       setMainId('select');
@@ -401,6 +409,18 @@ export function CamWorkbench() {
         >
           <ImagePlus className="size-3.5" />
         </Button>
+        {replaceFile.element}
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={replaceFile.loading}
+          onClick={replaceFile.choose}
+          aria-label="Replace the drawing and keep the objects"
+          title="Load a new version of this drawing: shapes in the same place keep their operation and settings"
+        >
+          <FileDiff className="size-3.5" />
+        </Button>
+        <SavedDrawings current={data.artworkId} />
         <Button size="sm" variant="ghost" onClick={() => load()} aria-label="Reload">
           <RefreshCw className={cn('size-3.5', busy && 'animate-spin')} />
         </Button>
@@ -554,6 +574,19 @@ export function CamWorkbench() {
               </div>
               <PlaceShapes artwork={data} busy={busy} onChange={(c) => void update(c)} />
             </section>
+          )}
+          {activeId === 'text' && data && (
+            <TextPanel
+              data={data}
+              at={textAt}
+              busy={busy}
+              className={cn(CARD, 'w-[30rem] p-2')}
+              onChange={(texts) => void edit({ texts })}
+              onClose={() => {
+                setActiveId('select');
+                setMainId('select');
+              }}
+            />
           )}
           {panel && panel !== 'arrange' && (
             <TransformPanel

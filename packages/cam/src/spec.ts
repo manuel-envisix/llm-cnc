@@ -138,6 +138,21 @@ export const OperationSchema = z.discriminatedUnion('type', [
      * shapes + k (CAM-09).
      */
     copies: z.array(AddedShapeSchema).max(100).default([]),
+    /** Text in the stroke font, added as open lines after the drawing's own (Estlcam: Text). */
+    texts: z
+      .array(
+        z.object({
+          text: z.string().min(1).max(200),
+          heightMm: z.number().min(1).max(500),
+          xMm: z.number().min(-5000).max(5000).optional(),
+          yMm: z.number().min(-5000).max(5000).optional(),
+          angleDeg: z.number().min(-360).max(360).optional(),
+          line: z.number().int().min(0).optional(),
+          offsetMm: z.number().min(-500).max(500).optional(),
+        }),
+      )
+      .max(50)
+      .default([]),
     /** Move and rotation per shape index, about the shape's own centre (CAM-09). */
     layout: z
       .record(
@@ -230,6 +245,12 @@ export const MachiningSpecSchema = z.object({
       .optional(),
   }),
   workOrigin: z.literal('stock-front-left-top').default('stock-front-left-top'),
+  /**
+   * Angle correction (Estlcam "Winkelkorrektur"): the whole program turns about X0 Y0 by this
+   * angle, counter-clockwise positive, for a workpiece that lies askew on the table. The stock
+   * checks run before the turn, in the workpiece's own coordinates.
+   */
+  rotationDeg: z.number().min(-45).max(45).default(0),
   tool: z.object({
     id: z.string().optional(),
     name: z.string().optional(),

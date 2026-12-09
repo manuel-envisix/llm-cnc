@@ -5,6 +5,12 @@ import { useStore } from '@/envisix/state/store';
 const IMAGE_TYPES = ['image/png', 'image/jpeg'];
 const isDxf = (file: File) => /\.dxf$/i.test(file.name);
 
+function replacedText(name: string, r: { kept: number; lost: number[]; added: number[] }) {
+  const lost = r.lost.length ? ` Lost: shape ${r.lost.map((i) => i + 1).join(', ')}.` : '';
+  const added = r.added.length ? ` New without operation: ${r.added.length}.` : '';
+  return `${name}: drawing replaced, ${r.kept} object(s) kept.${lost}${added}`;
+}
+
 /** Reads a PNG/JPEG file as base64 (without the data: prefix). */
 export function readBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -15,14 +21,19 @@ export function readBase64(file: File): Promise<string> {
   });
 }
 
-/** Load a logo from disk (button or drag & drop), the same action the chat uses for pasted images. */
-export function useImageOpen() {
+/**
+ * Load a logo from disk (button or drag & drop), the same action the chat uses for pasted images.
+ * With `replaceArtworkId` the file replaces that drawing and its objects are kept.
+ */
+export function useImageOpen(options: { replaceArtworkId?: string | undefined } = {}) {
+  const replace = options.replaceArtworkId;
   const { act, notify } = useStore();
   const input = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(false);
   const open = useCallback(
     async (file: File | undefined) => {
       if (!file) return;
+      const extra = replace ? { replaceArtworkId: replace } : {};
       if (isDxf(file)) {
         if (file.size > 10_000_000) {
           notify('error', 'The DXF file is larger than 10 MB.');
@@ -36,7 +47,15 @@ export function useImageOpen() {
               .replace(/\.[^.]+$/, '')
               .trim()
               .slice(0, 100) || 'Drawing';
-          await act(() => api.action('stage_engraving_artwork', { name, dxf }), `Opened ${name}`);
+          const r = await act(
+            () =>
+              api.action<{ replaced?: { kept: number; lost: number[]; added: number[] } }>(
+                'stage_engraving_artwork',
+                { name, dxf, ...extra },
+              ),
+            replace ? undefined : `Opened ${name}`,
+          );
+          if (r?.replaced) notify('info', replacedText(name, r.replaced));
         } finally {
           setLoading(false);
         }
@@ -58,12 +77,20 @@ export function useImageOpen() {
             .replace(/\.[^.]+$/, '')
             .trim()
             .slice(0, 100) || 'Logo';
-        await act(() => api.action('stage_engraving_artwork', { name, image }), `Traced ${name}`);
+        const r = await act(
+          () =>
+            api.action<{ replaced?: { kept: number; lost: number[]; added: number[] } }>(
+              'stage_engraving_artwork',
+              { name, image, ...extra },
+            ),
+          replace ? undefined : `Traced ${name}`,
+        );
+        if (r?.replaced) notify('info', replacedText(name, r.replaced));
       } finally {
         setLoading(false);
       }
     },
-    [act, notify],
+    [act, notify, replace],
   );
   const element = (
     <input

@@ -649,6 +649,13 @@ export const ACTIONS = {
         height: z.number().int().min(1).max(384).optional(),
         rgba: z.base64().max(786432).optional(),
         dxf: z.string().min(10).max(10_000_000).optional(),
+        replaceArtworkId: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'Replace the drawing of this artwork and keep its objects (Estlcam: update the drawing): shapes and open lines in the same place with the same size keep their operation and settings. The answer lists what was kept and lost.',
+          ),
       })
       .refine(
         (a) =>
@@ -659,6 +666,21 @@ export const ACTIONS = {
             'Send one of: an encoded PNG/JPEG image, width + height + rgba pixels, or a DXF drawing',
         },
       ),
+  }),
+  list_artworks: action({
+    name: 'list_artworks',
+    title: 'Saved drawings',
+    description:
+      'The drawings kept with their objects and settings (a project in Estlcam terms), newest use first. Each stays 30 days after its last use.',
+    safety: 'read',
+    schema: z.object({}),
+  }),
+  open_artwork: action({
+    name: 'open_artwork',
+    title: 'Open a saved drawing',
+    description: 'Make a kept drawing the current one and show it on the CAM page.',
+    safety: 'write',
+    schema: z.object({ artworkId: z.string().min(1) }),
   }),
   get_artwork: action({
     name: 'get_artwork',
@@ -710,6 +732,14 @@ export const ACTIONS = {
         ),
       direction: z.enum(['as-drawn', 'climb', 'conventional']).optional(),
       rampMm: z.number().min(0).max(100).optional(),
+      rotationDeg: z
+        .number()
+        .min(-45)
+        .max(45)
+        .optional()
+        .describe(
+          'Angle correction (Estlcam Winkelkorrektur): the job turns about X0 Y0 by this angle, counter-clockwise positive, for a board that lies askew. Measure it by touching the front edge at two X positions (get_machine_position each time): angle = atan2(y2 − y1, x2 − x1). 0 turns it off.',
+        ),
       rampAngleDeg: z
         .number()
         .min(0)
@@ -806,6 +836,23 @@ export const ACTIONS = {
         .describe(
           'Tool the drawing is planned with (Estlcam tool list), a tool id from list_tools; null = the installed tool. Plan the job before the tool is in the spindle: the machine refuses to run it until install_tool records this tool.',
         ),
+      texts: z
+        .array(
+          z.object({
+            text: z.string().min(1).max(200),
+            heightMm: z.number().min(1).max(500),
+            xMm: z.number().min(-5000).max(5000).optional(),
+            yMm: z.number().min(-5000).max(5000).optional(),
+            angleDeg: z.number().min(-360).max(360).optional(),
+            line: z.number().int().min(0).optional(),
+            offsetMm: z.number().min(-500).max(500).optional(),
+          }),
+        )
+        .max(50)
+        .optional()
+        .describe(
+          'Text in the stroke font (Estlcam Text), replaces the list: starts at xMm yMm (drawing mm, baseline left) at angleDeg, or with line follows that open line of the drawing, centred on it (offsetMm moves it off the line). The strokes become open lines after the lines of the drawing and are engraved at the job depth. [] removes all.',
+        ),
       lineModes: z
         .record(z.string().regex(/^\d+$/), z.enum(['outline', 'skip']))
         .optional()
@@ -816,7 +863,7 @@ export const ACTIONS = {
         .enum(['outline', 'skip'])
         .optional()
         .describe(
-          'Engrave or leave out every open line at once (lineModes then changes single ones)',
+          'Engrave or leave out every open line of the drawing at once (lineModes then changes single ones); text lines keep their choice',
         ),
       allModes: regionMode.optional(),
       useSuggestions: z.boolean().optional(),
@@ -846,6 +893,26 @@ export const ACTIONS = {
         .describe(
           'With a tool per object (get_artwork tools lists more than one): the job for this tool only ("installed" = the installed tool). Create one job per tool and run them one after the other with a tool change between.',
         ),
+      request,
+    }),
+  }),
+  list_resume_points: action({
+    name: 'list_resume_points',
+    title: 'Where a job can resume',
+    description:
+      'The lines of a job where a cut begins (after a rapid move), with their position. Use one as fromLine of create_resume_job, e.g. after a broken tool.',
+    safety: 'read',
+    schema: z.object({ jobId: z.string().min(1) }),
+  }),
+  create_resume_job: action({
+    name: 'create_resume_job',
+    title: 'Resume a job from a line',
+    description:
+      'Make a new job that continues a job at fromLine (Estlcam: resume after a broken tool). It sets the modal state of that line, lifts to safe Z, moves above the start point and goes down at the plunge feed. The new job is validated and needs its own approval like any other; set the work zero again first if it was lost.',
+    safety: 'write',
+    schema: z.object({
+      jobId: z.string().min(1),
+      fromLine: z.number().int().min(2),
       request,
     }),
   }),

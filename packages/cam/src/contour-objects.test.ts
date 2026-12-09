@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { artworkGeometry, artworkToolpaths, layoutGeometry } from './artwork.ts';
+import { artworkGeometry, artworkToolpaths, layoutGeometry, textStrokes } from './artwork.ts';
 import { generateJob } from './generate.ts';
 import type { MachiningSpecInput } from './spec.ts';
 
@@ -138,5 +138,82 @@ describe('negative finishing allowance', () => {
     expect(b0).toBeCloseTo(a0 + 0.3, 2);
     expect(b1).toBeCloseTo(a1 - 0.3, 2);
     expect(paths.some((p) => p.finish)).toBe(false);
+  });
+});
+
+describe('angle correction (Estlcam Winkelkorrektur)', () => {
+  const spec = (rotationDeg: number): MachiningSpecInput => ({
+    version: 1,
+    name: 'angle',
+    rotationDeg,
+    stock: { widthMm: 40, depthMm: 40, thicknessMm: 19, material: 'MDF' },
+    tool: { id: 't', name: 't', ...flat3 },
+    cutting: { feedRateMmPerMin: 500, plungeRateMmPerMin: 200, depthPerPassMm: 2, safeZMm: 5 },
+    operations: [
+      {
+        type: 'engrave-artwork',
+        svg: svg(rect(0, 0, 20, 10)),
+        widthMm: 20,
+        depthMm: 1,
+        regionModes: ['outline'],
+      },
+    ],
+  });
+  const xy = (gcode: string[]) =>
+    gcode
+      .map((l) => /^G[01] X(-?[\d.]+) Y(-?[\d.]+)/.exec(l))
+      .filter((m): m is RegExpExecArray => m !== null)
+      .map((m) => [Number(m[1]), Number(m[2])] as const);
+
+  it('turns the whole program about X0 Y0', () => {
+    const plain = generateJob(spec(0));
+    const turned = generateJob(spec(30));
+    expect(plain.ok && turned.ok).toBe(true);
+    const a = xy(plain.gcode);
+    const b = xy(turned.gcode);
+    expect(b).toHaveLength(a.length);
+    // 30° counter-clockwise about X0 Y0 (G-code rounds to 3 decimals).
+    const c = Math.cos(Math.PI / 6);
+    const s = Math.sin(Math.PI / 6);
+    a.forEach(([x, y], i) => {
+      expect(b[i]![0]).toBeCloseTo(x * c - y * s, 1);
+      expect(b[i]![1]).toBeCloseTo(x * s + y * c, 1);
+    });
+  });
+
+  it('keeps the stock check in the workpiece coordinates', () => {
+    expect(generateJob(spec(30)).diagnostics.some((d) => d.code === 'OUTSIDE_STOCK')).toBe(false);
+  });
+});
+
+describe('text (Estlcam Text, text along a line)', () => {
+  it('places text at a point and angle', () => {
+    const [first] = textStrokes({ text: 'I', heightMm: 10, xMm: 5, yMm: 5, angleDeg: 90 }, []);
+    // "I" is a vertical stroke; turned 90° it lies along −X from the start point.
+    const ys = first!.map((p) => p[1]);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(0.01);
+    expect(Math.min(...first!.map((p) => p[0]))).toBeLessThan(5);
+  });
+
+  it('runs centred along an open line and bends with it', () => {
+    const line: [number, number][] = [
+      [0, 0],
+      [100, 0],
+      [100, 100],
+    ];
+    const strokes = textStrokes({ text: 'TIC TAC TOE', heightMm: 8, line: 0 }, [line]);
+    const pts = strokes.flat();
+    // Centred on the corner: some letters go up the second leg, on its left (−X) side.
+    expect(pts.some(([x, y]) => x <= 100 && x >= 91 && y > 20)).toBe(true);
+    expect(pts.some(([x, y]) => x < 100 && y >= 0 && y <= 8)).toBe(true);
+    // Added as open lines after the drawing's own, they are engraved.
+    const geo = layoutGeometry(
+      { regions: [], lines: [line], widthMm: 100, heightMm: 100 },
+      [],
+      {},
+      [{ text: 'TIC', heightMm: 8, line: 0 }],
+    );
+    expect(geo.lines[0]).toBe(line);
+    expect(geo.lines.length).toBeGreaterThan(1);
   });
 });

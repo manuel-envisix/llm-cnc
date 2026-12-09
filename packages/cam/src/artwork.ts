@@ -1,3 +1,4 @@
+import { layoutText } from './stroke-font.ts';
 import { isoContoursMulti, signedArea, simplifyClosed, type Pt } from './contour.ts';
 import {
   arcPositionOf,
@@ -169,11 +170,86 @@ export function drawnRegion(contour: DrawnContour, index: number): ArtworkRegion
  * placement. An added shape that does not exist (an unknown index, a contour without area) is
  * left out; the server refuses those before they are stored.
  */
+/**
+ * Text in the stroke font, added to a drawing as open lines (Estlcam: Text). It starts at
+ * (xMm, yMm) on its baseline and runs at angleDeg; with `line` it follows that open line of the
+ * drawing instead, centred on it (Estlcam: text along a line).
+ */
+export interface ArtworkText {
+  text: string;
+  heightMm: number;
+  xMm?: number | undefined;
+  yMm?: number | undefined;
+  angleDeg?: number | undefined;
+  line?: number | undefined;
+  /** Gap between the line and the baseline (mm, to the left of the line's direction). */
+  offsetMm?: number | undefined;
+}
+
+/** The strokes of one text in drawing mm. */
+export function textStrokes(text: ArtworkText, lines: readonly Pt[][]): Pt[][] {
+  const laid = layoutText(text.text, { heightMm: text.heightMm });
+  const path = text.line !== undefined ? lines[text.line] : undefined;
+  if (path && path.length >= 2) {
+    const seg: { a: Pt; len: number; at: number; ux: number; uy: number }[] = [];
+    let total = 0;
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1]!;
+      const b = path[i]!;
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 1e-9) continue;
+      seg.push({ a, len, at: total, ux: (b[0] - a[0]) / len, uy: (b[1] - a[1]) / len });
+      total += len;
+    }
+    if (seg.length) {
+      const start = (total - laid.widthMm) / 2;
+      const off = text.offsetMm ?? 0;
+      const place = ([u, v]: Pt): Pt => {
+        const d = start + u;
+        const k = seg.find((q) => d <= q.at + q.len) ?? seg[seg.length - 1]!;
+        const t = d - k.at;
+        const h = v + off;
+        return [k.a[0] + k.ux * t - k.uy * h, k.a[1] + k.uy * t + k.ux * h];
+      };
+      // Long strokes are split so they bend with the line.
+      return laid.strokes.map((stroke) => densify(stroke, 1).map(place));
+    }
+  }
+  const a = ((text.angleDeg ?? 0) * Math.PI) / 180;
+  const c = Math.cos(a);
+  const sn = Math.sin(a);
+  const x0 = text.xMm ?? 0;
+  const y0 = text.yMm ?? 0;
+  return laid.strokes.map((stroke) =>
+    stroke.map(([u, v]): Pt => [x0 + u * c - v * sn, y0 + u * sn + v * c]),
+  );
+}
+
+function densify(points: readonly Pt[], step: number): Pt[] {
+  const out: Pt[] = [];
+  points.forEach((p, i) => {
+    const q = points[i - 1];
+    if (q) {
+      const n = Math.ceil(Math.hypot(p[0] - q[0], p[1] - q[1]) / step);
+      for (let k = 1; k < n; k++)
+        out.push([q[0] + ((p[0] - q[0]) * k) / n, q[1] + ((p[1] - q[1]) * k) / n]);
+    }
+    out.push(p);
+  });
+  return out;
+}
+
 export function layoutGeometry(
   geometry: ArtworkGeometry,
   copies: readonly AddedShape[],
   layout: Readonly<Record<string, ShapePlacement>>,
+  texts: readonly ArtworkText[] = [],
 ): ArtworkGeometry {
+  if (texts.length) {
+    // Text lines come after the drawing's own lines, so their indexes stay the same.
+    const lines = [...geometry.lines, ...texts.flatMap((t) => textStrokes(t, geometry.lines))];
+    geometry = { ...geometry, lines };
+  }
   if (copies.length === 0 && Object.keys(layout).length === 0) return geometry;
   const source = geometry.regions;
   const all: ArtworkRegion[] = [...source];

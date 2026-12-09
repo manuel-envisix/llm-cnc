@@ -291,7 +291,12 @@ function operationPaths(
     case 'engrave-artwork': {
       let geometry;
       try {
-        geometry = layoutGeometry(artworkGeometry(op.svg, op.widthMm), op.copies, op.layout);
+        geometry = layoutGeometry(
+          artworkGeometry(op.svg, op.widthMm),
+          op.copies,
+          op.layout,
+          op.texts,
+        );
       } catch (err) {
         diags.push({
           severity: 'error',
@@ -744,6 +749,7 @@ export function generateJob(input: MachiningSpecInput): CamResult {
   }
 
   paths = orderPaths(paths.map((p) => applyDirection(p, cutting.direction)));
+  if (spec.rotationDeg) paths = paths.map((p) => rotatePath(p, spec.rotationDeg));
   const safe = cutting.safeZMm;
   const lines: string[] = [
     `(Envisix CNC - ${spec.name.replace(/[()]/g, '')})`,
@@ -999,5 +1005,27 @@ export function generateJob(input: MachiningSpecInput): CamResult {
           : [],
       ),
     },
+  };
+}
+
+/** Turns a path about X0 Y0 (angle correction for a workpiece that lies askew). */
+function rotatePath(path: CutPath, deg: number): CutPath {
+  const a = (deg * Math.PI) / 180;
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  const turn = ([x, y]: Point2): Point2 => [x * c - y * s, x * s + y * c];
+  return {
+    ...path,
+    points: path.points.map(turn),
+    ...(path.leadFrom ? { leadFrom: turn(path.leadFrom) } : {}),
+    ...(path.clearArea
+      ? { clearArea: { ...path.clearArea, loops: path.clearArea.loops.map((l) => l.map(turn)) } }
+      : {}),
+    ...(path.circle
+      ? (() => {
+          const [cx, cy] = turn([path.circle.cx, path.circle.cy]);
+          return { circle: { cx, cy, r: path.circle.r } };
+        })()
+      : {}),
   };
 }

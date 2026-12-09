@@ -17,7 +17,7 @@ interface Snapshot {
 const NO_PLACEMENT = { dxMm: 0, dyMm: 0, rotateDeg: 0 };
 
 /** Changes that alter the outlines; the geometry is fetched again after them. */
-const GEOMETRY_KEYS = ['copies', 'layout', 'widthMm', 'toolId'];
+const GEOMETRY_KEYS = ['copies', 'layout', 'widthMm', 'toolId', 'texts'];
 
 /**
  * The staged artwork of the CAM page: loading, updates through `update_artwork`, job creation

@@ -115,6 +115,7 @@ export interface Artwork {
   rampMm: number;
   /** Plunge angle of the ramp; above 0 it replaces the ramp length. */
   rampAngleDeg?: number;
+  rotationDeg?: number;
   arcs: boolean;
   leadInMm: number;
   startPoints: Record<string, [number, number][]>;
@@ -126,7 +127,9 @@ export interface Artwork {
   /** Open lines of the drawing (mm), for manual contours. */
   lines?: [number, number][][];
   /** Open lines: engraved at the job depth (outline) or left out (skip). */
-  openLines?: { index: number; mode: 'outline' | 'skip'; bounds: number[] }[];
+  openLines?: { index: number; mode: 'outline' | 'skip'; bounds: number[]; fromText?: number }[];
+  /** Text in the stroke font, engraved as open lines. */
+  texts?: ArtworkText[];
   groupJobs: Partial<Record<'vcarve' | 'through', string>>;
   toolPlan: {
     installed: 'v-bit' | 'flat';
@@ -172,3 +175,13 @@ export const MODE_HINT: Record<Mode, string> = {
   island: 'Not cut: stays standing inside the pocket around it',
 };
 
+/** Text in the stroke font (update_artwork texts). */
+export interface ArtworkText {
+  text: string;
+  heightMm: number;
+  xMm?: number;
+  yMm?: number;
+  angleDeg?: number;
+  line?: number;
+  offsetMm?: number;
+}

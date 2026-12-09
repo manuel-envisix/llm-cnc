@@ -1,3 +1,4 @@
+import { ResumeError } from './services/resume.ts';
 import { timingSafeEqual } from 'node:crypto';
 import {
   ACTIONS,
@@ -358,6 +359,14 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       return fn();
     } catch (err) {
       if (err instanceof ArtworkError) throw new ActionError(err.code, err.message, err.status);
+      throw err;
+    }
+  };
+  const resumeCall = <T>(fn: () => T): T => {
+    try {
+      return fn();
+    } catch (err) {
+      if (err instanceof ResumeError) throw new ActionError(err.code, err.message, 409);
       throw err;
     }
   };
@@ -1119,7 +1128,28 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
     },
 
     // jobs
-    stage_engraving_artwork: ({ name, image, width, height, rgba, dxf }) => {
+    list_artworks: () => artwork.list(),
+    open_artwork: ({ artworkId }) =>
+      artworkCall(() => {
+        const item = artwork.get(artworkId);
+        artwork.save();
+        hub.publish({ type: 'artwork', artworkId: item.id });
+        hub.publish({ type: 'ui', command: { tab: 'cam' } });
+        const { tool, stock } = artworkSetup(item);
+        return artwork.describe(item, stock, artworkTool(tool), false);
+      }),
+    stage_engraving_artwork: ({ name, image, width, height, rgba, dxf, replaceArtworkId }) => {
+      const put = (
+        outline: { svg: string; width: number; height: number },
+        options: { source?: 'image' | 'dxf'; nativeWidthMm?: number } = {},
+      ) => {
+        if (!replaceArtworkId)
+          return { item: artwork.stage(name, outline, options), replaced: null };
+        const r = artworkCall(() =>
+          artwork.replace(replaceArtworkId, outline, { ...options, name }),
+        );
+        return { item: r.item, replaced: r.report };
+      };
       if (dxf) {
         let drawing: ReturnType<typeof parseDxf>;
         try {
@@ -1128,11 +1158,15 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
           throw new ActionError('ARTWORK_UNREADABLE', (err as Error).message);
         }
         const outline = dxfToSvg(drawing);
-        const item = artwork.stage(name, outline, { source: 'dxf', nativeWidthMm: outline.width });
+        const { item, replaced } = put(outline, {
+          source: 'dxf',
+          nativeWidthMm: outline.width,
+        });
         hub.publish({ type: 'artwork', artworkId: item.id });
         return {
           artworkId: item.id,
           name,
+          ...(replaced ? { replaced } : {}),
           source: 'dxf',
           sizeMm: [Math.round(outline.width * 100) / 100, Math.round(outline.height * 100) / 100],
           contours: drawing.loops.length,
@@ -1150,9 +1184,9 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       } catch (err) {
         throw new ActionError('ARTWORK_UNREADABLE', (err as Error).message);
       }
-      const item = artwork.stage(name, outline);
+      const { item, replaced } = put(outline);
       hub.publish({ type: 'artwork', artworkId: item.id });
-      return { artworkId: item.id, name };
+      return { artworkId: item.id, name, ...(replaced ? { replaced } : {}) };
     },
     get_artwork: ({ artworkId, includeGeometry }) =>
       artworkCall(() => {
@@ -1279,6 +1313,13 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
         };
       }),
     list_jobs: () => jobs.list(),
+    list_resume_points: ({ jobId }) => resumeCall(() => jobs.resumePoints(jobId)),
+    create_resume_job: (args, actor) =>
+      resumeCall(() => {
+        const r = jobs.createResume(args, actor);
+        hub.publish({ type: 'ui', command: { jobId: r.job.id } });
+        return r;
+      }),
     get_job: ({ jobId }) => jobs.get(jobId),
     generate_cam_job: (spec) => {
       const cam = generateJob(spec);
