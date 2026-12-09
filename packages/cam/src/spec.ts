@@ -75,6 +75,11 @@ export const AddedShapeSchema = z.union([
       .max(2000),
     layer: z.string().max(100).nullable().optional(),
   }),
+  z
+    .object({ shape: z.number().int().min(0), loop: z.number().int().min(0) })
+    .describe(
+      'One contour of a drawing shape as an object of its own (Estlcam works per contour): loop 0 is the outer outline, 1 and up are its holes in the order get_artwork lists them.',
+    ),
 ]);
 
 export const OperationSchema = z.discriminatedUnion('type', [
@@ -189,9 +194,15 @@ export const OperationSchema = z.discriminatedUnion('type', [
      * Finishing allowance (Estlcam "Schlichten"): walls of parts, cut-outs, holes and pockets are
      * roughed this far from the line, then cut to size in one pass at full depth. 0 = off.
      */
-    finishMm: z.number().min(0).max(3).default(0),
+    finishMm: z.number().min(-3).max(3).default(0),
     /** Finishing allowance per shape index; missing ones use `finishMm`. */
-    regionFinishMm: z.record(z.string(), z.number().min(0).max(3)).default({}),
+    regionFinishMm: z.record(z.string(), z.number().min(-3).max(3)).default({}),
+    /** Start depth per shape index (Estlcam "Starttiefe"), mm below the stock top. */
+    regionStartDepthMm: z.record(z.string(), z.number().min(0).max(50)).default({}),
+    /** Shapes cut along their outer outline only (their holes are left alone). */
+    outerOnly: z.array(z.number().int().min(0)).max(2000).default([]),
+    /** Open lines of the drawing (by index) that are not engraved. */
+    skipLines: z.array(z.number().int().min(0)).max(5000).default([]),
     /** How far parts are cut into the spoilboard (capped by its cut-through allowance). */
     overcutMm: z.number().min(0).max(3).default(0.5),
     placement: PlacementSchema.default({ anchor: 'center' }),

@@ -178,6 +178,26 @@ export function CamWorkbench() {
     selectOne(shape.index, additive);
   };
 
+  /** A hole clicked with an operation: that contour becomes an object of its own. */
+  const clickHole = (shape: Shape, loop: number) => {
+    if (!data || active.kind !== 'assign' || !active.mode) return;
+    const originals = data.shapes.length - data.copies.length;
+    const k = data.copies.findIndex(
+      (c) => typeof c === 'object' && 'shape' in c && c.shape === shape.index && c.loop === loop,
+    );
+    if (k >= 0) {
+      setModes([originals + k], active.mode);
+      selectOne(originals + k, false);
+      return;
+    }
+    const index = data.shapes.length;
+    void edit({
+      copies: [...data.copies, { shape: shape.index, loop }],
+      modes: { [String(index)]: active.mode },
+    });
+    selectOne(index, false);
+  };
+
   /** The tabs of a part as points: placed ones, else the calculated ones (first edit). */
   const tabPointsOf = (region: number): Pt[] => {
     if (!data) return [];
@@ -411,6 +431,13 @@ export function CamWorkbench() {
           editTabs={activeId === 'tabs'}
           onHover={setHover}
           onObjectClick={clickObject}
+          onHoleClick={clickHole}
+          onLineClick={(i) => {
+            const engraved = data?.openLines?.[i]?.mode !== 'skip';
+            const mode = active.kind === 'select' && engraved ? 'skip' : 'outline';
+            if (mode === 'outline' && engraved) return;
+            void edit({ lineModes: { [String(i)]: mode } });
+          }}
           onBackgroundClick={() => active.kind === 'select' && setSelection(new Set())}
           onPoint={placeAt}
           onTabRemove={removeTab}
@@ -490,6 +517,7 @@ export function CamWorkbench() {
             workpiece={model.workpiece}
             busy={busy}
             onMaterial={(material) => setWorkpiece({ material })}
+            onTool={(toolId) => void update({ toolId })}
           />
         </div>
 

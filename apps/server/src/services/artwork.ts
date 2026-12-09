@@ -4,7 +4,7 @@ import {
   artworkGeometry,
   artworkTabMarks,
   autoTabPoints,
-  drawnRegion,
+  addedRegion,
   layoutGeometry,
   type AddedShape,
   type ShapePlacement,
@@ -24,8 +24,14 @@ import type { Workpiece } from './workspace.ts';
 /** Own settings of one object (shape). */
 export interface ShapeSettings {
   depthMm?: number;
-  /** Own finishing allowance (Estlcam "Schlichten"). */
+  /** Own finishing allowance (Estlcam "Schlichten"); negative: that much more off every wall. */
   finishMm?: number;
+  /** Where the cut starts below the stock top (Estlcam "Starttiefe"). */
+  startDepthMm?: number;
+  /** false: only the outer outline is cut; its holes are left alone. */
+  holes?: boolean;
+  /** Tool of this object (Estlcam: per object); missing = the drawing's tool. */
+  toolId?: string;
   tabs?: Partial<TabSettings>;
 }
 
@@ -33,6 +39,9 @@ export interface ShapeSettings {
 export interface ShapeSettingsChange {
   depthMm?: number | null | undefined;
   finishMm?: number | null | undefined;
+  startDepthMm?: number | null | undefined;
+  holes?: boolean | null | undefined;
+  toolId?: string | null | undefined;
   tabs?:
     | {
         count?: number | undefined;
@@ -84,7 +93,7 @@ export interface StagedArtwork {
   /** Cutting order of parts and cut-outs, as shape indexes (CAM-02). */
   partOrder?: number[] | null;
   /** Jobs per tool group when a drawing is cut as several jobs. */
-  groupJobs?: Partial<Record<ToolGroup, string>> | null;
+  groupJobs?: Partial<Record<ToolGroup | `tool:${string}`, string>> | null;
   /** Tabs placed by hand: shape index to drawing points (CAM-03). */
   tabPoints?: Record<string, [number, number][]> | null;
   /** Copies of shapes (source indexes) and per shape placement (CAM-09). */
@@ -108,6 +117,13 @@ export interface StagedArtwork {
    * its source shape's.
    */
   shapeSettings?: Record<string, ShapeSettings> | null;
+  /**
+   * Library tool the job is planned for (the Estlcam tool list); null = the installed tool. The
+   * machine still refuses the job until this tool is installed (validation TOOL_MISMATCH).
+   */
+  toolId?: string | null;
+  /** Open lines that are not engraved (by index); missing ones are engraved. */
+  skipLines?: number[] | null;
 }
 
 export type ArtworkOrigin = 'stock' | 'front-left' | 'centre' | 'point';
@@ -169,8 +185,13 @@ export class ArtworkService {
   save(): void {
     this.persistence?.save({ items: [...this.items.values()], currentId: this.currentId });
   }
-  private cache: { key: string; geometry: ArtworkGeometry; analysis: ArtworkAnalysis } | null =
-    null;
+  private cache: {
+    key: string;
+    geometry: ArtworkGeometry;
+    /** The shapes with all their holes, for the page (outline-only shapes keep theirs there). */
+    placed: ArtworkGeometry;
+    analysis: ArtworkAnalysis;
+  } | null = null;
   /** The parsed drawing at its current size, before copies and placement. */
   private drawing: { key: string; geometry: ArtworkGeometry } | null = null;
 
@@ -261,6 +282,27 @@ export class ArtworkService {
     return out;
   }
 
+  /** Own start depths per shape index (for the CAM). */
+  shapeStartDepths(item: StagedArtwork): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(item.shapeSettings ?? {})) {
+      if (typeof v.startDepthMm === 'number' && v.startDepthMm > 0) out[k] = v.startDepthMm;
+    }
+    return out;
+  }
+
+  /** Shapes cut along their outer outline only: their own setting, else their source's. */
+  outerOnly(item: StagedArtwork, geometry: ArtworkGeometry): number[] {
+    const off = (i: number | undefined) =>
+      i !== undefined && item.shapeSettings?.[String(i)]?.holes === false;
+    return geometry.regions
+      .filter((r) => {
+        const own = item.shapeSettings?.[String(r.index)]?.holes;
+        return own === false || (own === undefined && off(r.copyOf));
+      })
+      .map((r) => r.index);
+  }
+
   /** Own tab settings per shape index (for the CAM). */
   shapeTabs(item: StagedArtwork): Record<number, Partial<TabSettings>> {
     const out: Record<number, Partial<TabSettings>> = {};
@@ -294,8 +336,17 @@ export class ArtworkService {
   }
 
   /** Only engraving modes need an engraving depth; parts go through the stock. */
-  needsDepth(modes: readonly RegionMode[]): boolean {
-    return modes.some((m) => m !== 'skip' && m !== 'island' && !THROUGH_MODES.includes(m));
+  needsDepth(modes: readonly RegionMode[], engravedLines = 0): boolean {
+    return (
+      engravedLines > 0 ||
+      modes.some((m) => m !== 'skip' && m !== 'island' && !THROUGH_MODES.includes(m))
+    );
+  }
+
+  /** How many open lines of the drawing are engraved. */
+  engravedLines(item: StagedArtwork, geometry: ArtworkGeometry): number {
+    const skip = new Set(item.skipLines ?? []);
+    return geometry.lines.filter((_, i) => !skip.has(i)).length;
   }
 
   /** Suggested mode per shape: DXF shapes are parts; images follow the shape analysis. */
@@ -323,15 +374,26 @@ export class ArtworkService {
       item.modes,
       item.copies,
       item.layout,
+      item.shapeSettings,
     ]);
     if (this.cache?.key !== key) {
-      const geometry = layoutGeometry(this.drawing.geometry, item.copies ?? [], item.layout ?? {});
+      const placed = layoutGeometry(this.drawing.geometry, item.copies ?? [], item.layout ?? {});
+      // Shapes cut along their outline only have no holes for the analysis and the page either.
+      const bare = new Set(this.outerOnly(item, placed));
+      const geometry = bare.size
+        ? {
+            ...placed,
+            regions: placed.regions.map((r) =>
+              bare.has(r.index) ? { ...r, loops: r.loops.slice(0, 1) } : r,
+            ),
+          }
+        : placed;
       const modes = this.modes(item, geometry, tool);
       const analysis = analyzeArtwork(geometry, tool, probeDepth, modes);
-      this.cache = { key, geometry, analysis };
+      this.cache = { key, geometry, placed, analysis };
     }
-    const { geometry, analysis } = this.cache;
-    return { width, geometry, analysis, modes: this.modes(item, geometry, tool) };
+    const { geometry, placed, analysis } = this.cache;
+    return { width, geometry, placed, analysis, modes: this.modes(item, geometry, tool) };
   }
 
   modes(item: StagedArtwork, geometry: ArtworkGeometry, tool: ArtworkTool): RegionMode[] {
@@ -388,6 +450,8 @@ export class ArtworkService {
       origin?: ArtworkOrigin | undefined;
       originPoint?: [number, number] | undefined;
       shapeSettings?: Record<string, ShapeSettingsChange> | undefined;
+      lineModes?: Record<string, 'outline' | 'skip'> | undefined;
+      allLines?: 'outline' | 'skip' | undefined;
     },
   ): void {
     if (change.name) item.name = change.name;
@@ -471,9 +535,13 @@ export class ArtworkService {
         `A copy needs an existing shape of the drawing (0..${originals - 1})`,
       );
     }
-    if (change.copies?.some((c) => typeof c !== 'number' && !drawnRegion(c, 0))) {
+    const drawn = this.drawing?.geometry.regions ?? [];
+    if (change.copies?.some((c) => typeof c !== 'number' && !addedRegion(drawn, c, 0))) {
       item.copies = previousCopies ?? null;
-      throw new ArtworkError('SHAPE_UNKNOWN', 'A drawn contour needs an area (3 points or more)');
+      throw new ArtworkError(
+        'SHAPE_UNKNOWN',
+        'A drawn contour needs an area (3 points or more); a contour copy needs an existing shape and loop (get_artwork lists the holes)',
+      );
     }
     if (change.copies) {
       // Placements of copies that no longer exist go away.
@@ -530,6 +598,12 @@ export class ArtworkService {
         else if (set.depthMm !== undefined) current.depthMm = set.depthMm;
         if (set.finishMm === null) delete current.finishMm;
         else if (set.finishMm !== undefined) current.finishMm = set.finishMm;
+        if (set.startDepthMm === null || set.startDepthMm === 0) delete current.startDepthMm;
+        else if (set.startDepthMm !== undefined) current.startDepthMm = set.startDepthMm;
+        if (set.holes === null || set.holes === true) delete current.holes;
+        else if (set.holes === false) current.holes = false;
+        if (set.toolId === null) delete current.toolId;
+        else if (set.toolId !== undefined) current.toolId = set.toolId;
         if (set.tabs === null) delete current.tabs;
         else if (set.tabs !== undefined) {
           const fields = Object.fromEntries(
@@ -537,11 +611,29 @@ export class ArtworkService {
           ) as Partial<TabSettings>;
           current.tabs = { ...(current.tabs ?? {}), ...fields };
         }
-        if (current.depthMm === undefined && current.finishMm === undefined && !current.tabs)
-          delete settings[String(i)];
+        if (Object.keys(current).length === 0) delete settings[String(i)];
         else settings[String(i)] = current;
       }
       item.shapeSettings = settings;
+    }
+    if (change.allLines !== undefined || change.lineModes !== undefined) {
+      const count = geometry.lines.length;
+      const skip = new Set(
+        change.allLines === 'skip'
+          ? geometry.lines.map((_, i) => i)
+          : change.allLines === 'outline'
+            ? []
+            : (item.skipLines ?? []),
+      );
+      for (const [k, mode] of Object.entries(change.lineModes ?? {})) {
+        const i = Number(k);
+        if (!(i < count)) {
+          throw new ArtworkError('LINE_UNKNOWN', `Open line ${k} does not exist (0..${count - 1})`);
+        }
+        if (mode === 'skip') skip.add(i);
+        else skip.delete(i);
+      }
+      item.skipLines = [...skip].sort((a, b) => a - b);
     }
     item.modes = next;
     if (change.autoTabs) {
@@ -580,6 +672,47 @@ export class ArtworkService {
    * Shapes of one tool group; the others are skipped. A drawing that needs a V-bit and a flat end
    * mill is cut as two jobs (ADR-0005: no tool change inside a job).
    */
+  /** The tool id of one object: its own, its source's, else the drawing's (null = installed). */
+  shapeToolId(item: StagedArtwork, region: { index: number; copyOf?: number }): string | null {
+    const own = item.shapeSettings?.[String(region.index)]?.toolId;
+    const source =
+      region.copyOf !== undefined ? item.shapeSettings?.[String(region.copyOf)]?.toolId : undefined;
+    return own ?? source ?? item.toolId ?? null;
+  }
+
+  /**
+   * The tools the objects use (Estlcam: tool per object): each tool is one job, because a job
+   * runs with one tool (ADR-0005). `installed` stands for the drawing's tool when it has none.
+   */
+  toolsUsed(
+    item: StagedArtwork,
+    geometry: ArtworkGeometry,
+    modes: readonly RegionMode[],
+  ): string[] {
+    const ids = new Set<string>();
+    for (const r of geometry.regions) {
+      const m = modes[r.index];
+      if (!m || m === 'skip' || m === 'island') continue;
+      ids.add(this.shapeToolId(item, r) ?? 'installed');
+    }
+    if (this.engravedLines(item, geometry) > 0) ids.add(item.toolId ?? 'installed');
+    return [...ids];
+  }
+
+  /** Only the objects of one tool; the others are skipped (islands stay). */
+  toolModes(
+    item: StagedArtwork,
+    geometry: ArtworkGeometry,
+    modes: readonly RegionMode[],
+    toolId: string,
+  ): RegionMode[] {
+    return modes.map((m, i) =>
+      m === 'island' || (this.shapeToolId(item, geometry.regions[i]!) ?? 'installed') === toolId
+        ? m
+        : 'skip',
+    );
+  }
+
   groupModes(modes: readonly RegionMode[], group: ToolGroup): RegionMode[] {
     // Islands stay in both jobs: they keep pockets of either tool from clearing them.
     return modes.map((m) =>
@@ -611,12 +744,41 @@ export class ArtworkService {
     return [...listed, ...rest];
   }
 
+  /**
+   * Bounds [x0, y0, x1, y1] of what the job cuts: shapes with an operation and engraved open
+   * lines (Estlcam centres on its objects, not on the whole drawing). Null when nothing is cut.
+   */
+  cutBounds(
+    item: StagedArtwork,
+    geometry: ArtworkGeometry,
+    modes: readonly RegionMode[],
+  ): [number, number, number, number] | null {
+    const skip = new Set(item.skipLines ?? []);
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (const r of geometry.regions) {
+      if ((modes[r.index] ?? 'skip') === 'skip') continue;
+      xs.push(r.minX, r.maxX);
+      ys.push(r.minY, r.maxY);
+    }
+    geometry.lines.forEach((line, i) => {
+      if (skip.has(i)) return;
+      for (const [x, y] of line) {
+        xs.push(x);
+        ys.push(y);
+      }
+    });
+    if (!xs.length) return null;
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  }
+
   /** The job's X0 Y0 in drawing coordinates (origin bottom-left, Y up). */
   private zeroInDrawing(
     item: StagedArtwork,
     stock: Workpiece,
     width: number,
     height: number,
+    cut: [number, number, number, number] | null = null,
   ): [number, number] {
     switch (item.origin ?? 'stock') {
       case 'front-left':
@@ -625,15 +787,18 @@ export class ArtworkService {
         return [width / 2, height / 2];
       case 'point':
         return item.originPoint ?? [0, 0];
-      case 'stock':
-        // Centred on the workpiece: its corner lies half the leftover to the front-left.
-        return [-(stock.widthMm - width) / 2, -(stock.depthMm - height) / 2];
+      case 'stock': {
+        // What is cut, centred on the workpiece: its corner lies half the leftover to the
+        // front-left of those objects.
+        const [x0, y0, x1, y1] = cut ?? [0, 0, width, height];
+        return [x0 - (stock.widthMm - (x1 - x0)) / 2, y0 - (stock.depthMm - (y1 - y0)) / 2];
+      }
     }
   }
 
   /** Public view of an artwork for the workspace and the agent. */
   describe(item: StagedArtwork, stock: Workpiece, tool: ArtworkTool, includeGeometry: boolean) {
-    const { width, geometry, analysis, modes } = this.analyze(item, stock, tool);
+    const { width, geometry, placed, analysis, modes } = this.analyze(item, stock, tool);
     const depth = this.depth(item, analysis, tool);
     const suggested = this.suggested(item, analysis, tool);
     const ownDepths = this.shapeDepths(item);
@@ -645,6 +810,7 @@ export class ArtworkService {
       : null;
     const missing = new Set(this.missingDepth(item, geometry, modes, depth));
     /** The depth and tabs one object gets, and where its depth comes from. */
+    const bareShapes = new Set(this.outerOnly(item, geometry));
     const objectSettings = (index: number) => {
       const region = geometry.regions[index]!;
       const mode = modes[index]!;
@@ -681,6 +847,18 @@ export class ArtworkService {
             : undefined) ??
           item.finishMm ??
           0,
+        /** Where its cut starts below the stock top (Estlcam "Starttiefe"). */
+        startDepthMm:
+          item.shapeSettings?.[String(index)]?.startDepthMm ??
+          (region.copyOf !== undefined
+            ? item.shapeSettings?.[String(region.copyOf)]?.startDepthMm
+            : undefined) ??
+          0,
+        /** false: cut along the outer outline only, the holes are left alone. */
+        cutsHoles: !bareShapes.has(index),
+        /** Its tool (own or the drawing's); null = the installed tool. */
+        toolId: this.shapeToolId(item, region),
+        ownToolId: item.shapeSettings?.[String(index)]?.toolId ?? null,
         ...(through ? { tabs: { ...jobTabs, ...(tabsOwn ?? {}) }, ownTabs: tabsOwn ?? null } : {}),
       };
     };
@@ -688,12 +866,31 @@ export class ArtworkService {
       artworkId: item.id,
       name: item.name,
       jobId: item.jobId,
+      /** The tool this drawing is planned for; null = the installed tool. */
+      toolId: item.toolId ?? null,
+      /**
+       * The tools the objects use ("installed" = the installed tool). More than one: one job per
+       * tool (create_engraving_job toolId), run one after the other with a tool change between.
+       */
+      tools: this.toolsUsed(item, geometry, modes),
       /** Where X0 Y0 comes from: 'stock' (centred on the workpiece) or the drawing. */
       origin: item.origin ?? 'stock',
       /** The job's X0 Y0 in drawing coordinates. */
-      zeroMm: this.zeroInDrawing(item, stock, width, analysis.heightMm).map(r2),
+      zeroMm: this.zeroInDrawing(
+        item,
+        stock,
+        width,
+        analysis.heightMm,
+        this.cutBounds(item, geometry, modes),
+      ).map(r2),
       /** Where the drawing's origin lies in work coordinates. */
-      originMm: this.zeroInDrawing(item, stock, width, analysis.heightMm).map((v) => r2(-v)),
+      originMm: this.zeroInDrawing(
+        item,
+        stock,
+        width,
+        analysis.heightMm,
+        this.cutBounds(item, geometry, modes),
+      ).map((v) => r2(-v)),
       source: item.source ?? 'image',
       /** Cutting through: tabs and how far into the spoilboard. */
       tabs: this.tabs(item),
@@ -759,7 +956,22 @@ export class ArtworkService {
         minGapMm: r.minGapMm === null ? null : r2(r.minGapMm),
         pocketLossPercent: Math.round(r.pocketLoss * 100),
         vcarveFullDepthMm: r.vcarveFullDepthMm === null ? null : r2(r.vcarveFullDepthMm),
-        holes: r.holes,
+        holes: placed.regions[r.index]!.loops.length - 1,
+        /**
+         * Each hole as [centre x, centre y, width, height] in drawing mm, in loop order (loop 1
+         * is the first): copies {shape, loop} cut one of them as an object of its own.
+         */
+        holeBoxes: placed.regions[r.index]!.loops.slice(1).map((loop) => {
+          const xs = loop.map((p) => p[0]);
+          const ys = loop.map((p) => p[1]);
+          const [x0, x1, y0, y1] = [
+            Math.min(...xs),
+            Math.max(...xs),
+            Math.min(...ys),
+            Math.max(...ys),
+          ];
+          return [r2((x0 + x1) / 2), r2((y0 + y1) / 2), r2(x1 - x0), r2(y1 - y0)];
+        }),
         notes: r.notes,
         layer: geometry.regions[r.index]!.layer,
         ...objectSettings(r.index),
@@ -770,7 +982,7 @@ export class ArtworkService {
               pivot: (
                 geometry.regions[r.index]!.pivot ?? [(r.minX + r.maxX) / 2, (r.minY + r.maxY) / 2]
               ).map(r2),
-              loops: geometry.regions[r.index]!.loops.map((loop) =>
+              loops: placed.regions[r.index]!.loops.map((loop) =>
                 loop.map(([x, y]) => [r2(x), r2(y)]),
               ),
             }
@@ -780,6 +992,19 @@ export class ArtworkService {
        * Open lines of the drawing (mm). With the shape loops they are what a manual contour
        * follows on the CAM page.
        */
+      /**
+       * Open lines of the drawing: index, whether it is engraved (at the job depth) and its
+       * bounds [x0, y0, x1, y1] in drawing mm. lineModes switches single lines.
+       */
+      openLines: geometry.lines.map((line, index) => {
+        const xs = line.map((p) => p[0]);
+        const ys = line.map((p) => p[1]);
+        return {
+          index,
+          mode: (item.skipLines ?? []).includes(index) ? ('skip' as const) : ('outline' as const),
+          bounds: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map(r2),
+        };
+      }),
       ...(includeGeometry
         ? { lines: geometry.lines.map((line) => line.map(([x, y]) => [r2(x), r2(y)])) }
         : {}),
@@ -794,19 +1019,43 @@ export class ArtworkService {
     cutting: MachiningSpecInput['cutting'],
     stepoverPercent?: number,
     group?: ToolGroup,
+    /** Only the objects of this tool (a drawing with a tool per object: one job per tool). */
+    forTool?: string,
   ): MachiningSpecInput {
     const at = artworkTool(tool);
     const analyzed = this.analyze(item, stock, at);
     const { width, analysis } = analyzed;
-    const modes = group ? this.groupModes(analyzed.modes, group) : analyzed.modes;
-    // X0 Y0 on the drawing: the CAM places the drawing centre at (centre − zero).
-    const [zx, zy] = this.zeroInDrawing(item, stock, width, analysis.heightMm);
-    const placement =
-      (item.origin ?? 'stock') === 'stock'
-        ? undefined
-        : { anchor: 'point' as const, xMm: width / 2 - zx, yMm: analysis.heightMm / 2 - zy };
+    const modes = forTool
+      ? this.toolModes(item, analyzed.geometry, analyzed.modes, forTool)
+      : group
+        ? this.groupModes(analyzed.modes, group)
+        : analyzed.modes;
+    // Open lines belong to the drawing's tool.
+    const linesHere = !forTool || forTool === (item.toolId ?? 'installed');
+    // X0 Y0 on the drawing: the CAM places the drawing centre at (centre − zero). The bounds
+    // come from all objects, so the jobs of a drawing cut with two tools share one zero.
+    const [zx, zy] = this.zeroInDrawing(
+      item,
+      stock,
+      width,
+      analysis.heightMm,
+      this.cutBounds(item, analyzed.geometry, analyzed.modes),
+    );
+    const placement = {
+      anchor: 'point' as const,
+      xMm: width / 2 - zx,
+      yMm: analysis.heightMm / 2 - zy,
+    };
+    const onDrawing = (item.origin ?? 'stock') !== 'stock';
     // The job depth applies to engraving objects without their own; parts go through the stock.
-    const jobDepth = this.needsDepth(modes) ? this.depth(item, analysis, at) : 1;
+    const lines = linesHere ? this.engravedLines(item, analyzed.geometry) : 0;
+    const jobDepth = this.needsDepth(modes, lines) ? this.depth(item, analysis, at) : 1;
+    if (lines > 0 && jobDepth === null) {
+      throw new ArtworkError(
+        'DEPTH_REQUIRED',
+        `The drawing has ${lines} open line(s) to engrave: choose the job depth for them, or leave them out (lineModes skip). Ask the operator.`,
+      );
+    }
     const missing = this.missingDepth(item, analyzed.geometry, modes, jobDepth);
     if (missing.length > 0) {
       throw new ArtworkError(
@@ -818,7 +1067,11 @@ export class ArtworkService {
     const depth = jobDepth ?? 1;
     return {
       version: 1,
-      name: group ? `${item.name} · ${GROUP_LABEL[group]}` : item.name,
+      name: forTool
+        ? `${item.name} · ${tool.name}`
+        : group
+          ? `${item.name} · ${GROUP_LABEL[group]}`
+          : item.name,
       stock,
       tool: { id: tool.id, name: tool.name, ...at },
       cutting: {
@@ -848,13 +1101,17 @@ export class ArtworkService {
           overcutMm: item.overcutMm ?? DEFAULT_OVERCUT_MM,
           finishMm: item.finishMm ?? 0,
           regionFinishMm: this.shapeFinish(item),
+          regionStartDepthMm: this.shapeStartDepths(item),
+          outerOnly: this.outerOnly(item, analyzed.geometry),
+          skipLines: linesHere ? (item.skipLines ?? []) : analyzed.geometry.lines.map((_, i) => i),
           partOrder: this.partOrder(item, modes),
           tabPoints: item.tabPoints ?? {},
           startPoints: item.startPoints ?? {},
           leadPoints: item.leadPoints ?? {},
           copies: item.copies ?? [],
           layout: item.layout ?? {},
-          ...(placement ? { placement, zeroOnDrawing: true } : {}),
+          placement,
+          ...(onDrawing ? { zeroOnDrawing: true } : {}),
         },
       ],
     };

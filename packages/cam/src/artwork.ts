@@ -117,8 +117,42 @@ export interface DrawnContour {
   layer?: string | null | undefined;
 }
 
-/** An added shape: a copy of the drawing shape with that index, or a drawn contour. */
-export type AddedShape = number | DrawnContour;
+/**
+ * One contour of a drawing shape as an object of its own (Estlcam works per contour): `loop` 0 is
+ * the outer outline, 1 and up are the holes. A hole cut on its own does not need its outline.
+ */
+export interface ContourCopy {
+  shape: number;
+  loop: number;
+}
+
+/**
+ * An added shape: a copy of the drawing shape with that index, a drawn contour, or one contour
+ * of a drawing shape.
+ */
+export type AddedShape = number | DrawnContour | ContourCopy;
+
+export const isContourCopy = (entry: AddedShape): entry is ContourCopy =>
+  typeof entry === 'object' && 'shape' in entry;
+
+/** The region an added shape becomes, with the given index; null when it does not exist. */
+export function addedRegion(
+  source: readonly ArtworkRegion[],
+  entry: AddedShape,
+  index: number,
+): ArtworkRegion | null {
+  if (typeof entry === 'number') {
+    const of = source[entry];
+    return of ? { ...of, index, copyOf: entry } : null;
+  }
+  if (isContourCopy(entry)) {
+    const of = source[entry.shape];
+    const loop = of?.loops[entry.loop];
+    if (!of || !loop) return null;
+    return drawnRegion({ points: loop.slice(0, -1), layer: of.layer }, index);
+  }
+  return drawnRegion(entry, index);
+}
 
 /** The region of a drawn contour, with the given index. */
 export function drawnRegion(contour: DrawnContour, index: number): ArtworkRegion | null {
@@ -144,11 +178,7 @@ export function layoutGeometry(
   const source = geometry.regions;
   const all: ArtworkRegion[] = [...source];
   for (const entry of copies) {
-    const index = all.length;
-    const region =
-      typeof entry === 'number'
-        ? source[entry] && { ...source[entry], index, copyOf: entry }
-        : drawnRegion(entry, index);
+    const region = addedRegion(source, entry, all.length);
     if (region) all.push(region);
   }
   const regions = all.map((region) => {
@@ -227,6 +257,8 @@ export interface ArtworkPath {
   leadFrom?: Pt;
   /** Depth cleared by the pass before (the ramp starts there). */
   rampFromMm?: number;
+  /** Depth where the cut starts (Estlcam "Starttiefe"); `depthMm` is the final depth. */
+  startDepthMm?: number;
   /** A drilled hole: one point, pecked (CAM-05). */
   drill?: boolean;
   /**
@@ -537,6 +569,15 @@ export interface ArtworkCutOptions {
   /** Finishing allowance per shape index; missing ones use `finishMm`. */
   regionFinishMm?: Readonly<Record<number, number>>;
   /**
+   * Depth where the cut of a shape starts, below the stock top (Estlcam "Starttiefe"): a pocket or
+   * hole at the bottom of another pocket. Its depth is counted from there.
+   */
+  regionStartDepthMm?: Readonly<Record<number, number>>;
+  /** Shapes cut along their outer outline only: their holes are neither cut nor kept. */
+  outerOnly?: readonly number[];
+  /** Open lines of the drawing (by index) that are not engraved. */
+  skipLines?: readonly number[];
+  /**
    * Lead-in points (Estlcam "Anfahrpunkt"), by shape index: the tool goes down there and cuts
    * straight to the start of the shape's contour nearest to the point.
    */
@@ -548,7 +589,36 @@ export function finishFor(
   region: { index: number; copyOf?: number },
   options: Pick<ArtworkCutOptions, 'finishMm' | 'regionFinishMm'>,
 ): number {
-  return regionSetting(options.regionFinishMm, region) ?? options.finishMm ?? 0;
+  return Math.max(0, regionSetting(options.regionFinishMm, region) ?? options.finishMm ?? 0);
+}
+
+/**
+ * A negative finishing allowance (Estlcam: negative "Schlichten") takes that much more material
+ * off every wall: pockets, holes and cut-outs get bigger, parts smaller. Returns the amount (≥ 0).
+ */
+export function oversizeFor(
+  region: { index: number; copyOf?: number },
+  options: Pick<ArtworkCutOptions, 'finishMm' | 'regionFinishMm'>,
+): number {
+  return Math.max(0, -(regionSetting(options.regionFinishMm, region) ?? options.finishMm ?? 0));
+}
+
+/** The shape with its walls moved `amount` mm into the material the mode keeps. */
+function oversized(region: ArtworkRegion, mode: RegionMode, amount: number): ArtworkRegion {
+  const removes = mode === 'pocket' || mode === 'cutout';
+  const keeps = mode === 'part' || mode === 'part-open';
+  if (amount <= 0 || (!removes && !keeps)) return region;
+  const grow = removes ? amount : -amount;
+  const loops = region.loops.map((loop, i) => {
+    const moved = offsetLoop(loop, i === 0 ? grow : -grow);
+    return (
+      moved.reduce<Pt[] | null>(
+        (best, l) => (!best || Math.abs(signedArea(l)) > Math.abs(signedArea(best)) ? l : best),
+        null,
+      ) ?? loop
+    );
+  });
+  return { ...region, loops, ...bbox(loops[0]!) };
 }
 
 /** A shape's own setting, else the setting of the shape it was copied from. */
@@ -609,17 +679,43 @@ export function artworkToolpaths(
     return inside.length ? [...region.loops, ...inside.flatMap((i) => i.loops)] : region.loops;
   };
 
-  geometry.lines.forEach((line) =>
-    paths.push({
-      points: line,
-      closed: false,
-      depthMm: options.depthMm,
-      stage: 0,
-      singlePass: false,
-    }),
+  const skipLines = new Set(options.skipLines ?? []);
+  geometry.lines.forEach(
+    (line, i) =>
+      skipLines.has(i) ||
+      paths.push({
+        points: line,
+        closed: false,
+        depthMm: options.depthMm,
+        stage: 0,
+        singlePass: false,
+      }),
   );
-  for (const region of geometry.regions) {
-    const mode = options.modes[region.index] ?? options.defaultMode;
+  // Start depth (Estlcam "Starttiefe"): the paths of a shape added since `mark` begin that deep.
+  let mark = paths.length;
+  let startDepth = 0;
+  const lowerSince = () => {
+    if (startDepth <= 0) return;
+    for (const p of paths.slice(mark)) {
+      p.depthMm += startDepth;
+      p.startDepthMm = startDepth;
+      if (p.rampFromMm !== undefined) p.rampFromMm += startDepth;
+    }
+  };
+  const outerOnly = new Set(options.outerOnly ?? []);
+  for (const drawn of geometry.regions) {
+    lowerSince();
+    mark = paths.length;
+    const mode = options.modes[drawn.index] ?? options.defaultMode;
+    const outline =
+      outerOnly.has(drawn.index) && drawn.loops.length > 1
+        ? { ...drawn, loops: drawn.loops.slice(0, 1) }
+        : drawn;
+    const region = oversized(outline, mode, oversizeFor(outline, options));
+    startDepth =
+      THROUGH_MODES.includes(mode) || vbit
+        ? 0
+        : (regionSetting(options.regionStartDepthMm, region) ?? 0);
     // Each shape may have its own depth (per object, like a CAM object's milling depth).
     const depthMm = depthFor(region, options);
     const base = (region.index + 1) * 1e7;
@@ -784,6 +880,7 @@ export function artworkToolpaths(
       }
     }
   }
+  lowerSince();
   // Lead-in points: the contour of the shape whose start lies nearest to the point takes it; it
   // starts at the point of the contour nearest to the lead-in point unless a start was chosen.
   for (const [key, points] of Object.entries(options.leadPoints ?? {})) {

@@ -17,7 +17,7 @@ interface Snapshot {
 const NO_PLACEMENT = { dxMm: 0, dyMm: 0, rotateDeg: 0 };
 
 /** Changes that alter the outlines; the geometry is fetched again after them. */
-const GEOMETRY_KEYS = ['copies', 'layout', 'widthMm'];
+const GEOMETRY_KEYS = ['copies', 'layout', 'widthMm', 'toolId'];
 
 /**
  * The staged artwork of the CAM page: loading, updates through `update_artwork`, job creation
@@ -177,14 +177,26 @@ export function useArtwork() {
     async (group?: 'vcarve' | 'through') => {
       if (!data) return;
       setBusy(true);
+      // A tool per object: one job per tool (a job runs with one tool, ADR-0005).
+      const perTool = !group && (data.tools?.length ?? 0) > 1 ? data.tools! : [null];
       const r = await act(
-        () =>
-          api.action<{ validation: { ok: boolean } }>('create_engraving_job', {
-            artworkId: data.artworkId,
-            ...(group ? { group } : {}),
-            ...(data.depthMm ? { depthMm: data.depthMm } : {}),
-          }),
-        data.jobId ? 'Job updated' : 'Job created',
+        async () => {
+          let last: { validation: { ok: boolean } } | null = null;
+          for (const toolId of perTool) {
+            last = await api.action<{ validation: { ok: boolean } }>('create_engraving_job', {
+              artworkId: data.artworkId,
+              ...(group ? { group } : {}),
+              ...(toolId ? { toolId } : {}),
+              ...(data.depthMm ? { depthMm: data.depthMm } : {}),
+            });
+          }
+          return last;
+        },
+        perTool.length > 1
+          ? `${perTool.length} jobs, one per tool`
+          : data.jobId
+            ? 'Job updated'
+            : 'Job created',
       );
       if (r) load();
       setBusy(false);

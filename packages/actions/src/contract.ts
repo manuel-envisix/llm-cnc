@@ -524,10 +524,26 @@ export const ACTIONS = {
     name: 'set_work_zero',
     title: 'Set work zero',
     description:
-      'Set the work zero of the given axes at the current tool position (G54). To set Z manually, the operator must confirm that the installed tool tip is at the intended Z zero. This changes the offset without moving the tool.',
+      'Set the work zero of the given axes at the current tool position (G54). To set Z manually, the operator must confirm that the installed tool tip is at the intended Z zero. This changes the offset without moving the tool. Touching off by hand (Estlcam Antasten): with edges, the tool touches that edge of the stock from outside, so the zero lies a tool radius (plus paperMm) further in, e.g. {"axes": ["X"], "edges": {"X": "left"}} with the tool at the left edge; paperMm is a sheet held between tool and stock (about 0.1 mm), also for Z: the tool rests on the paper, so Z0 lies paperMm lower.',
     safety: 'guarded',
     schema: z
-      .object({ axes: z.array(axis).min(1).max(3), confirmToolAtZZero: z.literal(true).optional() })
+      .object({
+        axes: z.array(axis).min(1).max(3),
+        confirmToolAtZZero: z.literal(true).optional(),
+        edges: z
+          .object({
+            X: z.enum(['left', 'right']).optional(),
+            Y: z.enum(['front', 'back']).optional(),
+          })
+          .optional()
+          .describe('Which edge of the stock the tool touches from outside, per axis'),
+        paperMm: z
+          .number()
+          .min(0)
+          .max(5)
+          .optional()
+          .describe('Thickness of a sheet held between tool and stock (Estlcam Hilfsmitteldicke)'),
+      })
       .refine(
         ({ axes, confirmToolAtZZero }) => !axes.includes('Z') || confirmToolAtZZero === true,
         {
@@ -686,11 +702,11 @@ export const ACTIONS = {
       overcutMm: z.number().min(0).max(3).optional(),
       finishMm: z
         .number()
-        .min(0)
+        .min(-3)
         .max(3)
         .optional()
         .describe(
-          'Finishing allowance in mm (Estlcam Schlichten): walls of parts, cut-outs, holes and pockets are roughed this far from the line, then cut to size in one pass at full depth. 0 = no finishing pass.',
+          'Finishing allowance in mm (Estlcam Schlichten): walls of parts, cut-outs, holes and pockets are roughed this far from the line, then cut to size in one pass at full depth. 0 = no finishing pass. A negative value takes that much more off every wall instead (pockets, holes and cut-outs get bigger, parts smaller), e.g. -0.3 for a pocket a part must fit into.',
         ),
       direction: z.enum(['as-drawn', 'climb', 'conventional']).optional(),
       rampMm: z.number().min(0).max(100).optional(),
@@ -761,7 +777,10 @@ export const ACTIONS = {
           z.string(),
           z.object({
             depthMm: z.number().positive().max(50).nullable().optional(),
-            finishMm: z.number().min(0).max(3).nullable().optional(),
+            finishMm: z.number().min(-3).max(3).nullable().optional(),
+            startDepthMm: z.number().min(0).max(50).nullable().optional(),
+            holes: z.boolean().nullable().optional(),
+            toolId: z.string().min(1).max(40).nullable().optional(),
             tabs: z
               .object({
                 count: z.number().int().min(0).max(20).optional(),
@@ -775,9 +794,30 @@ export const ACTIONS = {
         )
         .optional()
         .describe(
-          'Settings of single objects by shape index (0-based), like the properties of a CAM object: depthMm is the depth of an engraving object (outline, pocket, drill; V-carve: its depth cap) instead of the job depth; finishMm is its own finishing allowance; tabs {count, widthMm, heightMm, round} are the tabs of a part or cut-out instead of the job tabs (missing fields keep the job value). null clears a value. Example: {"3": {"depthMm": 4}} pockets shape 4 four millimetres deep while the rest keeps the job depth.',
+          'Settings of single objects by shape index (0-based), like the properties of a CAM object: depthMm is the depth of an engraving object (outline, pocket, drill; V-carve: its depth cap) instead of the job depth; finishMm is its own finishing allowance (negative: bigger pocket, smaller part); startDepthMm is where its cut starts below the stock top (Estlcam Starttiefe, e.g. holes in the floor of a 5 mm pocket: startDepthMm 5, depthMm 10 cuts from 5 to 15 mm); holes false cuts a shape along its outer outline only and leaves its holes alone (a part whose holes hold other objects); toolId gives the object its own tool (Estlcam: a big pocket with an 8 mm end mill, small holes with a 3 mm one; each tool becomes its own job); tabs {count, widthMm, heightMm, round} are the tabs of a part or cut-out instead of the job tabs (missing fields keep the job value). null clears a value. Example: {"3": {"depthMm": 4}} pockets shape 4 four millimetres deep while the rest keeps the job depth.',
         ),
       artworkId: z.uuid().optional(),
+      toolId: z
+        .string()
+        .min(1)
+        .max(40)
+        .nullable()
+        .optional()
+        .describe(
+          'Tool the drawing is planned with (Estlcam tool list), a tool id from list_tools; null = the installed tool. Plan the job before the tool is in the spindle: the machine refuses to run it until install_tool records this tool.',
+        ),
+      lineModes: z
+        .record(z.string().regex(/^\d+$/), z.enum(['outline', 'skip']))
+        .optional()
+        .describe(
+          'Open lines of a DXF (indexes from get_artwork openLines): outline engraves the line at the job depth (default), skip leaves it out, e.g. construction lines or the lines of the other side of the part. "*" is not allowed: list the indexes.',
+        ),
+      allLines: z
+        .enum(['outline', 'skip'])
+        .optional()
+        .describe(
+          'Engrave or leave out every open line at once (lineModes then changes single ones)',
+        ),
       allModes: regionMode.optional(),
       useSuggestions: z.boolean().optional(),
       modes: z.record(z.string().regex(/^\d+$/), regionMode).optional(),
@@ -790,7 +830,7 @@ export const ACTIONS = {
     name: 'create_engraving_job',
     title: 'Generate G-code from artwork',
     description:
-      'Create (or update with a new revision) the engraving job of an artwork with its shape modes, the workspace stock and the installed tool, centred on the stock, and select it. depthMm/widthMm override the artwork settings; without a depth set anywhere, ask the operator. Omit widthMm to fit the stock. Returns validation and the shape analysis; does not run the job. group (vcarve or through) creates the job for one tool only when the drawing needs two (get_artwork toolPlan.needsTwoTools): vcarve cuts only the V-carved shapes, through cuts all others; the other shapes are skipped. Create both jobs, run one, change the tool, run the other.',
+      'Create (or update with a new revision) the engraving job of an artwork with its shape modes, the workspace stock and the tool chosen for the drawing (toolId of update_artwork, else the installed tool), centred on the stock, and select it. depthMm/widthMm override the artwork settings; without a depth set anywhere, ask the operator. Omit widthMm to fit the stock. Returns validation and the shape analysis; does not run the job. group (vcarve or through) creates the job for one tool only when the drawing needs two (get_artwork toolPlan.needsTwoTools): vcarve cuts only the V-carved shapes, through cuts all others; the other shapes are skipped. Create both jobs, run one, change the tool, run the other.',
     safety: 'write',
     schema: z.object({
       artworkId: z.uuid().optional(),
@@ -798,6 +838,14 @@ export const ACTIONS = {
       depthMm: z.number().positive().max(20).optional(),
       widthMm: z.number().positive().optional(),
       group: z.enum(['vcarve', 'through']).optional(),
+      toolId: z
+        .string()
+        .min(1)
+        .max(40)
+        .optional()
+        .describe(
+          'With a tool per object (get_artwork tools lists more than one): the job for this tool only ("installed" = the installed tool). Create one job per tool and run them one after the other with a tool change between.',
+        ),
       request,
     }),
   }),

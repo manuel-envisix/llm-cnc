@@ -28,7 +28,10 @@ export interface Tabs {
 }
 
 /** An added shape: a copy of a drawing shape, or a contour drawn on the CAM page. */
-export type AddedShape = number | { points: [number, number][]; layer?: string | null };
+export type AddedShape =
+  | number
+  | { points: [number, number][]; layer?: string | null }
+  | { shape: number; loop: number };
 
 export interface Shape {
   index: number;
@@ -58,12 +61,24 @@ export interface Shape {
   ownTabs?: Partial<Tabs> | null;
   /** Finishing allowance this object gets (its own or the job's). */
   finishMm?: number;
+  /** Where its cut starts below the stock top (Estlcam "Starttiefe"). */
+  startDepthMm?: number;
+  /** false: only the outer outline is cut; its holes are left alone. */
+  cutsHoles?: boolean;
+  /** Its tool (own or the drawing's; null = installed) and its own choice. */
+  toolId?: string | null;
+  ownToolId?: string | null;
+  /** Each hole as [centre x, centre y, width, height] in drawing mm. */
+  holeBoxes?: [number, number, number, number][];
 }
 
 /** Per-object settings stored with the artwork (keys: shape index). */
 export interface ShapeSettings {
   depthMm?: number;
   finishMm?: number;
+  startDepthMm?: number;
+  holes?: boolean;
+  toolId?: string;
   tabs?: Partial<Tabs>;
 }
 
@@ -71,6 +86,10 @@ export interface Artwork {
   artworkId: string;
   name: string;
   jobId: string | null;
+  /** The tool the drawing is planned with; null = the installed tool. */
+  toolId?: string | null;
+  /** Tools the objects use ("installed" = the installed tool); one job per tool. */
+  tools?: string[];
   widthMm: number;
   heightMm: number;
   maxWidthMm: number;
@@ -106,6 +125,8 @@ export interface Artwork {
   copies: AddedShape[];
   /** Open lines of the drawing (mm), for manual contours. */
   lines?: [number, number][][];
+  /** Open lines: engraved at the job depth (outline) or left out (skip). */
+  openLines?: { index: number; mode: 'outline' | 'skip'; bounds: number[] }[];
   groupJobs: Partial<Record<'vcarve' | 'through', string>>;
   toolPlan: {
     installed: 'v-bit' | 'flat';
