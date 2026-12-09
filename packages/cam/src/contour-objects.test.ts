@@ -124,16 +124,16 @@ describe('cleared depth: no passes in the air over a pocket (B-35)', () => {
     regionDepthMm: { 0: 6, 1: 10 },
     outerOnly: [0],
   });
-  const innerPaths = (paths: { points: [number, number][] }[]) =>
+  const innerPaths = <T extends { points: [number, number][] }>(paths: T[]) =>
     paths.filter((p) => p.points.every(([x, y]) => x > 15 && x < 25 && y > 15 && y < 25));
 
   it('starts a pocket inside a pocket at its floor and drops the rings above it', () => {
     const { paths } = artworkToolpaths(geo, opts('pocket'));
-    const inner = innerPaths(paths).filter((p) => (p as { startDepthMm?: number }).startDepthMm);
+    const inner = innerPaths(paths).filter((p) => p.startDepthMm);
     expect(inner.length).toBeGreaterThan(0);
     for (const p of inner) {
-      expect((p as { startDepthMm?: number }).startDepthMm).toBe(6);
-      expect((p as { depthMm: number }).depthMm).toBeGreaterThan(6);
+      expect(p.startDepthMm).toBe(6);
+      expect(p.depthMm).toBeGreaterThan(6);
     }
     // No ring of the inner pocket at 2, 4 or 6 mm is left: the outer pocket has its rings there.
     const shallowInner = paths.filter(
