@@ -14,7 +14,68 @@ import {
 } from '@/envisix/components/artwork/cutting-controls';
 import { NumberField } from '@/envisix/components/cam/number-field';
 import { api } from '@/envisix/lib/api';
+import { useStore } from '@/envisix/state/store';
 import type { ArtworkModel } from '@/envisix/components/cam/use-artwork';
+
+interface TileJob {
+  tile: number;
+  jobId: string;
+  name: string;
+  moveBoardMm: number;
+  step: string;
+  validation: { ok: boolean };
+}
+
+/**
+ * A drawing wider than the machine reaches (B-36): one job per tile, the board moved by the pitch
+ * between them. Objects across a tile edge are refused by the server.
+ */
+function TileJobs({ busy }: { busy: boolean }) {
+  const { act } = useStore();
+  const [pitch, setPitch] = useState<number | null>(null);
+  const [made, setMade] = useState<{ pitchMm: number; jobs: TileJob[] } | null>(null);
+  const create = async () => {
+    const r = await act(() =>
+      api.action<{ pitchMm: number; jobs: TileJob[] }>('create_tile_jobs', {
+        ...(pitch ? { pitchMm: pitch } : {}),
+      }),
+    );
+    if (r) setMade(r);
+  };
+  return (
+    <div className="space-y-1.5 text-xs">
+      <p className="text-muted-foreground">
+        For a drawing wider than the X travel: one job per tile; move the board by the tile width
+        between the jobs.
+      </p>
+      <div className="flex items-center gap-2">
+        <span>Tile width</span>
+        <NumberField
+          aria-label="Tile width in mm"
+          className="w-20"
+          value={pitch}
+          placeholder="X travel"
+          disabled={busy}
+          onCommit={(v) => setPitch(v)}
+        />
+        <span>mm</span>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void create()}>
+          Create tile jobs
+        </Button>
+      </div>
+      {made && (
+        <ol className="list-decimal space-y-1 pl-4">
+          {made.jobs.map((j) => (
+            <li key={j.jobId}>
+              <span className="font-medium">{j.name}</span>
+              {j.validation.ok ? '' : ' (validation: see Jobs)'}. {j.step}
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
 
 /** A collapsible group of the job panel. */
 /**
@@ -290,6 +351,10 @@ export function JobPanel({
             busy={busy}
             onChange={(change) => void update(change)}
           />
+        </Group>
+
+        <Group title="Tiles (larger than the machine)">
+          <TileJobs busy={busy} />
         </Group>
 
         <Group title="Angle correction">

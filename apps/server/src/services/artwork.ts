@@ -102,7 +102,7 @@ export interface StagedArtwork {
   /** Cutting order of parts and cut-outs, as shape indexes (CAM-02). */
   partOrder?: number[] | null;
   /** Jobs per tool group when a drawing is cut as several jobs. */
-  groupJobs?: Partial<Record<ToolGroup | `tool:${string}`, string>> | null;
+  groupJobs?: Partial<Record<ToolGroup | `tool:${string}` | `tile:${string}`, string>> | null;
   /** Tabs placed by hand: shape index to drawing points (CAM-03). */
   tabPoints?: Record<string, [number, number][]> | null;
   /** Copies of shapes (source indexes) and per shape placement (CAM-09). */

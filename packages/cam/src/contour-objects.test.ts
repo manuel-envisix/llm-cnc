@@ -336,3 +336,58 @@ describe('text (Estlcam Text, text along a line)', () => {
     expect(geo.lines.length).toBeGreaterThan(1);
   });
 });
+
+describe('tiles: a job larger than the machine (B-36)', () => {
+  // Drawing 160 mm wide, centred on a 200 mm board: drawing X 0 is board X 20.
+  const spec = (shapes: string[], tile: MachiningSpecInput['tile']): MachiningSpecInput => ({
+    version: 1,
+    name: 'tiles',
+    stock: { widthMm: 200, depthMm: 40, thicknessMm: 19, material: 'MDF' },
+    tool: { id: 't', name: 't', ...flat3 },
+    cutting: { feedRateMmPerMin: 500, plungeRateMmPerMin: 200, depthPerPassMm: 2, safeZMm: 5 },
+    tile,
+    operations: [
+      {
+        type: 'engrave-artwork',
+        svg: svg(...shapes),
+        widthMm: 160,
+        depthMm: 1,
+        regionModes: shapes.map(() => 'outline' as const),
+      },
+    ],
+  });
+  const xs = (gcode: string[]) =>
+    gcode
+      .map((l) => /^G[01] X(-?[\d.]+)/.exec(l)?.[1])
+      .filter((v): v is string => v !== undefined)
+      .map(Number);
+  const left = rect(0, 0, 20, 20);
+  const right = rect(140, 0, 20, 20);
+  const tile = (index: number) => ({
+    index,
+    count: 2,
+    fromMm: index * 100,
+    toMm: (index + 1) * 100,
+    shiftMm: index * 100,
+  });
+
+  it('keeps the objects of one tile and moves them by the pitch', () => {
+    const first = generateJob(spec([left, right], tile(0)));
+    const second = generateJob(spec([left, right], tile(1)));
+    expect(first.ok, JSON.stringify(first.diagnostics)).toBe(true);
+    expect(second.ok, JSON.stringify(second.diagnostics)).toBe(true);
+    // Tile 1: the left square at board X 20..40.
+    expect(Math.max(...xs(first.gcode))).toBeLessThan(42);
+    // Tile 2: the right square (board X 160..180) is cut at 60..80 after the board moved 100 mm.
+    const x2 = xs(second.gcode).filter((x) => x !== 0);
+    expect(Math.min(...x2)).toBeGreaterThan(57);
+    expect(Math.max(...x2)).toBeLessThan(83);
+    expect(second.gcode.some((l) => l.startsWith('(Tile 2 of 2'))).toBe(true);
+  });
+
+  it('refuses an object across the tile edge', () => {
+    const job = generateJob(spec([left, rect(70, 0, 20, 20), right], tile(0)));
+    expect(job.ok).toBe(false);
+    expect(job.diagnostics.map((d) => d.code)).toContain('TILE_SPLITS_OBJECT');
+  });
+});

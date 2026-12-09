@@ -362,6 +362,85 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       throw err;
     }
   };
+
+  /**
+   * The machining spec of an artwork job (create_engraving_job, create_tile_jobs): the drawing's
+   * tool or one tool of a drawing with a tool per object, with the cutting data of that tool.
+   */
+  const engravingSpec = ({
+    artworkId,
+    widthMm,
+    depthMm,
+    name,
+    group,
+    toolId: forTool,
+  }: {
+    artworkId?: string | undefined;
+    widthMm?: number | undefined;
+    depthMm?: number | undefined;
+    name?: string | undefined;
+    group?: 'vcarve' | 'through' | undefined;
+    toolId?: string | undefined;
+  }) => {
+    const item = artwork.get(artworkId);
+    const setup = artworkSetup(item);
+    const { stock } = setup;
+    // A tool per object (Estlcam): one job per tool, each with only that tool's objects.
+    const analyzed = artwork.analyze(item, stock, artworkTool(setup.tool));
+    const used = artwork.toolsUsed(item, analyzed.geometry, analyzed.modes);
+    if (!forTool && !group && used.length > 1) {
+      throw new ActionError(
+        'ONE_JOB_PER_TOOL',
+        `The objects use ${used.length} tools (${used.join(', ')}). Create one job per tool with toolId; run them one after the other with a tool change between.`,
+      );
+    }
+    const jobToolId = forTool ?? null;
+    const jobTool =
+      jobToolId === null
+        ? setup.tool
+        : jobToolId === 'installed'
+          ? workspace.getInstalledTool()
+          : workspace.getTool(jobToolId);
+    if (!jobTool) {
+      throw new ActionError('UNKNOWN_TOOL', `Unknown tool '${String(jobToolId)}' (see list_tools)`);
+    }
+    const tool = jobTool;
+    const ownJob = jobToolId === null || jobToolId === (item.toolId ?? 'installed');
+    // Tool default → workpiece material → this job's overrides (for the drawing's tool).
+    const cut = workspace.cuttingData({
+      toolId: tool.id,
+      job: ownJob
+        ? { feedRateMmPerMin: item.feedRateMmPerMin, depthPerPassMm: item.depthPerPassMm }
+        : {},
+    })!;
+    if (!cut.feedRateMmPerMin || !cut.plungeRateMmPerMin || !cut.depthPerPassMm) {
+      throw new ActionError(
+        'TOOL_SETTINGS_REQUIRED',
+        `Set the feed, plunge feed and depth per pass of the tool "${tool.name}" (Workpiece & tools)`,
+      );
+    }
+    artwork.update(item, stock, artworkTool(setup.tool), { depthMm, widthMm, name });
+    const spec = artwork.spec(
+      item,
+      stock,
+      tool,
+      {
+        feedRateMmPerMin: cut.feedRateMmPerMin,
+        plungeRateMmPerMin: cut.plungeRateMmPerMin,
+        // A job's own depth per pass may exceed the diameter (the CAM warns); defaults may not.
+        depthPerPassMm:
+          cut.source.depthPerPassMm === 'job'
+            ? cut.depthPerPassMm
+            : Math.min(cut.depthPerPassMm, tool.diameterMm),
+        safeZMm: profile.safety.defaultSafeZMm,
+      },
+      cut.stepoverPercent,
+      group,
+      jobToolId ?? undefined,
+    );
+    return { item, setup, stock, spec, jobToolId };
+  };
+
   const resumeCall = <T>(fn: () => T): T => {
     try {
       return fn();
@@ -1220,70 +1299,16 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
         hub.publish({ type: 'artwork', artworkId: item.id });
         return artwork.describe(item, stock, artworkTool(tool), false);
       }),
-    create_engraving_job: (
-      { artworkId, widthMm, depthMm, name, group, toolId: forTool, request },
-      actor,
-    ) =>
+    create_engraving_job: ({ artworkId, widthMm, depthMm, name, group, toolId, request }, actor) =>
       artworkCall(() => {
-        const item = artwork.get(artworkId);
-        const setup = artworkSetup(item);
-        const { stock } = setup;
-        // A tool per object (Estlcam): one job per tool, each with only that tool's objects.
-        const analyzed = artwork.analyze(item, stock, artworkTool(setup.tool));
-        const used = artwork.toolsUsed(item, analyzed.geometry, analyzed.modes);
-        if (!forTool && !group && used.length > 1) {
-          throw new ActionError(
-            'ONE_JOB_PER_TOOL',
-            `The objects use ${used.length} tools (${used.join(', ')}). Create one job per tool with toolId; run them one after the other with a tool change between.`,
-          );
-        }
-        const jobToolId = forTool ?? null;
-        const jobTool =
-          jobToolId === null
-            ? setup.tool
-            : jobToolId === 'installed'
-              ? workspace.getInstalledTool()
-              : workspace.getTool(jobToolId);
-        if (!jobTool) {
-          throw new ActionError(
-            'UNKNOWN_TOOL',
-            `Unknown tool '${String(jobToolId)}' (see list_tools)`,
-          );
-        }
-        const tool = jobTool;
-        const ownJob = jobToolId === null || jobToolId === (item.toolId ?? 'installed');
-        // Tool default → workpiece material → this job's overrides (for the drawing's tool).
-        const cut = workspace.cuttingData({
-          toolId: tool.id,
-          job: ownJob
-            ? { feedRateMmPerMin: item.feedRateMmPerMin, depthPerPassMm: item.depthPerPassMm }
-            : {},
-        })!;
-        if (!cut.feedRateMmPerMin || !cut.plungeRateMmPerMin || !cut.depthPerPassMm) {
-          throw new ActionError(
-            'TOOL_SETTINGS_REQUIRED',
-            `Set the feed, plunge feed and depth per pass of the tool "${tool.name}" (Workpiece & tools)`,
-          );
-        }
-        artwork.update(item, stock, artworkTool(setup.tool), { depthMm, widthMm, name });
-        const spec = artwork.spec(
-          item,
-          stock,
-          tool,
-          {
-            feedRateMmPerMin: cut.feedRateMmPerMin,
-            plungeRateMmPerMin: cut.plungeRateMmPerMin,
-            // A job's own depth per pass may exceed the diameter (the CAM warns); defaults may not.
-            depthPerPassMm:
-              cut.source.depthPerPassMm === 'job'
-                ? cut.depthPerPassMm
-                : Math.min(cut.depthPerPassMm, tool.diameterMm),
-            safeZMm: profile.safety.defaultSafeZMm,
-          },
-          cut.stepoverPercent,
+        const { item, setup, stock, spec, jobToolId } = engravingSpec({
+          artworkId,
+          widthMm,
+          depthMm,
+          name,
           group,
-          jobToolId ?? undefined,
-        );
+          toolId,
+        });
         const key = jobToolId ? (`tool:${jobToolId}` as const) : group;
         const linked = key ? item.groupJobs?.[key] : item.jobId;
         const existing = linked && jobs.list().some((j) => j.id === linked);
@@ -1318,6 +1343,91 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
           validation: { ok: r.validation.ok, diagnostics: r.validation.report.diagnostics },
           artwork: shapes,
         };
+      }),
+    create_tile_jobs: ({ artworkId, pitchMm, group, toolId, request }, actor) =>
+      artworkCall(() => {
+        const { item, spec, jobToolId } = engravingSpec({ artworkId, group, toolId });
+        const full = generateJob(spec);
+        const bounds = full.summary.bounds;
+        if (!full.ok || !bounds) {
+          throw new JobError('CAM_FAILED', 'CAM could not generate the job', full.diagnostics);
+        }
+        // The tool reaches X travel; 5 mm stay free at each end for the zero and the tool.
+        const pitch = pitchMm ?? Math.floor(profile.axes.X.travelMm - 10);
+        const width = bounds.maxX - bounds.minX;
+        if (width <= pitch) {
+          throw new ActionError(
+            'ONE_TILE',
+            `The cut is ${Math.round(width)} mm wide and fits in one tile of ${pitch} mm: use create_engraving_job.`,
+          );
+        }
+        const count = Math.ceil(width / pitch);
+        const tiles = Array.from({ length: count }, (_, k) => {
+          const tile = {
+            index: k,
+            count,
+            fromMm: bounds.minX + k * pitch,
+            toMm: k === count - 1 ? bounds.maxX + 1 : bounds.minX + (k + 1) * pitch,
+            shiftMm: k * pitch,
+          };
+          const tileSpec = { ...spec, name: `${spec.name} · tile ${k + 1} of ${count}`, tile };
+          return { tile, spec: tileSpec, check: generateJob(tileSpec) };
+        });
+        const split = tiles.flatMap((t) =>
+          t.check.diagnostics.filter((d) => d.code === 'TILE_SPLITS_OBJECT'),
+        );
+        if (split.length) {
+          throw new JobError(
+            'TILE_SPLITS_OBJECT',
+            `${split.length} object(s) run across a tile edge. Move them, or choose another pitchMm.`,
+            split,
+          );
+        }
+        const made = [];
+        for (const t of tiles) {
+          if (!t.check.ok && t.check.diagnostics.every((d) => d.code === 'NOTHING_TO_CUT'))
+            continue;
+          const key = `tile:${jobToolId ?? group ?? 'all'}:${t.tile.index}` as const;
+          const linked = item.groupJobs?.[key];
+          const existing = linked && jobs.list().some((j) => j.id === linked);
+          const r = jobs.createFromSpec(t.spec, actor, {
+            source: actor.kind === 'ai' ? 'assistant' : 'cam',
+            ...(existing ? { jobId: linked! } : {}),
+            request,
+            sourceGeometry: {
+              kind: 'artwork',
+              name: item.name,
+              svg: item.svg,
+              aspect: item.aspect,
+              modes: item.modes,
+              depthMm: item.depthMm,
+              widthMm: item.widthMm,
+            },
+          });
+          if (!r.ok) {
+            throw new JobError('CAM_FAILED', 'CAM could not generate the job', r.diagnostics);
+          }
+          item.groupJobs = { ...(item.groupJobs ?? {}), [key]: r.job.id };
+          const shift = Math.round(t.tile.shiftMm * 100) / 100;
+          made.push({
+            tile: t.tile.index + 1,
+            jobId: r.job.id,
+            name: r.job.name,
+            boardFromMm: Math.round(t.tile.fromMm * 100) / 100,
+            boardToMm: Math.round(t.tile.toMm * 100) / 100,
+            moveBoardMm: shift,
+            step:
+              shift === 0
+                ? 'Set the zero as usual and run this job first.'
+                : `Before this job: move the board ${shift} mm in -X (to the left) and keep Y. Set X0 Y0 again at the board point that was X ${shift} Y0 (mark it before moving the board).`,
+            validation: { ok: r.validation.ok, diagnostics: r.validation.report.diagnostics },
+          });
+        }
+        artwork.save();
+        const first = made[0];
+        if (first) hub.publish({ type: 'ui', command: { jobId: first.jobId } });
+        hub.publish({ type: 'artwork', artworkId: item.id });
+        return { pitchMm: pitch, count, jobs: made };
       }),
     list_jobs: () => jobs.list(),
     list_resume_points: ({ jobId }) => resumeCall(() => jobs.resumePoints(jobId)),

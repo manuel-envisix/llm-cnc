@@ -923,6 +923,20 @@ export const ACTIONS = {
       request,
     }),
   }),
+  create_tile_jobs: action({
+    name: 'create_tile_jobs',
+    title: 'Split a large job into tiles',
+    description:
+      'For a drawing wider than the machine reaches in X (Estlcam: a job larger than the machine): one job per tile of pitchMm (default: X travel minus 10 mm). Every object goes into the tile its whole cut lies in; an object across a tile edge is refused (TILE_SPLITS_OBJECT). Between the jobs the operator moves the board by the pitch in -X and sets the zero again; each job returns that step. Each job is validated and needs its own approval. Same group and toolId as create_engraving_job.',
+    safety: 'write',
+    schema: z.object({
+      artworkId: z.uuid().optional(),
+      pitchMm: z.number().min(20).max(2000).optional(),
+      group: z.enum(['vcarve', 'through']).optional(),
+      toolId: z.string().min(1).max(40).optional(),
+      request,
+    }),
+  }),
   list_resume_points: action({
     name: 'list_resume_points',
     title: 'Where a job can resume',

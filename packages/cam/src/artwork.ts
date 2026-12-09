@@ -334,6 +334,8 @@ export interface ArtworkPath {
   entryRamp?: boolean;
   /** The shape the path belongs to (contours that take a start or lead-in point). */
   region?: number;
+  /** The object the path belongs to: `s<shape index>` or `l<open line index>` (tiles). */
+  object?: string;
   /** Lead-in point: plunge here, then cut straight to the start of the contour. */
   leadFrom?: Pt;
   /** Depth cleared by the pass before (the ramp starts there). */
@@ -770,6 +772,7 @@ export function artworkToolpaths(
         depthMm: options.depthMm,
         stage: 0,
         singlePass: false,
+        object: `l${i}`,
       }),
   );
   // Start depth (Estlcam "Starttiefe"): the paths of a shape added since `mark` begin that deep.
@@ -779,7 +782,12 @@ export function artworkToolpaths(
   const owner = new Map<ArtworkPath, { region: ArtworkRegion; mode: RegionMode }>();
   let current: { region: ArtworkRegion; mode: RegionMode } | null = null;
   const lowerSince = () => {
-    if (current) for (const p of paths.slice(mark)) owner.set(p, current);
+    if (current) {
+      for (const p of paths.slice(mark)) {
+        owner.set(p, current);
+        p.object = `s${current.region.index}`;
+      }
+    }
     if (startDepth <= 0) return;
     for (const p of paths.slice(mark)) {
       p.depthMm += startDepth;

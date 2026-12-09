@@ -266,6 +266,21 @@ export const MachiningSpecSchema = z.object({
   rotationDeg: z.number().min(-45).max(45).default(0),
   /** The point the angle correction turns about, in work coordinates (mm); X0 Y0 by default. */
   rotationCenterMm: z.tuple([z.number(), z.number()]).default([0, 0]),
+  /**
+   * One tile of a job larger than the machine (B-36): only the objects whose cut lies within
+   * X fromMm..toMm (work coordinates of the whole board), moved by -shiftMm. Between tiles the
+   * operator moves the board by the pitch and sets the zero again.
+   */
+  tile: z
+    .object({
+      index: z.number().int().min(0),
+      count: z.number().int().min(1),
+      fromMm: z.number(),
+      toMm: z.number(),
+      shiftMm: z.number(),
+    })
+    .nullable()
+    .optional(),
   tool: z.object({
     id: z.string().optional(),
     name: z.string().optional(),

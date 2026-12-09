@@ -129,7 +129,9 @@ The second round follows the same Estlcam traces:
   turn, and `scale` sizes it about its centre. Top to bottom is a mirror plus 180°. The Select
   flyout has Mirror, Scale and Tile for the selection; the stamp can mirror its copies.
   Tile repeats the selection in columns and rows. Estlcam's Kacheln splits a job that is larger
-  than the machine into tiles; that is backlog item B-36.
+  than the machine into tiles; that is backlog item B-36. Correction 2026-12-09: Estlcam's
+  Kacheln is also an array of copies (`estlcam_rea/tiling-and-copying.md`); B-36 splits a large job
+  in its own way.
 
 The comparison with the Estlcam export of the Spielfiguren (open question E7) found the same
 depth steps and tab top, and a cut length within 1.1 %.
@@ -195,5 +197,10 @@ The rest of the tutorial, built after that:
 - Open manual engraving (B-34): `drawnLines` are open lines drawn by hand. They come after the
   drawing's own lines and before the text lines, so text can follow them. Engrave and Carve end a
   manual contour open with Shift+Enter or "End open".
+- Tiles (B-36): `create_tile_jobs` makes one job per tile of a drawing wider than the X travel.
+  An object belongs to the tile its whole cut lies in; one across a tile edge is refused, because
+  two halves would leave a step where they meet. Tile k is moved by k times the pitch; the
+  operator moves the board that far in -X and sets the zero at the marked board point. Each tile
+  job is validated and approved on its own.
 - Tabs are drawn as the bridge they keep: as long as the tab, as wide as the tool, along the
   tool path.
