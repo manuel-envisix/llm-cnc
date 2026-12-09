@@ -190,5 +190,7 @@ The rest of the tutorial, built after that:
   cut earlier count: through cuts come after all pockets, other shapes after pockets with a lower
   index. The tool rapids to 1 mm above the floor and goes down at the plunge feed; the same holds
   for the operator's start depth.
+- Angle correction about a chosen point (B-37): `rotationCenterMm` in work coordinates, X0 Y0
+  by default. The Job dialog takes it from the tool position. The program still ends above X0 Y0.
 - Tabs are drawn as the bridge they keep: as long as the tab, as wide as the tool, along the
   tool path.

@@ -749,7 +749,9 @@ export function generateJob(input: MachiningSpecInput): CamResult {
   }
 
   paths = orderPaths(paths.map((p) => applyDirection(p, cutting.direction)));
-  if (spec.rotationDeg) paths = paths.map((p) => rotatePath(p, spec.rotationDeg));
+  if (spec.rotationDeg) {
+    paths = paths.map((p) => rotatePath(p, spec.rotationDeg, spec.rotationCenterMm));
+  }
   const safe = cutting.safeZMm;
   const lines: string[] = [
     `(Envisix CNC - ${spec.name.replace(/[()]/g, '')})`,
@@ -1018,12 +1020,15 @@ export function generateJob(input: MachiningSpecInput): CamResult {
   };
 }
 
-/** Turns a path about X0 Y0 (angle correction for a workpiece that lies askew). */
-function rotatePath(path: CutPath, deg: number): CutPath {
+/** Turns a path about `center` (angle correction for a workpiece that lies askew). */
+function rotatePath(path: CutPath, deg: number, [cx0, cy0]: Point2 = [0, 0]): CutPath {
   const a = (deg * Math.PI) / 180;
   const c = Math.cos(a);
   const s = Math.sin(a);
-  const turn = ([x, y]: Point2): Point2 => [x * c - y * s, x * s + y * c];
+  const turn = ([x, y]: Point2): Point2 => [
+    cx0 + (x - cx0) * c - (y - cy0) * s,
+    cy0 + (x - cx0) * s + (y - cy0) * c,
+  ];
   return {
     ...path,
     points: path.points.map(turn),

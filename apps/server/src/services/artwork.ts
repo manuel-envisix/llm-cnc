@@ -87,8 +87,10 @@ export interface StagedArtwork {
   rampMm?: number | null;
   /** Plunge angle of the ramp (Estlcam); above 0 it replaces `rampMm`. */
   rampAngleDeg?: number | null;
-  /** Angle correction: the job turns about X0 Y0 by this angle (counter-clockwise positive). */
+  /** Angle correction: the job turns about `rotationCenterMm` by this angle (counter-clockwise positive). */
   rotationDeg?: number | null;
+  /** Pivot of the angle correction in work coordinates (mm); null = X0 Y0. */
+  rotationCenterMm?: [number, number] | null;
   /** Circles as G2/G3 arcs (CAM-08). */
   arcs?: boolean | null;
   /** Straight approach before a closed contour (mm); 0 or null plunges on the line. */
@@ -516,6 +518,7 @@ export class ArtworkService {
       rampMm?: number | undefined;
       rampAngleDeg?: number | undefined;
       rotationDeg?: number | undefined;
+      rotationCenterMm?: [number, number] | null | undefined;
       arcs?: boolean | undefined;
       leadInMm?: number | undefined;
       startPoints?: Record<string, [number, number][]> | undefined;
@@ -552,6 +555,10 @@ export class ArtworkService {
     if (change.rampMm !== undefined) item.rampMm = change.rampMm;
     if (change.rampAngleDeg !== undefined) item.rampAngleDeg = change.rampAngleDeg;
     if (change.rotationDeg !== undefined) item.rotationDeg = change.rotationDeg || null;
+    if (change.rotationCenterMm !== undefined) {
+      const c = change.rotationCenterMm;
+      item.rotationCenterMm = c && (c[0] !== 0 || c[1] !== 0) ? c : null;
+    }
     if (change.arcs !== undefined) item.arcs = change.arcs;
     if (change.leadInMm !== undefined) item.leadInMm = change.leadInMm;
     if (change.startPoints !== undefined) {
@@ -994,8 +1001,10 @@ export class ArtworkService {
       direction: item.direction ?? 'as-drawn',
       rampMm: item.rampMm ?? 0,
       rampAngleDeg: item.rampAngleDeg ?? 0,
-      /** Angle correction of the job about X0 Y0 (degrees, counter-clockwise positive). */
+      /** Angle correction of the job about `rotationCenterMm` (degrees, counter-clockwise positive). */
       rotationDeg: item.rotationDeg ?? 0,
+      /** Pivot of the angle correction, work coordinates (mm). */
+      rotationCenterMm: item.rotationCenterMm ?? [0, 0],
       arcs: item.arcs ?? false,
       leadInMm: item.leadInMm ?? 0,
       startPoints: item.startPoints ?? {},
@@ -1187,6 +1196,7 @@ export class ArtworkService {
           : item.name,
       stock,
       rotationDeg: item.rotationDeg ?? 0,
+      rotationCenterMm: item.rotationCenterMm ?? [0, 0],
       tool: { id: tool.id, name: tool.name, ...at },
       cutting: {
         ...cutting,

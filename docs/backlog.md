@@ -304,9 +304,11 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Acceptance: a drawing wider than the X travel becomes tile jobs that each pass validation, with
   the stock move and the new zero as operator steps.
 
-### B-37 Angle correction about a chosen point
+### B-37 Angle correction about a chosen point — done
 - `rotationDeg` turns the job about X0 Y0 today. The operator picks another pivot.
-- Acceptance: a job turned about a chosen point keeps that point fixed, from the page and the chat.
+- `rotationCenterMm` on `update_artwork`; the Job dialog has the pivot fields and "Tool position".
+- Acceptance: a job turned about a chosen point keeps that point fixed, from the page and the chat
+  (`packages/cam/src/contour-objects.test.ts`).
 
 ### B-38 The chat shows the real model and the approval text
 - The model picker names the provider that answers, and the approval card shows `approvalLabel`

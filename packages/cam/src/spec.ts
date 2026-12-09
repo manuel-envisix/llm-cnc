@@ -251,6 +251,8 @@ export const MachiningSpecSchema = z.object({
    * checks run before the turn, in the workpiece's own coordinates.
    */
   rotationDeg: z.number().min(-45).max(45).default(0),
+  /** The point the angle correction turns about, in work coordinates (mm); X0 Y0 by default. */
+  rotationCenterMm: z.tuple([z.number(), z.number()]).default([0, 0]),
   tool: z.object({
     id: z.string().optional(),
     name: z.string().optional(),

@@ -746,7 +746,14 @@ export const ACTIONS = {
         .max(45)
         .optional()
         .describe(
-          'Angle correction (Estlcam Winkelkorrektur): the job turns about X0 Y0 by this angle, counter-clockwise positive, for a board that lies askew. Measure it by touching the front edge at two X positions (get_machine_position each time): angle = atan2(y2 − y1, x2 − x1). 0 turns it off.',
+          'Angle correction (Estlcam Winkelkorrektur): the job turns about rotationCenterMm (X0 Y0 unless set) by this angle, counter-clockwise positive, for a board that lies askew. Measure it by touching the front edge at two X positions (get_machine_position each time): angle = atan2(y2 − y1, x2 − x1). 0 turns it off.',
+        ),
+      rotationCenterMm: z
+        .tuple([z.number().min(-2000).max(2000), z.number().min(-2000).max(2000)])
+        .nullable()
+        .optional()
+        .describe(
+          'Pivot of the angle correction in work coordinates [x, y] (mm), e.g. the first touched point on the edge. null or [0, 0] turns about X0 Y0.',
         ),
       rampAngleDeg: z
         .number()

@@ -287,6 +287,22 @@ describe('angle correction (Estlcam Winkelkorrektur)', () => {
   it('keeps the stock check in the workpiece coordinates', () => {
     expect(generateJob(spec(30)).diagnostics.some((d) => d.code === 'OUTSIDE_STOCK')).toBe(false);
   });
+
+  it('turns about a chosen point, which stays in place (B-37)', () => {
+    const plain = generateJob(spec(0));
+    const turned = generateJob({ ...spec(30), rotationCenterMm: [10, 5] });
+    expect(turned.ok).toBe(true);
+    const a = xy(plain.gcode);
+    const b = xy(turned.gcode);
+    const c = Math.cos(Math.PI / 6);
+    const s = Math.sin(Math.PI / 6);
+    a.forEach(([x, y], i) => {
+      // The program ends above X0 Y0, the work zero, in both.
+      if (x === 0 && y === 0 && i === a.length - 1) return;
+      expect(b[i]![0]).toBeCloseTo(10 + (x - 10) * c - (y - 5) * s, 1);
+      expect(b[i]![1]).toBeCloseTo(5 + (x - 10) * s + (y - 5) * c, 1);
+    });
+  });
 });
 
 describe('text (Estlcam Text, text along a line)', () => {

@@ -116,6 +116,7 @@ export interface Artwork {
   /** Plunge angle of the ramp; above 0 it replaces the ramp length. */
   rampAngleDeg?: number;
   rotationDeg?: number;
+  rotationCenterMm?: [number, number];
   arcs: boolean;
   leadInMm: number;
   startPoints: Record<string, [number, number][]>;
