@@ -1026,6 +1026,31 @@ export interface TabMark {
   region: number;
   x: number;
   y: number;
+  /**
+   * The material the tab keeps, along the tool path: the tool rises over tab length plus tool
+   * diameter, and the tool radius at each end still cuts, so this stretch is the tab length.
+   * Drawn with the tool width, it shows the bridge in the groove.
+   */
+  path: Pt[];
+}
+
+/** The first `length` millimetres of a polyline. */
+function polylinePrefix(points: Pt[], length: number): Pt[] {
+  const out: Pt[] = [points[0]!];
+  let walked = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!;
+    const b = points[i]!;
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (walked + d >= length) {
+      const t = d > 0 ? (length - walked) / d : 0;
+      out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+      return out;
+    }
+    out.push(b);
+    walked += d;
+  }
+  return out;
 }
 
 /**
@@ -1061,7 +1086,8 @@ export function artworkTabMarks(
       )) {
         const length = pathLength(loop);
         const [x, y] = pointAtLength(loop, ((a + b) / 2) % length);
-        marks.push({ region: region.index, x, y });
+        const path = polylinePrefix(loopFrom(loop, a + r), Math.max(0.1, b - a - 2 * r));
+        marks.push({ region: region.index, x, y, path });
       }
     }
   }

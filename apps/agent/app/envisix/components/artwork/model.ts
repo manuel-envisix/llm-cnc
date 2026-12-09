@@ -144,7 +144,8 @@ export interface Artwork {
   >;
   tabPoints: Record<string, [number, number][]>;
   /** Every tab (hand-placed and evenly spaced): centre on the tool path, drawing coordinates. */
-  tabMarks?: { region: number; x: number; y: number }[];
+  /** `path`: the bridge the tab keeps along the tool path, as long as the tab. */
+  tabMarks?: { region: number; x: number; y: number; path?: [number, number][] }[];
   depthRequired: boolean;
   shapeSettings?: Record<string, ShapeSettings>;
   /** Job overrides; null = the tool and material setting. */

@@ -386,6 +386,9 @@ export function CamCanvas({
               key={`tab-${i}-${t.x}-${t.y}`}
               x={t.x}
               y={t.y}
+              path={t.path}
+              groove={groove}
+              round={data.shapes[t.region]?.tabs?.round ?? data.tabs.round ?? false}
               widthMm={data.shapes[t.region]?.tabs?.widthMm ?? data.tabs.widthMm}
               heightMm={data.shapes[t.region]?.tabs?.heightMm ?? data.tabs.heightMm}
               editable={editTabs}
@@ -568,29 +571,37 @@ function ObjectPath({
 }
 
 /**
- * One tab where the toolpath leaves it standing. With the Tabs tool a click removes it and a
- * drag moves it (it follows the pointer and lands on the contour nearest to the drop).
+ * One tab where the toolpath leaves it standing: the bridge it keeps in the groove, as long as the
+ * set tab length and as wide as the tool, following the contour. Rounded and square tabs look the
+ * same from above; the tooltip names the form. With the Tabs tool a click removes it
+ * and a drag moves it (it follows the pointer and lands on the contour nearest to the drop).
  */
 function TabMark({
   x,
   y,
+  path,
+  groove,
   widthMm,
   heightMm,
+  round,
   editable,
   onRemove,
   onMove,
 }: {
   x: number;
   y: number;
+  path: [number, number][] | undefined;
+  groove: number;
   widthMm: number;
   heightMm: number;
+  round: boolean;
   editable: boolean;
   onRemove(): void;
   onMove(to: [number, number]): void;
 }) {
   const [drag, setDrag] = useState<{ x: number; y: number; moved: boolean } | null>(null);
   /** Pointer position in drawing millimetres (the mark sits in the Y-flipped group). */
-  const toDrawing = (e: ReactPointerEvent<SVGCircleElement>): [number, number] | null => {
+  const toDrawing = (e: ReactPointerEvent<SVGGElement>): [number, number] | null => {
     const g = e.currentTarget.parentElement as unknown as SVGGraphicsElement | null;
     const m = g?.getScreenCTM();
     if (!m) return null;
@@ -598,16 +609,13 @@ function TabMark({
     return [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100];
   };
   const at = drag ?? { x, y };
+  const width = Math.max(0.5, groove);
+  const band = !drag && path && path.length > 1;
+  const fill = drag ? 'oklch(0.8 0.16 75 / 0.5)' : 'oklch(0.8 0.16 75 / 0.75)';
+  const edge = editable ? 'oklch(0.55 0.2 27)' : 'oklch(0.45 0.12 60)';
   return (
-    <circle
+    <g
       data-testid="tab-mark"
-      cx={at.x}
-      cy={at.y}
-      r={Math.max(1, widthMm / 2)}
-      fill={drag ? 'oklch(0.8 0.16 75 / 0.5)' : 'oklch(0.8 0.16 75 / 0.85)'}
-      stroke={editable ? 'oklch(0.55 0.2 27)' : 'oklch(0.45 0.12 60)'}
-      strokeWidth={editable ? 2 : 1}
-      vectorEffect="non-scaling-stroke"
       pointerEvents={editable ? 'all' : 'none'}
       className={editable ? 'cursor-move' : undefined}
       onClick={(e) => e.stopPropagation()}
@@ -633,10 +641,42 @@ function TabMark({
         else onRemove();
       }}
     >
-      <title>{`Tab: ${fmt(widthMm)} mm long, ${fmt(heightMm)} mm high${
+      <title>{`Tab: ${fmt(widthMm)} mm long, ${fmt(heightMm)} mm high, ${round ? 'rounded' : 'square'}${
         editable ? '. Click to remove, drag to move.' : ''
       }`}</title>
-    </circle>
+      {band ? (
+        <>
+          {/* Outline first: a slightly wider band in the edge colour. */}
+          <path
+            d={`M ${path.map(([px, py]) => `${px} ${py}`).join(' L ')}`}
+            fill="none"
+            stroke={edge}
+            strokeWidth={width + 0.3}
+            strokeLinecap="butt"
+            strokeLinejoin="round"
+          />
+          <path
+            data-testid="tab-band"
+            d={`M ${path.map(([px, py]) => `${px} ${py}`).join(' L ')}`}
+            fill="none"
+            stroke={fill}
+            strokeWidth={width}
+            strokeLinecap="butt"
+            strokeLinejoin="round"
+          />
+        </>
+      ) : (
+        <circle
+          cx={at.x}
+          cy={at.y}
+          r={Math.max(1, (widthMm + groove) / 2)}
+          fill={fill}
+          stroke={edge}
+          strokeWidth={editable ? 2 : 1}
+          vectorEffect="non-scaling-stroke"
+        />
+      )}
+    </g>
   );
 }
 

@@ -1001,7 +1001,12 @@ export class ArtworkService {
         regionTabs: ownTabs,
         tabPoints: (item.tabPoints ?? {}) as Record<number, [number, number][]>,
         startPoints: (item.startPoints ?? {}) as Record<number, [number, number][]>,
-      }).map((t) => ({ region: t.region, x: r2(t.x), y: r2(t.y) })),
+      }).map((t) => ({
+        region: t.region,
+        x: r2(t.x),
+        y: r2(t.y),
+        path: t.path.map(([x, y]) => [r2(x), r2(y)] as [number, number]),
+      })),
       copies: item.copies ?? [],
       texts: item.texts ?? [],
       layout: item.layout ?? {},
