@@ -65,6 +65,9 @@ const offlineEnv = hasProviderKey
   : {
       OPENAI_BASE_URL: `http://127.0.0.1:${SERVER_PORT}/api/offline-llm/v1`,
       OPENAI_API_KEY: token,
+      // The chat names the model that answers (patches/@agent-native__core*.patch). Only the
+      // OpenAI engine's default: another engine chosen in Settings keeps its own model.
+      AGENT_NATIVE_OPENAI_DEFAULT_MODEL: 'envisix-offline',
     };
 
 const agentDir = join(root, 'apps', 'agent');

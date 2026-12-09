@@ -1,0 +1,57 @@
+diff --git a/dist/agent/model-config.js b/dist/agent/model-config.js
+index 0e059299208e752d8a8409539a471ae834fb6f04..03bd470ef0cce8bdcec8a8e7ff85202dd5785242 100644
+--- a/dist/agent/model-config.js
++++ b/dist/agent/model-config.js
+@@ -246,9 +246,10 @@ const ANTHROPIC_DEFAULT_MODEL_ID = CLAUDE_SONNET_MODEL_ID;
+ function openRouterModelId(provider, model) {
+     return `${provider}/${model}`;
+ }
+-const FRAMEWORK_DEFAULT_OPENAI_MODEL = "gpt-6-luna";
++// Envisix patch: an OpenAI-compatible endpoint with its own model (the offline planner) names it.
++const FRAMEWORK_DEFAULT_OPENAI_MODEL = (typeof process !== "undefined" && process.env?.AGENT_NATIVE_OPENAI_DEFAULT_MODEL?.trim()) || "gpt-6-luna";
+ const FRAMEWORK_DEFAULT_BUILDER_MODEL = "gpt-6-luna";
+-const FRAMEWORK_DEFAULT_OPENROUTER_MODEL = openRouterModelId("openai", FRAMEWORK_DEFAULT_OPENAI_MODEL);
++const FRAMEWORK_DEFAULT_OPENROUTER_MODEL = openRouterModelId("openai", "gpt-6-luna");
+ export const AGENT_MODEL_CONFIG = {
+     builder: {
+         defaultModel: FRAMEWORK_DEFAULT_BUILDER_MODEL,
+diff --git a/dist/agent/thread-data-builder.js b/dist/agent/thread-data-builder.js
+index 6a4c86d5f590f8f1372935d3746fcdf5ace7b512..204d435be4a5f5dde91a6cba7f9b64c77860e405 100644
+--- a/dist/agent/thread-data-builder.js
++++ b/dist/agent/thread-data-builder.js
+@@ -281,6 +281,11 @@ export function buildAssistantMessage(events, runId, options = {}) {
+                     part.approval = {
+                         approvalKey: historyKey,
+                         ...(event.askId ? { askId: event.askId } : {}),
++                        ...(typeof event.label === "string" &&
++                            event.label &&
++                            event.omitFromPersistedHistory !== true
++                            ? { label: event.label }
++                            : {}),
+                         ...(event.allowPersistentApproval === false
+                             ? { allowPersistentApproval: false }
+                             : {}),
+diff --git a/dist/client/chat/runtime.js b/dist/client/chat/runtime.js
+index c120eafd516a902b3f8d1d143fb9a42a7122f829..a87cae1bd7fd22a4d370835c0435cb739ddb9f73 100644
+--- a/dist/client/chat/runtime.js
++++ b/dist/client/chat/runtime.js
+@@ -2954,6 +2954,7 @@ function mapAgentNativeEvent(raw, input) {
+                 part.approval = {
+                     approvalKey,
+                     ...(ev.askId ? { askId: ev.askId } : {}),
++                    ...(typeof ev.label === "string" && ev.label ? { label: ev.label } : {}),
+                     ...(ev.allowPersistentApproval === false
+                         ? { allowPersistentApproval: false }
+                         : {}),
+diff --git a/dist/client/sse-event-processor.js b/dist/client/sse-event-processor.js
+index d5ac5bd92ae5f7a8f158da43d2411198fb9f70e8..de157576f268045171a8040a0af18787b348d46a 100644
+--- a/dist/client/sse-event-processor.js
++++ b/dist/client/sse-event-processor.js
+@@ -1450,6 +1450,7 @@ export function processEvent(ev, content, toolCallCounter, tabId, state, context
+                     part.approval = {
+                         approvalKey,
+                         ...(ev.askId ? { askId: ev.askId } : {}),
++                        ...(typeof ev.label === "string" && ev.label ? { label: ev.label } : {}),
+                         ...(ev.allowPersistentApproval === false
+                             ? { allowPersistentApproval: false }
+                             : {}),
