@@ -19,7 +19,7 @@ B-40); decisions moved to the ADRs, `docs/architecture.md` and `docs/hardware/`.
 | # | Item |
 |---|---|
 | V6 | Agent-Native stays on `core 0.235.0` and toolkit `0.231.0` with two patches (`patches/`, B-38). Version 0.239.0 (2026-12-08) moves the chat UI to another component library and still drops `approvalLabel` in the client. Before an update: check whether the patches are still needed, port them, and run the E2E tests. |
-| V7 | The framework's prompt composer logs "Maximum update depth exceeded" while the JONAS test types the prompt into the chat sidebar (tiptap `onUpdate` in `PromptComposer`, dev server log of `e2e/jonas.spec.ts`). The test passes and the chat works. Not updated in B-38 (see V6); check again with the next Agent-Native update. |
+| V7 | The framework's prompt composer logs "Maximum update depth exceeded" while the JONAS test types the prompt into the chat sidebar. Checked 2026-12-09 on Agent-Native 0.235 with toolkit 0.231: the loop starts in `onUpdate` of `dist/composer/TiptapComposer.js`, which sets React state on every editor transaction. It appears with `pressSequentially` and not with `fill`, and not when a person types in the browser. The chat still works. Separately, `e2e/jonas.spec.ts` fails in 5 of 6 runs, on `main` as well: after the click on "Jobs" the URL is `/jobs` but the page still shows Prepare, so "Job details" never appears. The fail happens with and without the composer loop. Check again with the next Agent-Native update. |
 
 ## Simulation
 
