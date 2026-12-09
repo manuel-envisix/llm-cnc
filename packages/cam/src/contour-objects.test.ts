@@ -112,6 +112,109 @@ describe('start depth (Estlcam Starttiefe)', () => {
   });
 });
 
+describe('cleared depth: no passes in the air over a pocket (B-35)', () => {
+  // A 40 × 40 pocket, 6 mm deep, cleared whole (outline only), and its 10 × 10 inner contour as
+  // an object of its own, as in the tutorial.
+  const drawing = svg(`<path d="M0,0 H40 V40 H0 Z M15,15 H25 V25 H15 Z"/>`);
+  const geo = layoutGeometry(artworkGeometry(drawing, 40), [{ shape: 0, loop: 1 }], {});
+  const opts = (inner: 'pocket' | 'outline' | 'drill') => ({
+    ...base,
+    depthPerPassMm: 2,
+    modes: ['pocket' as const, inner],
+    regionDepthMm: { 0: 6, 1: 10 },
+    outerOnly: [0],
+  });
+  const innerPaths = (paths: { points: [number, number][] }[]) =>
+    paths.filter((p) => p.points.every(([x, y]) => x > 15 && x < 25 && y > 15 && y < 25));
+
+  it('starts a pocket inside a pocket at its floor and drops the rings above it', () => {
+    const { paths } = artworkToolpaths(geo, opts('pocket'));
+    const inner = innerPaths(paths).filter((p) => (p as { startDepthMm?: number }).startDepthMm);
+    expect(inner.length).toBeGreaterThan(0);
+    for (const p of inner) {
+      expect((p as { startDepthMm?: number }).startDepthMm).toBe(6);
+      expect((p as { depthMm: number }).depthMm).toBeGreaterThan(6);
+    }
+    // No ring of the inner pocket at 2, 4 or 6 mm is left: the outer pocket has its rings there.
+    const shallowInner = paths.filter(
+      (p) =>
+        p.depthMm <= 6 && p.points.every(([x, y]) => x > 16.4 && x < 23.6 && y > 16.4 && y < 23.6),
+    );
+    const outerRings = artworkToolpaths(geo, {
+      ...opts('pocket'),
+      modes: ['pocket', 'skip'],
+    }).paths;
+    const shallowAlone = outerRings.filter(
+      (p) =>
+        p.depthMm <= 6 && p.points.every(([x, y]) => x > 16.4 && x < 23.6 && y > 16.4 && y < 23.6),
+    );
+    expect(shallowInner.length).toBe(shallowAlone.length);
+  });
+
+  it('starts a contour and a drilled hole inside a pocket at the floor', () => {
+    const contour = artworkToolpaths(geo, opts('outline')).paths.find(
+      (p) => p.closed && !p.singlePass,
+    )!;
+    expect(contour.startDepthMm).toBe(6);
+    expect(contour.depthMm).toBe(10);
+    const drill = artworkToolpaths(geo, opts('drill')).paths.find((p) => p.drill)!;
+    expect(drill.startDepthMm).toBe(6);
+  });
+
+  it('keeps the full depth over a standing block or when the pocket comes later', () => {
+    // With its hole, the pocket leaves the 10 × 10 block standing: the contour around it starts
+    // at the top.
+    const standing = artworkToolpaths(geo, { ...opts('outline'), outerOnly: [] }).paths.find(
+      (p) => p.closed && !p.singlePass,
+    )!;
+    expect(standing.startDepthMm).toBeUndefined();
+    // The inner contour as shape 0 and the pocket as shape 1: the contour is cut first.
+    const swapped = layoutGeometry(
+      artworkGeometry(
+        svg(rect(15, 15, 10, 10), `<path d="M0,0 H40 V40 H0 Z M15,15 H25 V25 H15 Z"/>`),
+        40,
+      ),
+      [],
+      {},
+    );
+    const first = artworkToolpaths(swapped, {
+      ...base,
+      depthPerPassMm: 2,
+      modes: ['outline', 'pocket'],
+      regionDepthMm: { 0: 10, 1: 6 },
+      outerOnly: [1],
+    }).paths.find((p) => p.closed && !p.singlePass)!;
+    expect(first.startDepthMm).toBeUndefined();
+  });
+
+  it('rapids down to 1 mm above the floor in the G-code', () => {
+    const spec: MachiningSpecInput = {
+      version: 1,
+      name: 'cleared',
+      stock: { widthMm: 60, depthMm: 60, thicknessMm: 19, material: 'MDF' },
+      tool: { id: 't', name: 't', ...flat3 },
+      cutting: { feedRateMmPerMin: 500, plungeRateMmPerMin: 200, depthPerPassMm: 2, safeZMm: 5 },
+      operations: [
+        {
+          type: 'engrave-artwork',
+          svg: drawing,
+          widthMm: 40,
+          depthMm: 6,
+          regionModes: ['pocket', 'outline'],
+          regionDepthMm: { '0': 6, '1': 10 },
+          copies: [{ shape: 0, loop: 1 }],
+          outerOnly: [0],
+        },
+      ],
+    };
+    const job = generateJob(spec);
+    expect(job.ok, JSON.stringify(job.diagnostics)).toBe(true);
+    const at = job.gcode.indexOf('G0 Z-5');
+    expect(at).toBeGreaterThan(0);
+    expect(job.gcode[at + 1]).toMatch(/^G1 Z-6 /);
+  });
+});
+
 describe('negative finishing allowance', () => {
   const geo = artworkGeometry(svg(rect(0, 0, 20, 20)), 20);
   const run = (mode: 'pocket' | 'part', finishMm: number) =>

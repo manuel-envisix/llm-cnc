@@ -791,6 +791,16 @@ export function generateJob(input: MachiningSpecInput): CamResult {
       rapidLength += dist(cursor, start) + 2 * safe;
       lines.push(`G0 X${fmt(start[0])} Y${fmt(start[1])}`);
       lines.push(`G0 Z${fmt(Math.min(1, safe))}`);
+      if (from > 0 && !path.drill) {
+        // Above the start depth the material is gone (a pocket cut before, or the operator's
+        // start depth): rapid to 1 mm above it, then down to it at the plunge feed.
+        if (from > 1) {
+          lines.push(`G0 Z${fmt(-(from - 1))}`);
+          rapidLength += from - 1;
+        }
+        lines.push(`G1 Z${fmt(-from)} F${fmt(cutting.plungeRateMmPerMin)}`);
+        plungeLength += Math.min(from, 1) + Math.min(1, safe);
+      }
     }
     let previousDepth = previous ? previous.depthMm : from;
     const rampOn = cutting.rampMm > 0 || cutting.rampAngleDeg > 0;

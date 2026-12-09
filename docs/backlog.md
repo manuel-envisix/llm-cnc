@@ -289,13 +289,14 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   along its line.
 - Acceptance: an open drawn contour becomes an engraved line in the job, from the page and the chat.
 
-### B-35 Shorter rapid moves, no air cuts over cleared areas
+### B-35 Shorter rapid moves, no air cuts over cleared areas — done
 - Order the contours so the rapid way is no longer than Estlcam's for the Spielfiguren (1032 mm,
   Envisix 1249 mm on 2026-12-08). Use `estlcam_rea/machining-order.md`.
 - A contour inside an area that a pocket or the surround of an island already cleared starts its
   passes at the cleared depth, not at Z0.
-- Acceptance: rapid length of the Spielfiguren job at or below Estlcam's; a hole inside a pocket
-  has no pass above the pocket floor.
+- Acceptance: rapid length of the Spielfiguren job at or below Estlcam's (1013 mm against 1032 mm,
+  `packages/cam/src/part-order.test.ts`); a contour, hole or pocket inside a pocket has no pass
+  above the pocket floor (`packages/cam/src/contour-objects.test.ts`).
 
 ### B-36 Tiling of jobs larger than the machine
 - Estlcam's Kacheln: split a job into tiles that are cut one after another. Between tiles the

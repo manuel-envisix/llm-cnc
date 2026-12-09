@@ -179,3 +179,16 @@ The rest of the tutorial, built after that:
   version of a drawing (`replaceArtworkId`) keeps the settings of shapes and lines in the same
   place with the same size, within 2 %.
 - Number fields calculate (`19-10,5`).
+
+## Amendment 2026-12-09: answers to the open questions
+
+- Shorter rapid way (B-35): without a hand-set order, parts and cut-outs go along the nearest
+  next shape, inner shapes still first. The Spielfiguren job has 1013 mm of rapid moves, Estlcam
+  1032 mm (open question E7, closed).
+- No air cuts (B-35): a path inside a pocket cut before it starts at the pocket floor. Every tool
+  centre point must keep a tool radius from the pocket's loops, holes and islands. Only pockets
+  cut earlier count: through cuts come after all pockets, other shapes after pockets with a lower
+  index. The tool rapids to 1 mm above the floor and goes down at the plunge feed; the same holds
+  for the operator's start depth.
+- Tabs are drawn as the bridge they keep: as long as the tab, as wide as the tool, along the
+  tool path.

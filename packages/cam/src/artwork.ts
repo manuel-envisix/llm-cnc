@@ -770,7 +770,11 @@ export function artworkToolpaths(
   // Start depth (Estlcam "Starttiefe"): the paths of a shape added since `mark` begin that deep.
   let mark = paths.length;
   let startDepth = 0;
+  /** The shape every path belongs to, for the cleared depth below. */
+  const owner = new Map<ArtworkPath, { region: ArtworkRegion; mode: RegionMode }>();
+  let current: { region: ArtworkRegion; mode: RegionMode } | null = null;
   const lowerSince = () => {
+    if (current) for (const p of paths.slice(mark)) owner.set(p, current);
     if (startDepth <= 0) return;
     for (const p of paths.slice(mark)) {
       p.depthMm += startDepth;
@@ -779,6 +783,9 @@ export function artworkToolpaths(
     }
   };
   const outerOnly = new Set(options.outerOnly ?? []);
+  const partOptions = options.partOrder?.length
+    ? options
+    : { ...options, partOrder: shortestPartOrder(geometry, options) };
   for (const drawn of geometry.regions) {
     lowerSince();
     mark = paths.length;
@@ -788,6 +795,7 @@ export function artworkToolpaths(
         ? { ...drawn, loops: drawn.loops.slice(0, 1) }
         : drawn;
     const region = oversized(outline, mode, oversizeFor(outline, options));
+    current = { region, mode };
     startDepth =
       THROUGH_MODES.includes(mode) || vbit
         ? 0
@@ -798,7 +806,7 @@ export function artworkToolpaths(
     // An island is not cut; it stays standing inside the pocket around it (Estlcam "Insel").
     if (mode === 'skip' || mode === 'island') continue;
     if (THROUGH_MODES.includes(mode)) {
-      cutOut(region, mode, options, paths, diagnostics);
+      cutOut(region, mode, partOptions, paths, diagnostics);
       continue;
     }
     if (mode === 'drill') {
@@ -957,6 +965,7 @@ export function artworkToolpaths(
     }
   }
   lowerSince();
+  if (!vbit) skipClearedDepth(paths, owner, islands, r);
   // Lead-in points: the contour of the shape whose start lies nearest to the point takes it; it
   // starts at the point of the contour nearest to the lead-in point unless a start was chosen.
   for (const [key, points] of Object.entries(options.leadPoints ?? {})) {
@@ -984,6 +993,107 @@ export function artworkToolpaths(
     pick.leadFrom = [at[0], at[1]];
   }
   return { paths, diagnostics };
+}
+
+/**
+ * Without a hand-set order, parts and cut-outs are cut along the shortest way (B-35): shapes
+ * inside other shapes first, as before, and within each nesting level always the nearest next
+ * shape from where the tool stands. A closed contour starts at its point nearest to the tool, and
+ * the tool ends there again.
+ */
+function shortestPartOrder(geometry: ArtworkGeometry, options: ArtworkCutOptions): number[] {
+  const through = geometry.regions.filter((r) =>
+    THROUGH_MODES.includes(options.modes[r.index] ?? options.defaultMode),
+  );
+  const levels = [...new Set(through.map((r) => r.insideDepth ?? 0))].sort((a, b) => b - a);
+  const order: number[] = [];
+  let cursor: Pt = [0, 0];
+  const nearest = (r: ArtworkRegion): { d: number; at: Pt } => {
+    let best = { d: Infinity, at: cursor };
+    for (const p of r.loops[0] ?? []) {
+      const d = Math.hypot(p[0] - cursor[0], p[1] - cursor[1]);
+      if (d < best.d) best = { d, at: p };
+    }
+    return best;
+  };
+  for (const level of levels) {
+    const left = through.filter((r) => (r.insideDepth ?? 0) === level);
+    while (left.length) {
+      let pick = 0;
+      let best = nearest(left[0]!);
+      for (let i = 1; i < left.length; i++) {
+        const n = nearest(left[i]!);
+        if (n.d < best.d) [pick, best] = [i, n];
+      }
+      order.push(left.splice(pick, 1)[0]!.index);
+      cursor = best.at;
+    }
+  }
+  return order;
+}
+
+/**
+ * Paths inside a pocket cut before them start at the pocket floor instead of the stock top: the
+ * material above is gone, so passes there would cut air (B-35). A path counts as inside when every
+ * tool centre point keeps a tool radius from the pocket's loops, its holes and its islands, so the
+ * tool only meets the cleared area above the floor. Only pockets cut earlier count: through cuts
+ * come after all pockets, other shapes after the pockets with a lower index.
+ */
+function skipClearedDepth(
+  paths: ArtworkPath[],
+  owner: Map<ArtworkPath, { region: ArtworkRegion; mode: RegionMode }>,
+  islands: ArtworkRegion[],
+  r: number,
+): void {
+  const pockets = new Map<number, { region: ArtworkRegion; floor: number; loops: Pt[][] }>();
+  for (const p of paths) {
+    const o = owner.get(p);
+    if (!o || o.mode !== 'pocket' || p.through) continue;
+    const known = pockets.get(o.region.index);
+    const outer = o.region.loops[0];
+    const loops = o.region.loops.concat(
+      islands
+        .filter((i) => outer && i.loops[0] && pointInPolygon(i.loops[0][0]!, outer))
+        .flatMap((i) => i.loops),
+    );
+    pockets.set(o.region.index, {
+      region: o.region,
+      floor: Math.max(known?.floor ?? 0, p.depthMm),
+      loops,
+    });
+  }
+  if (!pockets.size) return;
+  const inside = (pt: Pt, loops: Pt[][]) => {
+    if (loops.filter((loop) => pointInPolygon(pt, loop)).length % 2 !== 1) return false;
+    return loops.every((loop) =>
+      loop.every((a, i) => i === 0 || segmentDistance(pt, loop[i - 1]!, a) >= r - 1e-6),
+    );
+  };
+  const drop = new Set<ArtworkPath>();
+  for (const p of paths) {
+    const o = owner.get(p);
+    if (!o) continue;
+    const later = (pocket: ArtworkRegion) =>
+      THROUGH_MODES.includes(o.mode) || o.region.index > pocket.index;
+    let cleared = 0;
+    for (const pocket of pockets.values()) {
+      if (pocket.region.index === o.region.index || pocket.floor <= cleared) continue;
+      if (!later(pocket.region)) continue;
+      if (p.points.every((pt) => inside(pt, pocket.loops))) cleared = pocket.floor;
+    }
+    if (cleared <= (p.startDepthMm ?? 0) + 1e-9) continue;
+    if (p.depthMm <= cleared + 1e-9) {
+      drop.add(p);
+      continue;
+    }
+    p.startDepthMm = cleared;
+    if (p.rampFromMm !== undefined && p.rampFromMm < cleared) p.rampFromMm = cleared;
+  }
+  if (drop.size) {
+    const kept = paths.filter((p) => !drop.has(p));
+    paths.length = 0;
+    paths.push(...kept);
+  }
 }
 
 /**
