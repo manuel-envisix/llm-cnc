@@ -1129,6 +1129,13 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
 
     // jobs
     list_artworks: () => artwork.list(),
+    delete_artwork: ({ artworkId }) =>
+      artworkCall(() => {
+        artwork.remove(artworkId);
+        const current = artwork.current;
+        if (current) hub.publish({ type: 'artwork', artworkId: current });
+        return { deleted: artworkId, current };
+      }),
     open_artwork: ({ artworkId }) =>
       artworkCall(() => {
         const item = artwork.get(artworkId);

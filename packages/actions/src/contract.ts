@@ -671,9 +671,17 @@ export const ACTIONS = {
     name: 'list_artworks',
     title: 'Saved drawings',
     description:
-      'The drawings kept with their objects and settings (a project in Estlcam terms), newest use first. Each stays 30 days after its last use.',
+      'The drawings kept with their objects and settings (a project in Estlcam terms), newest use first. Every change is stored at once; a drawing stays until delete_artwork removes it.',
     safety: 'read',
     schema: z.object({}),
+  }),
+  delete_artwork: action({
+    name: 'delete_artwork',
+    title: 'Delete a saved drawing',
+    description:
+      'Delete a kept drawing with its objects and settings. Jobs made from it stay. Ask the operator first.',
+    safety: 'write',
+    schema: z.object({ artworkId: z.string().min(1) }),
   }),
   open_artwork: action({
     name: 'open_artwork',

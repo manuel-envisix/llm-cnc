@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ArtworkService } from './services/artwork.ts';
 import { harness } from './test-harness.ts';
 
 /**
@@ -290,5 +291,41 @@ describe('Estlcam tutorial workflow from the chat', () => {
     const opened = await h.act('open_artwork', { artworkId: id }, agent);
     expect(opened.json.name).toBe('Unterteil v2');
     expect((await h.act('get_artwork', {}, agent)).json.artworkId).toBe(id);
+
+    // B-33: delete removes a drawing; the drawing used last becomes the current one.
+    const del = await h.act('delete_artwork', { artworkId: id }, agent);
+    expect(del.status, JSON.stringify(del.json)).toBe(200);
+    const rest = (await h.act('list_artworks', {}, agent)).json as {
+      name: string;
+      current: boolean;
+    }[];
+    expect(rest).toEqual([expect.objectContaining({ name: 'Other', current: true })]);
+    expect((await h.act('delete_artwork', { artworkId: id }, agent)).status).toBe(404);
   }, 60_000);
+});
+
+describe('saved drawings (B-33)', () => {
+  it('keeps a drawing whose old 30-day expiry has passed', () => {
+    const day = 24 * 60 * 60_000;
+    const old = {
+      id: 'a',
+      name: 'Old',
+      svg: '<svg/>',
+      aspect: 1,
+      expiresAt: Date.now() - 400 * day,
+    };
+    let saved: unknown = null;
+    const service = new ArtworkService({
+      load: () => ({ items: [old as never], currentId: 'a' }),
+      save: (state) => {
+        saved = state;
+      },
+    });
+    expect(service.list()).toEqual([expect.objectContaining({ artworkId: 'a', current: true })]);
+    expect(service.get('a').name).toBe('Old');
+    service.save();
+    expect(
+      (saved as { items: { usedAt: number; expiresAt?: number }[] }).items[0],
+    ).not.toHaveProperty('expiresAt');
+  });
 });

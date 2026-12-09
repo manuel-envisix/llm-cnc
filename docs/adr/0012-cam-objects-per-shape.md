@@ -174,7 +174,8 @@ The rest of the tutorial, built after that:
 - Text (`texts`): stroke-font text at a point and angle, or along an open line of the drawing.
   The strokes become open lines after the lines of the drawing. A QR code is imported as an
   image and traced like any logo.
-- Saved drawings (`list_artworks`, `open_artwork`) are kept 30 days after their last use. A new
+- Saved drawings (`list_artworks`, `open_artwork`, `delete_artwork`) stay in the database until the
+  operator deletes them; every change is stored at once (B-33). A new
   version of a drawing (`replaceArtworkId`) keeps the settings of shapes and lines in the same
   place with the same size, within 2 %.
 - Number fields calculate (`19-10,5`).

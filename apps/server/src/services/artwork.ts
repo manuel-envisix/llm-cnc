@@ -64,7 +64,8 @@ export interface StagedArtwork {
   /** Traced outlines in source pixels. */
   svg: string;
   aspect: number;
-  expiresAt: number;
+  /** Last use (ms). Drawings stay until the operator deletes them (B-33). */
+  usedAt: number;
   /** Mode per shape; null until the operator or agent chooses (tool-dependent default). */
   modes: RegionMode[] | null;
   depthMm: number | null;
@@ -152,10 +153,6 @@ export class ArtworkError extends Error {
   }
 }
 
-/** Unused drawings stay 30 days (a project in Estlcam terms); every use extends that. */
-const TTL_MS = 30 * 24 * 60 * 60_000;
-const MAX_ITEMS = 32;
-
 export function artworkTool(tool: ToolRecord): ArtworkTool {
   return {
     type: tool.type as ArtworkTool['type'],
@@ -185,8 +182,14 @@ export class ArtworkService {
 
   constructor(private readonly persistence?: ArtworkPersistence) {
     const saved = persistence?.load();
-    const now = Date.now();
-    for (const item of saved?.items ?? []) if (item.expiresAt > now) this.items.set(item.id, item);
+    for (const raw of saved?.items ?? []) {
+      // Drawings saved before B-33 carry `expiresAt` (last use + 30 days) instead of `usedAt`.
+      const old = raw as StagedArtwork & { expiresAt?: number };
+      const usedAt =
+        old.usedAt ?? (old.expiresAt ? old.expiresAt - 30 * 24 * 60 * 60_000 : Date.now());
+      delete old.expiresAt;
+      this.items.set(raw.id, { ...old, usedAt });
+    }
     this.currentId = saved?.currentId ?? null;
   }
 
@@ -215,14 +218,12 @@ export class ArtworkService {
     options: { source?: 'image' | 'dxf'; nativeWidthMm?: number } = {},
   ): StagedArtwork {
     const now = Date.now();
-    for (const [id, entry] of this.items) if (entry.expiresAt <= now) this.items.delete(id);
-    if (this.items.size >= MAX_ITEMS) this.items.delete(this.items.keys().next().value!);
     const item: StagedArtwork = {
       id: randomUUID(),
       name,
       svg: outline.svg,
       aspect: outline.height > 0 ? outline.width / outline.height : 1,
-      expiresAt: now + TTL_MS,
+      usedAt: now,
       modes: null,
       depthMm: null,
       widthMm: null,
@@ -268,18 +269,31 @@ export class ArtworkService {
 
   /** The kept drawings, newest use first. */
   list() {
-    const now = Date.now();
     return [...this.items.values()]
-      .filter((i) => i.expiresAt > now)
-      .sort((a, b) => b.expiresAt - a.expiresAt)
+      .sort((a, b) => b.usedAt - a.usedAt)
       .map((i) => ({
         artworkId: i.id,
         name: i.name,
         source: i.source ?? 'image',
         jobId: i.jobId,
         current: i.id === this.currentId,
-        keptUntil: new Date(i.expiresAt).toISOString(),
+        usedAt: new Date(i.usedAt).toISOString(),
       }));
+  }
+
+  /** Deletes a drawing for good. A job made from it keeps its own G-code and context. */
+  remove(id: string): void {
+    if (!this.items.delete(id)) {
+      throw new ArtworkError('ARTWORK_UNAVAILABLE', 'No drawing with this id.', 404);
+    }
+    if (this.currentId === id) {
+      // The page opens the drawing used last instead.
+      const next = [...this.items.values()].sort((a, b) => b.usedAt - a.usedAt)[0];
+      this.currentId = next?.id ?? null;
+    }
+    this.cache = null;
+    this.drawing = null;
+    this.save();
   }
 
   get current(): string | null {
@@ -288,14 +302,14 @@ export class ArtworkService {
 
   get(id?: string): StagedArtwork {
     const item = this.items.get(id ?? this.currentId ?? '');
-    if (!item || item.expiresAt <= Date.now()) {
+    if (!item) {
       throw new ArtworkError(
         'ARTWORK_UNAVAILABLE',
         'No artwork staged. Paste or attach the image in the chat again.',
         404,
       );
     }
-    item.expiresAt = Date.now() + TTL_MS;
+    item.usedAt = Date.now();
     this.currentId = item.id;
     return item;
   }

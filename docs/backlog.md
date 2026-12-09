@@ -277,11 +277,12 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   `apps/agent/app/envisix/lib/calc.test.ts`).
 - Saved drawings move to B-33 (kept in the database without expiry).
 
-### B-33 Drawings stay in the database
+### B-33 Drawings stay in the database — done
 - The operator decided on 2026-12-09: every drawing and its CAM settings stay in the database
   without expiry and without a save or load step. This replaces the 30-day expiry.
-- Acceptance: a drawing is still listed after a restart and after 31 days; every edit is stored
-  at once.
+  `delete_artwork` removes one; the page has a delete button next to the saved drawings.
+- Acceptance: a drawing past its old expiry still loads; every edit is stored at once; delete
+  opens the drawing used last (`apps/server/src/tutorial-workflow.test.ts`).
 
 ### B-34 Open manual engraving
 - Estlcam's checkmark for Engraving and Carve: a contour drawn by hand stays open and is engraved
