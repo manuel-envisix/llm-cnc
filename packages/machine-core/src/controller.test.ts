@@ -79,6 +79,20 @@ describe('MachineController: connection and state', () => {
     expect(t.controller.isReady()).toBe(true);
   });
 
+  it('puts the zero a tool radius past the touched edge (touching off by hand)', async () => {
+    const t = setup();
+    await t.run(t.controller.connect(t.ctx));
+    await t.settle();
+    await t.run(t.controller.home(t.ctx), 10_000);
+    await t.settle();
+    await t.run(t.controller.setWorkZero(t.ctx, ['X', 'Z'], { X: -1.6875, Z: 0.1 }));
+    await t.settle();
+    const s = t.controller.getSnapshot().status!;
+    expect(s.mpos.x - s.wco.x).toBeCloseTo(-1.6875, 4);
+    expect(s.mpos.z - s.wco.z).toBeCloseTo(0.1, 4);
+    expect(t.controller.getSnapshot().flags.zReferenced).toBe(true);
+  });
+
   it('does not accept X/Y work zero as valid before homing', async () => {
     const t = setup();
     await t.run(t.controller.connect(t.ctx));

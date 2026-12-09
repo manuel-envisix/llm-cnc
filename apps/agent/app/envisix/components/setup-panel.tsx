@@ -134,6 +134,7 @@ export function SetupPanel() {
             Zero X/Y
           </Button>
         </Step>
+        <EdgeTouch state={state} idle={idle} />
         <SavedZero state={state} idle={idle} />
         <ZReference
           key={state.mode === 'hardware' ? `live:${state.live.serialPort}` : 'simulation'}
@@ -156,6 +157,61 @@ export function SetupPanel() {
         Spindle is switched manually.
       </p>
     </Panel>
+  );
+}
+
+/**
+ * Touching off by hand (Estlcam "Antasten"): the tool touches the left or front edge of the
+ * stock from outside, so the zero lies a tool radius, plus an optional sheet of paper, further in.
+ */
+function EdgeTouch({ state, idle }: { state: ServerState; idle: boolean }) {
+  const { act } = useStore();
+  const [paper, setPaper] = useState('0');
+  const tool = state.workspace.installedTool;
+  const paperMm = Math.max(0, Number(paper.replace(',', '.')) || 0);
+  const touch = (axis: 'X' | 'Y') =>
+    act(() =>
+      api.action('set_work_zero', {
+        axes: [axis],
+        edges: axis === 'X' ? { X: 'left' } : { Y: 'front' },
+        ...(paperMm ? { paperMm } : {}),
+      }),
+    );
+  return (
+    <li className="ml-6 flex flex-wrap items-center gap-1.5 py-0.5 text-xs text-muted-foreground">
+      <span title="Touch the edge with the tool from outside; the zero lies a tool radius further in">
+        Touch off by hand{tool ? ` (Ø ${tool.diameterMm} mm)` : ''}:
+      </span>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={!idle || !tool}
+        title="The tool touches the left edge of the stock from the left"
+        onClick={() => touch('X')}
+      >
+        Left edge
+      </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={!idle || !tool}
+        title="The tool touches the front edge of the stock from the front"
+        onClick={() => touch('Y')}
+      >
+        Front edge
+      </Button>
+      <label className="flex items-center gap-1" title="A sheet held between tool and stock">
+        paper
+        <Input
+          className="h-7 w-14 text-xs"
+          inputMode="decimal"
+          aria-label="Paper thickness in mm"
+          value={paper}
+          onChange={(e) => setPaper(e.target.value)}
+        />
+        mm
+      </label>
+    </li>
   );
 }
 
