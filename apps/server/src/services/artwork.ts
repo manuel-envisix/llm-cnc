@@ -109,6 +109,8 @@ export interface StagedArtwork {
   copies?: AddedShape[] | null;
   /** Text in the stroke font, added as open lines after the drawing's own. */
   texts?: ArtworkText[] | null;
+  /** Open lines drawn by hand on the CAM page, engraved along the line (B-34). */
+  drawnLines?: [number, number][][] | null;
   layout?: Record<string, ShapePlacement> | null;
   /** Depth per pass for this job; null = the tool and material setting. */
   depthPerPassMm?: number | null;
@@ -210,8 +212,13 @@ export class ArtworkService {
   private drawing: { key: string; geometry: ArtworkGeometry } | null = null;
 
   /** Open lines of the drawing itself, before any text (valid after analyze). */
-  private drawingLines(_item: StagedArtwork): number {
-    return this.drawing?.geometry.lines.length ?? 0;
+  private drawingLines(item: StagedArtwork): number {
+    return (this.drawing?.geometry.lines.length ?? 0) + (item.drawnLines?.length ?? 0);
+  }
+
+  /** The drawing's own lines and the lines drawn by hand, which text may follow. */
+  private baseLines(item: StagedArtwork): [number, number][][] {
+    return [...(this.drawing?.geometry.lines ?? []), ...(item.drawnLines ?? [])];
   }
 
   stage(
@@ -449,6 +456,7 @@ export class ArtworkService {
       item.copies,
       item.layout,
       item.texts,
+      item.drawnLines,
       item.shapeSettings,
     ]);
     if (this.cache?.key !== key) {
@@ -457,6 +465,7 @@ export class ArtworkService {
         item.copies ?? [],
         item.layout ?? {},
         item.texts ?? [],
+        item.drawnLines ?? [],
       );
       // Shapes cut along their outline only have no holes for the analysis and the page either.
       const bare = new Set(this.outerOnly(item, placed));
@@ -527,6 +536,7 @@ export class ArtworkService {
       tabPoints?: Record<string, [number, number][]> | undefined;
       copies?: AddedShape[] | undefined;
       texts?: ArtworkText[] | undefined;
+      drawnLines?: [number, number][][] | undefined;
       layout?: Record<string, ShapePlacement> | undefined;
       depthPerPassMm?: number | null | undefined;
       feedRateMmPerMin?: number | null | undefined;
@@ -587,6 +597,9 @@ export class ArtworkService {
     }
     const previousCopies = item.copies;
     if (change.copies !== undefined) item.copies = change.copies;
+    if (change.drawnLines !== undefined) {
+      item.drawnLines = change.drawnLines.length ? change.drawnLines : null;
+    }
     if (change.texts !== undefined) {
       for (const t of change.texts) {
         const bad = unsupportedCharacters(t.text).filter((c) => c !== ' ');
@@ -1032,6 +1045,7 @@ export class ArtworkService {
       })),
       copies: item.copies ?? [],
       texts: item.texts ?? [],
+      drawnLines: item.drawnLines ?? [],
       layout: item.layout ?? {},
       toolPlan: this.toolPlan(modes, tool),
       groupJobs: item.groupJobs ?? {},
@@ -1113,7 +1127,7 @@ export class ArtworkService {
         const textOf = (i: number) => {
           let k = own;
           for (const [t, entry] of (item.texts ?? []).entries()) {
-            k += textStrokes(entry, this.drawing?.geometry.lines ?? []).length;
+            k += textStrokes(entry, this.baseLines(item)).length;
             if (i < k) return t;
           }
           return -1;
@@ -1124,6 +1138,9 @@ export class ArtworkService {
           index,
           mode: (item.skipLines ?? []).includes(index) ? ('skip' as const) : ('outline' as const),
           ...(index >= own ? { fromText: textOf(index) } : {}),
+          ...(index < own && index >= own - (item.drawnLines?.length ?? 0)
+            ? { fromHand: index - (own - (item.drawnLines?.length ?? 0)) }
+            : {}),
           bounds: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map(r2),
         };
       }),
@@ -1234,6 +1251,7 @@ export class ArtworkService {
           leadPoints: item.leadPoints ?? {},
           copies: item.copies ?? [],
           texts: item.texts ?? [],
+          drawnLines: item.drawnLines ?? [],
           layout: item.layout ?? {},
           placement,
           ...(onDrawing ? { zeroOnDrawing: true } : {}),

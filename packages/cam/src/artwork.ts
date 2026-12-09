@@ -244,9 +244,14 @@ export function layoutGeometry(
   copies: readonly AddedShape[],
   layout: Readonly<Record<string, ShapePlacement>>,
   texts: readonly ArtworkText[] = [],
+  drawnLines: readonly Pt[][] = [],
 ): ArtworkGeometry {
+  if (drawnLines.length) {
+    // Lines drawn by hand come after the drawing's own lines, so their indexes stay the same.
+    geometry = { ...geometry, lines: [...geometry.lines, ...drawnLines.map((l) => [...l])] };
+  }
   if (texts.length) {
-    // Text lines come after the drawing's own lines, so their indexes stay the same.
+    // Text lines come after those, and may follow any of them.
     const lines = [...geometry.lines, ...texts.flatMap((t) => textStrokes(t, geometry.lines))];
     geometry = { ...geometry, lines };
   }

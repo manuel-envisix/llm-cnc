@@ -12,12 +12,13 @@ interface Snapshot {
   tabPoints: Record<string, [number, number][]>;
   copies: AddedShape[];
   layout: Artwork['layout'];
+  drawnLines: [number, number][][];
 }
 
 const NO_PLACEMENT = { dxMm: 0, dyMm: 0, rotateDeg: 0 };
 
 /** Changes that alter the outlines; the geometry is fetched again after them. */
-const GEOMETRY_KEYS = ['copies', 'layout', 'widthMm', 'toolId', 'texts'];
+const GEOMETRY_KEYS = ['copies', 'layout', 'widthMm', 'toolId', 'texts', 'drawnLines'];
 
 /**
  * The staged artwork of the CAM page: loading, updates through `update_artwork`, job creation
@@ -95,6 +96,7 @@ export function useArtwork() {
       tabPoints: structuredClone(a.tabPoints ?? {}),
       copies: [...a.copies],
       layout: structuredClone(a.layout ?? {}),
+      drawnLines: structuredClone(a.drawnLines ?? []),
     }),
     [],
   );
@@ -125,6 +127,9 @@ export function useArtwork() {
       ) {
         // Copies first: the operations below refer to the objects as they were.
         await update({ copies: target.copies, layout });
+      }
+      if (JSON.stringify(data.drawnLines ?? []) !== JSON.stringify(target.drawnLines)) {
+        await update({ drawnLines: target.drawnLines });
       }
       const keys = new Set([...Object.keys(data.shapeSettings ?? {}), ...Object.keys(target.settings)]);
       const tabKeys = new Set([...Object.keys(data.tabPoints ?? {}), ...Object.keys(target.tabPoints)]);

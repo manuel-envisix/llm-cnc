@@ -338,7 +338,7 @@ export function CamWorkbench() {
       if (!draw.back()) void undo();
     },
     onRedo: () => void redo(),
-    onEnter: draw.close,
+    onEnter: (open) => draw.close(open),
   });
 
   if (missing || !data) {
@@ -488,6 +488,16 @@ export function CamWorkbench() {
                 }`
               : active.hint)}
           </span>
+          {draw.canFinishOpen && (
+            <button
+              type="button"
+              className="pointer-events-auto shrink-0 text-teal-ink hover:underline"
+              title="Ends the line here without closing it; it is engraved along the line (Shift+Enter)"
+              onClick={draw.finishOpen}
+            >
+              End open
+            </button>
+          )}
           {activeId !== 'select' && (
             <button
               type="button"

@@ -284,10 +284,13 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Acceptance: a drawing past its old expiry still loads; every edit is stored at once; delete
   opens the drawing used last (`apps/server/src/tutorial-workflow.test.ts`).
 
-### B-34 Open manual engraving
+### B-34 Open manual engraving — done
 - Estlcam's checkmark for Engraving and Carve: a contour drawn by hand stays open and is engraved
   along its line.
-- Acceptance: an open drawn contour becomes an engraved line in the job, from the page and the chat.
+- `drawnLines` on `update_artwork`; the page ends a manual contour open with Shift+Enter or
+  "End open" when Engrave or Carve is the main tool.
+- Acceptance: an open drawn contour becomes an engraved line in the job, from the page and the chat
+  (`apps/server/src/tutorial-workflow.test.ts`).
 
 ### B-35 Shorter rapid moves, no air cuts over cleared areas — done
 - Order the contours so the rapid way is no longer than Estlcam's for the Spielfiguren (1032 mm,

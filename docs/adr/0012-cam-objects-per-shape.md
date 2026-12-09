@@ -192,5 +192,8 @@ The rest of the tutorial, built after that:
   for the operator's start depth.
 - Angle correction about a chosen point (B-37): `rotationCenterMm` in work coordinates, X0 Y0
   by default. The Job dialog takes it from the tool position. The program still ends above X0 Y0.
+- Open manual engraving (B-34): `drawnLines` are open lines drawn by hand. They come after the
+  drawing's own lines and before the text lines, so text can follow them. Engrave and Carve end a
+  manual contour open with Shift+Enter or "End open".
 - Tabs are drawn as the bridge they keep: as long as the tab, as wide as the tool, along the
   tool path.

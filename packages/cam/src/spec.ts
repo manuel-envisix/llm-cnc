@@ -138,6 +138,19 @@ export const OperationSchema = z.discriminatedUnion('type', [
      * shapes + k (CAM-09).
      */
     copies: z.array(AddedShapeSchema).max(100).default([]),
+    /**
+     * Open lines drawn by hand (Estlcam: manual engraving with the checkmark), engraved along the
+     * line. They come after the drawing's own lines and before the text lines.
+     */
+    drawnLines: z
+      .array(
+        z
+          .array(z.tuple([mm, mm]))
+          .min(2)
+          .max(2000),
+      )
+      .max(100)
+      .default([]),
     /** Text in the stroke font, added as open lines after the drawing's own (Estlcam: Text). */
     texts: z
       .array(

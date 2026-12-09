@@ -851,6 +851,18 @@ export const ACTIONS = {
         .describe(
           'Tool the drawing is planned with (Estlcam tool list), a tool id from list_tools; null = the installed tool. Plan the job before the tool is in the spindle: the machine refuses to run it until install_tool records this tool.',
         ),
+      drawnLines: z
+        .array(
+          z
+            .array(z.tuple([z.number(), z.number()]))
+            .min(2)
+            .max(2000),
+        )
+        .max(100)
+        .optional()
+        .describe(
+          'Open lines drawn by hand (Estlcam: manual engraving with the checkmark), in drawing mm; replaces the list. Each is engraved along the line at the job depth like the open lines of the drawing and is listed in openLines with fromHand.',
+        ),
       texts: z
         .array(
           z.object({

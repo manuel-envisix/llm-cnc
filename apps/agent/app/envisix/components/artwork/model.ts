@@ -131,6 +131,8 @@ export interface Artwork {
   openLines?: { index: number; mode: 'outline' | 'skip'; bounds: number[]; fromText?: number }[];
   /** Text in the stroke font, engraved as open lines. */
   texts?: ArtworkText[];
+  /** Open lines drawn by hand (B-34). */
+  drawnLines?: [number, number][][];
   groupJobs: Partial<Record<'vcarve' | 'through', string>>;
   toolPlan: {
     installed: 'v-bit' | 'flat';

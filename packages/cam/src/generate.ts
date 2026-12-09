@@ -296,6 +296,7 @@ function operationPaths(
           op.copies,
           op.layout,
           op.texts,
+          op.drawnLines,
         );
       } catch (err) {
         diags.push({
