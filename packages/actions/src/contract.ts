@@ -475,6 +475,15 @@ export const ACTIONS = {
       travelMm: z.number().min(10).max(2000),
     }),
   }),
+  set_spindle_control: action({
+    name: 'set_spindle_control',
+    title: 'How the spindle is switched',
+    description:
+      'Workspace only: manual (switched by hand, M3/M5 have no effect) or grbl (the spindle relay is wired to the GRBL spindle enable output; jobs switch it with M3 and M5). Approvals become invalid. The agent cannot call it.',
+    safety: 'guarded',
+    uiOnly: true,
+    schema: z.object({ control: z.enum(['manual', 'grbl']) }),
+  }),
   jog_hold_keepalive: action({
     name: 'jog_hold_keepalive',
     title: 'Hold-to-jog keep-alive',
@@ -671,9 +680,17 @@ export const ACTIONS = {
     name: 'list_artworks',
     title: 'Saved drawings',
     description:
-      'The drawings kept with their objects and settings (a project in Estlcam terms), newest use first. Each stays 30 days after its last use.',
+      'The drawings kept with their objects and settings (a project in Estlcam terms), newest use first. Every change is stored at once; a drawing stays until delete_artwork removes it.',
     safety: 'read',
     schema: z.object({}),
+  }),
+  delete_artwork: action({
+    name: 'delete_artwork',
+    title: 'Delete a saved drawing',
+    description:
+      'Delete a kept drawing with its objects and settings. Jobs made from it stay. Ask the operator first.',
+    safety: 'write',
+    schema: z.object({ artworkId: z.string().min(1) }),
   }),
   open_artwork: action({
     name: 'open_artwork',
@@ -738,7 +755,14 @@ export const ACTIONS = {
         .max(45)
         .optional()
         .describe(
-          'Angle correction (Estlcam Winkelkorrektur): the job turns about X0 Y0 by this angle, counter-clockwise positive, for a board that lies askew. Measure it by touching the front edge at two X positions (get_machine_position each time): angle = atan2(y2 − y1, x2 − x1). 0 turns it off.',
+          'Angle correction (Estlcam Winkelkorrektur): the job turns about rotationCenterMm (X0 Y0 unless set) by this angle, counter-clockwise positive, for a board that lies askew. Measure it by touching the front edge at two X positions (get_machine_position each time): angle = atan2(y2 − y1, x2 − x1). 0 turns it off.',
+        ),
+      rotationCenterMm: z
+        .tuple([z.number().min(-2000).max(2000), z.number().min(-2000).max(2000)])
+        .nullable()
+        .optional()
+        .describe(
+          'Pivot of the angle correction in work coordinates [x, y] (mm), e.g. the first touched point on the edge. null or [0, 0] turns about X0 Y0.',
         ),
       rampAngleDeg: z
         .number()
@@ -836,6 +860,18 @@ export const ACTIONS = {
         .describe(
           'Tool the drawing is planned with (Estlcam tool list), a tool id from list_tools; null = the installed tool. Plan the job before the tool is in the spindle: the machine refuses to run it until install_tool records this tool.',
         ),
+      drawnLines: z
+        .array(
+          z
+            .array(z.tuple([z.number(), z.number()]))
+            .min(2)
+            .max(2000),
+        )
+        .max(100)
+        .optional()
+        .describe(
+          'Open lines drawn by hand (Estlcam: manual engraving with the checkmark), in drawing mm; replaces the list. Each is engraved along the line at the job depth like the open lines of the drawing and is listed in openLines with fromHand.',
+        ),
       texts: z
         .array(
           z.object({
@@ -893,6 +929,20 @@ export const ACTIONS = {
         .describe(
           'With a tool per object (get_artwork tools lists more than one): the job for this tool only ("installed" = the installed tool). Create one job per tool and run them one after the other with a tool change between.',
         ),
+      request,
+    }),
+  }),
+  create_tile_jobs: action({
+    name: 'create_tile_jobs',
+    title: 'Split a large job into tiles',
+    description:
+      'For a drawing wider than the machine reaches in X (Estlcam: a job larger than the machine): one job per tile of pitchMm (default: X travel minus 10 mm). Every object goes into the tile its whole cut lies in; an object across a tile edge is refused (TILE_SPLITS_OBJECT). Between the jobs the operator moves the board by the pitch in -X and sets the zero again; each job returns that step. Each job is validated and needs its own approval. Same group and toolId as create_engraving_job.',
+    safety: 'write',
+    schema: z.object({
+      artworkId: z.uuid().optional(),
+      pitchMm: z.number().min(20).max(2000).optional(),
+      group: z.enum(['vcarve', 'through']).optional(),
+      toolId: z.string().min(1).max(40).optional(),
       request,
     }),
   }),

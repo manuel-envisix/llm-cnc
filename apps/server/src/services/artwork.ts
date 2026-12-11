@@ -64,7 +64,8 @@ export interface StagedArtwork {
   /** Traced outlines in source pixels. */
   svg: string;
   aspect: number;
-  expiresAt: number;
+  /** Last use (ms). Drawings stay until the operator deletes them (B-33). */
+  usedAt: number;
   /** Mode per shape; null until the operator or agent chooses (tool-dependent default). */
   modes: RegionMode[] | null;
   depthMm: number | null;
@@ -86,8 +87,10 @@ export interface StagedArtwork {
   rampMm?: number | null;
   /** Plunge angle of the ramp (Estlcam); above 0 it replaces `rampMm`. */
   rampAngleDeg?: number | null;
-  /** Angle correction: the job turns about X0 Y0 by this angle (counter-clockwise positive). */
+  /** Angle correction: the job turns about `rotationCenterMm` by this angle (counter-clockwise positive). */
   rotationDeg?: number | null;
+  /** Pivot of the angle correction in work coordinates (mm); null = X0 Y0. */
+  rotationCenterMm?: [number, number] | null;
   /** Circles as G2/G3 arcs (CAM-08). */
   arcs?: boolean | null;
   /** Straight approach before a closed contour (mm); 0 or null plunges on the line. */
@@ -99,13 +102,15 @@ export interface StagedArtwork {
   /** Cutting order of parts and cut-outs, as shape indexes (CAM-02). */
   partOrder?: number[] | null;
   /** Jobs per tool group when a drawing is cut as several jobs. */
-  groupJobs?: Partial<Record<ToolGroup | `tool:${string}`, string>> | null;
+  groupJobs?: Partial<Record<ToolGroup | `tool:${string}` | `tile:${string}`, string>> | null;
   /** Tabs placed by hand: shape index to drawing points (CAM-03). */
   tabPoints?: Record<string, [number, number][]> | null;
   /** Copies of shapes (source indexes) and per shape placement (CAM-09). */
   copies?: AddedShape[] | null;
   /** Text in the stroke font, added as open lines after the drawing's own. */
   texts?: ArtworkText[] | null;
+  /** Open lines drawn by hand on the CAM page, engraved along the line (B-34). */
+  drawnLines?: [number, number][][] | null;
   layout?: Record<string, ShapePlacement> | null;
   /** Depth per pass for this job; null = the tool and material setting. */
   depthPerPassMm?: number | null;
@@ -152,10 +157,6 @@ export class ArtworkError extends Error {
   }
 }
 
-/** Unused drawings stay 30 days (a project in Estlcam terms); every use extends that. */
-const TTL_MS = 30 * 24 * 60 * 60_000;
-const MAX_ITEMS = 32;
-
 export function artworkTool(tool: ToolRecord): ArtworkTool {
   return {
     type: tool.type as ArtworkTool['type'],
@@ -185,8 +186,14 @@ export class ArtworkService {
 
   constructor(private readonly persistence?: ArtworkPersistence) {
     const saved = persistence?.load();
-    const now = Date.now();
-    for (const item of saved?.items ?? []) if (item.expiresAt > now) this.items.set(item.id, item);
+    for (const raw of saved?.items ?? []) {
+      // Drawings saved before B-33 carry `expiresAt` (last use + 30 days) instead of `usedAt`.
+      const old = raw as StagedArtwork & { expiresAt?: number };
+      const usedAt =
+        old.usedAt ?? (old.expiresAt ? old.expiresAt - 30 * 24 * 60 * 60_000 : Date.now());
+      delete old.expiresAt;
+      this.items.set(raw.id, { ...old, usedAt });
+    }
     this.currentId = saved?.currentId ?? null;
   }
 
@@ -205,8 +212,13 @@ export class ArtworkService {
   private drawing: { key: string; geometry: ArtworkGeometry } | null = null;
 
   /** Open lines of the drawing itself, before any text (valid after analyze). */
-  private drawingLines(_item: StagedArtwork): number {
-    return this.drawing?.geometry.lines.length ?? 0;
+  private drawingLines(item: StagedArtwork): number {
+    return (this.drawing?.geometry.lines.length ?? 0) + (item.drawnLines?.length ?? 0);
+  }
+
+  /** The drawing's own lines and the lines drawn by hand, which text may follow. */
+  private baseLines(item: StagedArtwork): [number, number][][] {
+    return [...(this.drawing?.geometry.lines ?? []), ...(item.drawnLines ?? [])];
   }
 
   stage(
@@ -215,14 +227,12 @@ export class ArtworkService {
     options: { source?: 'image' | 'dxf'; nativeWidthMm?: number } = {},
   ): StagedArtwork {
     const now = Date.now();
-    for (const [id, entry] of this.items) if (entry.expiresAt <= now) this.items.delete(id);
-    if (this.items.size >= MAX_ITEMS) this.items.delete(this.items.keys().next().value!);
     const item: StagedArtwork = {
       id: randomUUID(),
       name,
       svg: outline.svg,
       aspect: outline.height > 0 ? outline.width / outline.height : 1,
-      expiresAt: now + TTL_MS,
+      usedAt: now,
       modes: null,
       depthMm: null,
       widthMm: null,
@@ -268,18 +278,31 @@ export class ArtworkService {
 
   /** The kept drawings, newest use first. */
   list() {
-    const now = Date.now();
     return [...this.items.values()]
-      .filter((i) => i.expiresAt > now)
-      .sort((a, b) => b.expiresAt - a.expiresAt)
+      .sort((a, b) => b.usedAt - a.usedAt)
       .map((i) => ({
         artworkId: i.id,
         name: i.name,
         source: i.source ?? 'image',
         jobId: i.jobId,
         current: i.id === this.currentId,
-        keptUntil: new Date(i.expiresAt).toISOString(),
+        usedAt: new Date(i.usedAt).toISOString(),
       }));
+  }
+
+  /** Deletes a drawing for good. A job made from it keeps its own G-code and context. */
+  remove(id: string): void {
+    if (!this.items.delete(id)) {
+      throw new ArtworkError('ARTWORK_UNAVAILABLE', 'No drawing with this id.', 404);
+    }
+    if (this.currentId === id) {
+      // The page opens the drawing used last instead.
+      const next = [...this.items.values()].sort((a, b) => b.usedAt - a.usedAt)[0];
+      this.currentId = next?.id ?? null;
+    }
+    this.cache = null;
+    this.drawing = null;
+    this.save();
   }
 
   get current(): string | null {
@@ -288,14 +311,14 @@ export class ArtworkService {
 
   get(id?: string): StagedArtwork {
     const item = this.items.get(id ?? this.currentId ?? '');
-    if (!item || item.expiresAt <= Date.now()) {
+    if (!item) {
       throw new ArtworkError(
         'ARTWORK_UNAVAILABLE',
         'No artwork staged. Paste or attach the image in the chat again.',
         404,
       );
     }
-    item.expiresAt = Date.now() + TTL_MS;
+    item.usedAt = Date.now();
     this.currentId = item.id;
     return item;
   }
@@ -433,6 +456,7 @@ export class ArtworkService {
       item.copies,
       item.layout,
       item.texts,
+      item.drawnLines,
       item.shapeSettings,
     ]);
     if (this.cache?.key !== key) {
@@ -441,6 +465,7 @@ export class ArtworkService {
         item.copies ?? [],
         item.layout ?? {},
         item.texts ?? [],
+        item.drawnLines ?? [],
       );
       // Shapes cut along their outline only have no holes for the analysis and the page either.
       const bare = new Set(this.outerOnly(item, placed));
@@ -502,6 +527,7 @@ export class ArtworkService {
       rampMm?: number | undefined;
       rampAngleDeg?: number | undefined;
       rotationDeg?: number | undefined;
+      rotationCenterMm?: [number, number] | null | undefined;
       arcs?: boolean | undefined;
       leadInMm?: number | undefined;
       startPoints?: Record<string, [number, number][]> | undefined;
@@ -510,6 +536,7 @@ export class ArtworkService {
       tabPoints?: Record<string, [number, number][]> | undefined;
       copies?: AddedShape[] | undefined;
       texts?: ArtworkText[] | undefined;
+      drawnLines?: [number, number][][] | undefined;
       layout?: Record<string, ShapePlacement> | undefined;
       depthPerPassMm?: number | null | undefined;
       feedRateMmPerMin?: number | null | undefined;
@@ -538,6 +565,10 @@ export class ArtworkService {
     if (change.rampMm !== undefined) item.rampMm = change.rampMm;
     if (change.rampAngleDeg !== undefined) item.rampAngleDeg = change.rampAngleDeg;
     if (change.rotationDeg !== undefined) item.rotationDeg = change.rotationDeg || null;
+    if (change.rotationCenterMm !== undefined) {
+      const c = change.rotationCenterMm;
+      item.rotationCenterMm = c && (c[0] !== 0 || c[1] !== 0) ? c : null;
+    }
     if (change.arcs !== undefined) item.arcs = change.arcs;
     if (change.leadInMm !== undefined) item.leadInMm = change.leadInMm;
     if (change.startPoints !== undefined) {
@@ -566,6 +597,9 @@ export class ArtworkService {
     }
     const previousCopies = item.copies;
     if (change.copies !== undefined) item.copies = change.copies;
+    if (change.drawnLines !== undefined) {
+      item.drawnLines = change.drawnLines.length ? change.drawnLines : null;
+    }
     if (change.texts !== undefined) {
       for (const t of change.texts) {
         const bad = unsupportedCharacters(t.text).filter((c) => c !== ' ');
@@ -980,8 +1014,10 @@ export class ArtworkService {
       direction: item.direction ?? 'as-drawn',
       rampMm: item.rampMm ?? 0,
       rampAngleDeg: item.rampAngleDeg ?? 0,
-      /** Angle correction of the job about X0 Y0 (degrees, counter-clockwise positive). */
+      /** Angle correction of the job about `rotationCenterMm` (degrees, counter-clockwise positive). */
       rotationDeg: item.rotationDeg ?? 0,
+      /** Pivot of the angle correction, work coordinates (mm). */
+      rotationCenterMm: item.rotationCenterMm ?? [0, 0],
       arcs: item.arcs ?? false,
       leadInMm: item.leadInMm ?? 0,
       startPoints: item.startPoints ?? {},
@@ -1001,9 +1037,15 @@ export class ArtworkService {
         regionTabs: ownTabs,
         tabPoints: (item.tabPoints ?? {}) as Record<number, [number, number][]>,
         startPoints: (item.startPoints ?? {}) as Record<number, [number, number][]>,
-      }).map((t) => ({ region: t.region, x: r2(t.x), y: r2(t.y) })),
+      }).map((t) => ({
+        region: t.region,
+        x: r2(t.x),
+        y: r2(t.y),
+        path: t.path.map(([x, y]) => [r2(x), r2(y)] as [number, number]),
+      })),
       copies: item.copies ?? [],
       texts: item.texts ?? [],
+      drawnLines: item.drawnLines ?? [],
       layout: item.layout ?? {},
       toolPlan: this.toolPlan(modes, tool),
       groupJobs: item.groupJobs ?? {},
@@ -1085,7 +1127,7 @@ export class ArtworkService {
         const textOf = (i: number) => {
           let k = own;
           for (const [t, entry] of (item.texts ?? []).entries()) {
-            k += textStrokes(entry, this.drawing?.geometry.lines ?? []).length;
+            k += textStrokes(entry, this.baseLines(item)).length;
             if (i < k) return t;
           }
           return -1;
@@ -1096,6 +1138,9 @@ export class ArtworkService {
           index,
           mode: (item.skipLines ?? []).includes(index) ? ('skip' as const) : ('outline' as const),
           ...(index >= own ? { fromText: textOf(index) } : {}),
+          ...(index < own && index >= own - (item.drawnLines?.length ?? 0)
+            ? { fromHand: index - (own - (item.drawnLines?.length ?? 0)) }
+            : {}),
           bounds: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map(r2),
         };
       }),
@@ -1168,6 +1213,7 @@ export class ArtworkService {
           : item.name,
       stock,
       rotationDeg: item.rotationDeg ?? 0,
+      rotationCenterMm: item.rotationCenterMm ?? [0, 0],
       tool: { id: tool.id, name: tool.name, ...at },
       cutting: {
         ...cutting,
@@ -1205,6 +1251,7 @@ export class ArtworkService {
           leadPoints: item.leadPoints ?? {},
           copies: item.copies ?? [],
           texts: item.texts ?? [],
+          drawnLines: item.drawnLines ?? [],
           layout: item.layout ?? {},
           placement,
           ...(onDrawing ? { zeroOnDrawing: true } : {}),

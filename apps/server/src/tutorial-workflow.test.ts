@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ArtworkService } from './services/artwork.ts';
 import { harness } from './test-harness.ts';
 
 /**
@@ -240,6 +241,46 @@ describe('Estlcam tutorial workflow from the chat', () => {
     expect(job.json.summary.bounds.minZ).toBeCloseTo(-0.5, 3);
   }, 60_000);
 
+  it('engraves an open line drawn by hand (B-34)', async () => {
+    const h = harness();
+    const agent = { as: 'agent' as const };
+    await h.act('set_workpiece', { widthMm: 130, depthMm: 130, thicknessMm: 19, material: 'MDF' });
+    await h.act('stage_engraving_artwork', { name: 'Deckel', dxf: DXF }, agent);
+    const before = (await h.act('get_artwork', {}, agent)).json.openLines as unknown[];
+    const u = await h.act(
+      'update_artwork',
+      {
+        allModes: 'skip',
+        allLines: 'skip',
+        depthMm: 0.5,
+        drawnLines: [
+          [
+            [10, 10],
+            [40, 10],
+            [40, 30],
+          ],
+        ],
+      },
+      agent,
+    );
+    expect(u.status, JSON.stringify(u.json)).toBe(200);
+    const lines = u.json.openLines as { index: number; mode: string; fromHand?: number }[];
+    expect(lines).toHaveLength(before.length + 1);
+    const hand = lines.find((l) => l.fromHand === 0)!;
+    expect(hand.index).toBe(before.length);
+    // allLines skip comes with the line: switch it on again by its index.
+    const on = await h.act('update_artwork', { lineModes: { [hand.index]: 'outline' } }, agent);
+    expect(on.status, JSON.stringify(on.json)).toBe(200);
+    expect(u.json.drawnLines).toHaveLength(1);
+    const job = await h.act('create_engraving_job', {}, agent);
+    expect(job.status, JSON.stringify(job.json)).toBe(200);
+    const b = job.json.summary.bounds;
+    expect(b.minZ).toBeCloseTo(-0.5, 3);
+    // The line runs 30 mm in X and 20 mm in Y; the bounds add the 3 mm tool. Nothing else is cut.
+    expect(b.maxX - b.minX).toBeCloseTo(33, 0);
+    expect(b.maxY - b.minY).toBeCloseTo(23, 0);
+  }, 60_000);
+
   it('replaces the drawing and keeps the objects; drawings can be listed and opened', async () => {
     const h = harness();
     const agent = { as: 'agent' as const };
@@ -290,5 +331,41 @@ describe('Estlcam tutorial workflow from the chat', () => {
     const opened = await h.act('open_artwork', { artworkId: id }, agent);
     expect(opened.json.name).toBe('Unterteil v2');
     expect((await h.act('get_artwork', {}, agent)).json.artworkId).toBe(id);
+
+    // B-33: delete removes a drawing; the drawing used last becomes the current one.
+    const del = await h.act('delete_artwork', { artworkId: id }, agent);
+    expect(del.status, JSON.stringify(del.json)).toBe(200);
+    const rest = (await h.act('list_artworks', {}, agent)).json as {
+      name: string;
+      current: boolean;
+    }[];
+    expect(rest).toEqual([expect.objectContaining({ name: 'Other', current: true })]);
+    expect((await h.act('delete_artwork', { artworkId: id }, agent)).status).toBe(404);
   }, 60_000);
+});
+
+describe('saved drawings (B-33)', () => {
+  it('keeps a drawing whose old 30-day expiry has passed', () => {
+    const day = 24 * 60 * 60_000;
+    const old = {
+      id: 'a',
+      name: 'Old',
+      svg: '<svg/>',
+      aspect: 1,
+      expiresAt: Date.now() - 400 * day,
+    };
+    let saved: unknown = null;
+    const service = new ArtworkService({
+      load: () => ({ items: [old as never], currentId: 'a' }),
+      save: (state) => {
+        saved = state;
+      },
+    });
+    expect(service.list()).toEqual([expect.objectContaining({ artworkId: 'a', current: true })]);
+    expect(service.get('a').name).toBe('Old');
+    service.save();
+    expect(
+      (saved as { items: { usedAt: number; expiresAt?: number }[] }).items[0],
+    ).not.toHaveProperty('expiresAt');
+  });
 });

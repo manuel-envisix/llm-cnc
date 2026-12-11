@@ -1,0 +1,32 @@
+diff --git a/dist/app/chat/agentkit-chat/approval-card.js b/dist/app/chat/agentkit-chat/approval-card.js
+index 4fca2a8cf9a70a18322658a7c77268db7d9f809c..53cd0cb1bda4350ee81c8d017f87c2e3eb0df3fc 100644
+--- a/dist/app/chat/agentkit-chat/approval-card.js
++++ b/dist/app/chat/agentkit-chat/approval-card.js
+@@ -63,7 +63,14 @@ function SimpleToolApproval({ request, threadId, runId, toolName, }) {
+             optionIds: [options.decision],
+         });
+     });
++    // Envisix patch: the action's approvalLabel (the run's approval title) when it has one.
++    const actionLabel = typeof request.title === "string" &&
++        request.title.trim() &&
++        request.title !== "Approve this tool call?"
++        ? request.title
++        : undefined;
+     const question = safeReleaseSummary(request, t) ??
++        actionLabel ??
+         t("agentChat.approval.question", {
+             tool: toolName ?? t("agentChat.approval.action"),
+         });
+diff --git a/dist/app/chat/chat/tool-call-display.js b/dist/app/chat/chat/tool-call-display.js
+index 183caf95c5a71ff301cd22872e0aae7e92e48bbd..0237cee2f602322f66d1e856bd8dd0c182aaf738 100644
+--- a/dist/app/chat/chat/tool-call-display.js
++++ b/dist/app/chat/chat/tool-call-display.js
+@@ -270,7 +270,7 @@ function ApprovalAffordance({ toolName, toolCallId, approval, }) {
+             setIsAlwaysAllowing(false);
+         }
+     };
+-    return (_jsx(AgentApprovalCard, { toolName: toolName, question: t("agentChat.approval.question", { tool: toolName }), approveLabel: t("agentChat.approval.approve"), denyLabel: t("agentChat.approval.deny"), moreOptionsLabel: t("agentChat.approval.moreOptions"), alwaysAllowLabel: t("agentChat.approval.alwaysAllowAction"), alwaysAllowHint: t("agentChat.approval.alwaysAllowActionHint"), saveFailedLabel: alwaysAllowFailed ? t("agentChat.common.saveFailed") : undefined, isAlwaysAllowing: isAlwaysAllowing, onApprove: ctx
++    return (_jsx(AgentApprovalCard, { toolName: toolName, question: approval.label || t("agentChat.approval.question", { tool: toolName }), approveLabel: t("agentChat.approval.approve"), denyLabel: t("agentChat.approval.deny"), moreOptionsLabel: t("agentChat.approval.moreOptions"), alwaysAllowLabel: t("agentChat.approval.alwaysAllowAction"), alwaysAllowHint: t("agentChat.approval.alwaysAllowActionHint"), saveFailedLabel: alwaysAllowFailed ? t("agentChat.common.saveFailed") : undefined, isAlwaysAllowing: isAlwaysAllowing, onApprove: ctx
+             ? () => {
+                 setLocalResolution("approved");
+                 ctx.onApprovalResolved?.(approval.approvalKey, "approved", toolCallId, approval.askId);

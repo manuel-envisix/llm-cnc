@@ -23,6 +23,8 @@ export interface CutPath {
   closed: boolean;
   depthMm: number;
   operation: number;
+  /** The drawing object the path belongs to (tiles keep each object whole). */
+  object?: string;
   /** Cutting order within the job (lower first); paths of one stage are ordered by distance. */
   stage?: number;
   /** Cut directly at `depthMm` without stepping down (the path is already incremental). */
@@ -296,6 +298,7 @@ function operationPaths(
           op.copies,
           op.layout,
           op.texts,
+          op.drawnLines,
         );
       } catch (err) {
         diags.push({
@@ -357,6 +360,7 @@ function operationPaths(
         closed: p.closed,
         depthMm: p.depthMm,
         operation: index,
+        ...(p.object ? { object: `${index}:${p.object}` } : {}),
         stage: index * 1e15 + p.stage,
         singlePass: p.singlePass,
         ...(p.drill ? { drill: true } : {}),
@@ -702,6 +706,7 @@ export function generateJob(input: MachiningSpecInput): CamResult {
     }
     paths.push(...operationPaths(spec, op, i, diagnostics));
   });
+  if (spec.tile) paths = tilePaths(paths, spec.tile, r, diagnostics);
 
   // Bounds including tool radius must stay on the stock.
   let minX = Infinity;
@@ -718,7 +723,7 @@ export function generateJob(input: MachiningSpecInput): CamResult {
       maxY = Math.max(maxY, y + r);
     }
   }
-  const bounds = paths.length > 0 ? { minX, minY, maxX, maxY, minZ } : null;
+  let bounds = paths.length > 0 ? { minX, minY, maxX, maxY, minZ } : null;
   // With X0 Y0 on the drawing the stock's position is unknown: no outline check.
   const zeroOnDrawing = spec.operations.some(
     (o) => o.type === 'engrave-artwork' && o.zeroOnDrawing,
@@ -749,12 +754,25 @@ export function generateJob(input: MachiningSpecInput): CamResult {
   }
 
   paths = orderPaths(paths.map((p) => applyDirection(p, cutting.direction)));
-  if (spec.rotationDeg) paths = paths.map((p) => rotatePath(p, spec.rotationDeg));
+  if (spec.tile && spec.tile.shiftMm) {
+    // The tile's objects move by the tile pitch: the operator moved the board that far.
+    const shift = spec.tile.shiftMm;
+    paths = paths.map((p) => translatePath(p, -shift));
+    if (bounds) bounds = { ...bounds, minX: bounds.minX - shift, maxX: bounds.maxX - shift };
+  }
+  if (spec.rotationDeg) {
+    paths = paths.map((p) => rotatePath(p, spec.rotationDeg, spec.rotationCenterMm));
+  }
   const safe = cutting.safeZMm;
   const lines: string[] = [
     `(Envisix CNC - ${spec.name.replace(/[()]/g, '')})`,
     `(Stock ${fmt(stock.widthMm)} x ${fmt(stock.depthMm)} x ${fmt(stock.thicknessMm)} mm ${stock.material.replace(/[()]/g, '')})`,
     `(Tool ${fmt(tool.diameterMm)} mm ${tool.type})`,
+    ...(spec.tile
+      ? [
+          `(Tile ${spec.tile.index + 1} of ${spec.tile.count}: board X ${fmt(spec.tile.fromMm)} to ${fmt(spec.tile.toMm)} mm, moved ${fmt(spec.tile.shiftMm)} mm in -X)`,
+        ]
+      : []),
     '(Origin: X0 Y0 = stock front-left corner, Z0 = stock top)',
     cutting.spindleRpm
       ? `(Spindle ${fmt(cutting.spindleRpm)} rpm)`
@@ -791,6 +809,16 @@ export function generateJob(input: MachiningSpecInput): CamResult {
       rapidLength += dist(cursor, start) + 2 * safe;
       lines.push(`G0 X${fmt(start[0])} Y${fmt(start[1])}`);
       lines.push(`G0 Z${fmt(Math.min(1, safe))}`);
+      if (from > 0 && !path.drill) {
+        // Above the start depth the material is gone (a pocket cut before, or the operator's
+        // start depth): rapid to 1 mm above it, then down to it at the plunge feed.
+        if (from > 1) {
+          lines.push(`G0 Z${fmt(-(from - 1))}`);
+          rapidLength += from - 1;
+        }
+        lines.push(`G1 Z${fmt(-from)} F${fmt(cutting.plungeRateMmPerMin)}`);
+        plungeLength += Math.min(from, 1) + Math.min(1, safe);
+      }
     }
     let previousDepth = previous ? previous.depthMm : from;
     const rampOn = cutting.rampMm > 0 || cutting.rampAngleDeg > 0;
@@ -1008,12 +1036,68 @@ export function generateJob(input: MachiningSpecInput): CamResult {
   };
 }
 
-/** Turns a path about X0 Y0 (angle correction for a workpiece that lies askew). */
-function rotatePath(path: CutPath, deg: number): CutPath {
+/**
+ * Keeps the objects of one tile (a job larger than the machine, cut in parts with the board moved
+ * between them, B-36). An object belongs to the tile its whole cut lies in, tool radius included;
+ * an object across the tile edge is an error, because cutting it in two halves would leave a
+ * step where the halves meet.
+ */
+function tilePaths(
+  paths: CutPath[],
+  tile: { index: number; count: number; fromMm: number; toMm: number },
+  r: number,
+  diagnostics: CamDiagnostic[],
+): CutPath[] {
+  const groups = new Map<string, CutPath[]>();
+  paths.forEach((p, i) => {
+    const key = p.object ?? `path ${i}`;
+    groups.set(key, [...(groups.get(key) ?? []), p]);
+  });
+  const kept: CutPath[] = [];
+  for (const [key, group] of groups) {
+    const xs = group.flatMap((p) => p.points.map((q) => q[0]));
+    const lo = Math.min(...xs) - r;
+    const hi = Math.max(...xs) + r;
+    if (lo >= tile.fromMm - 1e-6 && hi <= tile.toMm + 1e-6) kept.push(...group);
+    else if (hi > tile.fromMm + 1e-6 && lo < tile.toMm - 1e-6) {
+      const name = key.includes(':s')
+        ? `Shape ${Number(key.split(':s')[1]) + 1}`
+        : key.includes(':l')
+          ? `Open line ${Number(key.split(':l')[1]) + 1}`
+          : key;
+      diagnostics.push({
+        severity: 'error',
+        code: 'TILE_SPLITS_OBJECT',
+        message: `${name} (X ${fmt(lo)}..${fmt(hi)} mm) runs across the edge of tile ${tile.index + 1} (X ${fmt(tile.fromMm)}..${fmt(tile.toMm)} mm). Move it, or choose another tile width.`,
+      });
+    }
+  }
+  return kept;
+}
+
+/** Moves a path along X (tiles). */
+function translatePath(path: CutPath, dx: number): CutPath {
+  const move = ([x, y]: Point2): Point2 => [x + dx, y];
+  return {
+    ...path,
+    points: path.points.map(move),
+    ...(path.leadFrom ? { leadFrom: move(path.leadFrom) } : {}),
+    ...(path.clearArea
+      ? { clearArea: { ...path.clearArea, loops: path.clearArea.loops.map((l) => l.map(move)) } }
+      : {}),
+    ...(path.circle ? { circle: { ...path.circle, cx: path.circle.cx + dx } } : {}),
+  };
+}
+
+/** Turns a path about `center` (angle correction for a workpiece that lies askew). */
+function rotatePath(path: CutPath, deg: number, [cx0, cy0]: Point2 = [0, 0]): CutPath {
   const a = (deg * Math.PI) / 180;
   const c = Math.cos(a);
   const s = Math.sin(a);
-  const turn = ([x, y]: Point2): Point2 => [x * c - y * s, x * s + y * c];
+  const turn = ([x, y]: Point2): Point2 => [
+    cx0 + (x - cx0) * c - (y - cy0) * s,
+    cy0 + (x - cx0) * s + (y - cy0) * c,
+  ];
   return {
     ...path,
     points: path.points.map(turn),

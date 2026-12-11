@@ -179,7 +179,7 @@ describe('GrblMachineAdapter streaming (emulated controller)', () => {
 });
 
 /**
- * A serial line as seen on the target PC (docs/open-questions.md, H12): the board does not reset
+ * A serial line as seen on the target PC (measured 2026-12-08, closed without finding the cause): the board does not reset
  * when the port opens, so it sends no banner, and every reply reaches the host only when the host
  * writes the next byte.
  */

@@ -188,6 +188,10 @@ overrides:
 
 packageExtensionsChecksum: sha256-YybZdidAA15/x6R19t0W3iqnnd2bDOSW/FrgFtnFwiM=
 
+patchedDependencies:
+  '@agent-native/core@0.235.0': 0feabcc2297cb8309c78170a45e152ac60b6c4112af0aee898179d8c772c1ccc
+  '@agent-native/toolkit@0.231.0': 444ae6ad9b9a81f5592869895caf9409ec0fc3598dfae7a062a0543f988acf30
+
 importers:
 
   .:
@@ -233,13 +237,13 @@ importers:
         version: 0.235.0
       '@agent-native/core':
         specifier: 0.235.0
-        version: 0.235.0(f1749fc2a99585389646636d57ca97d1)
+        version: 0.235.0(patch_hash=0feabcc2297cb8309c78170a45e152ac60b6c4112af0aee898179d8c772c1ccc)(f1749fc2a99585389646636d57ca97d1)
       '@agent-native/otel':
         specifier: 0.1.46
-        version: 0.1.46(@agent-native/core@0.235.0(f1749fc2a99585389646636d57ca97d1))
+        version: 0.1.46(@agent-native/core@0.235.0(patch_hash=0feabcc2297cb8309c78170a45e152ac60b6c4112af0aee898179d8c772c1ccc)(f1749fc2a99585389646636d57ca97d1))
       '@agent-native/toolkit':
         specifier: 0.231.0
-        version: 0.231.0(93b85269cf6814d69758d27b99fb4b4c)
+        version: 0.231.0(patch_hash=444ae6ad9b9a81f5592869895caf9409ec0fc3598dfae7a062a0543f988acf30)(718c72043d24e6bf60dafdbeead725b0)
       '@ai-sdk/anthropic':
         specifier: ^3.0.71
         version: 3.0.146(zod@4.6.7)
@@ -6671,7 +6675,7 @@ snapshots:
       '@ag-ui/core': 0.0.59
       '@noble/hashes': 2.4.0
 
-  '@agent-native/core@0.235.0(f1749fc2a99585389646636d57ca97d1)':
+  '@agent-native/core@0.235.0(patch_hash=0feabcc2297cb8309c78170a45e152ac60b6c4112af0aee898179d8c772c1ccc)(f1749fc2a99585389646636d57ca97d1)':
     dependencies:
       '@agent-native/agentkit': 0.235.0
       '@agent-native/recap-cli': 0.5.110(playwright@1.65.1)
@@ -6806,9 +6810,9 @@ snapshots:
       - vitest
       - vue
 
-  '@agent-native/otel@0.1.46(@agent-native/core@0.235.0(f1749fc2a99585389646636d57ca97d1))':
+  '@agent-native/otel@0.1.46(@agent-native/core@0.235.0(patch_hash=0feabcc2297cb8309c78170a45e152ac60b6c4112af0aee898179d8c772c1ccc)(f1749fc2a99585389646636d57ca97d1))':
     dependencies:
-      '@agent-native/core': 0.235.0(f1749fc2a99585389646636d57ca97d1)
+      '@agent-native/core': 0.235.0(patch_hash=0feabcc2297cb8309c78170a45e152ac60b6c4112af0aee898179d8c772c1ccc)(f1749fc2a99585389646636d57ca97d1)
       '@opentelemetry/api': 1.10.0
       '@opentelemetry/context-async-hooks': 2.12.1(@opentelemetry/api@1.10.0)
       '@opentelemetry/exporter-metrics-otlp-proto': 0.222.0(@opentelemetry/api@1.10.0)
@@ -6821,7 +6825,7 @@ snapshots:
     optionalDependencies:
       playwright: 1.65.1
 
-  '@agent-native/toolkit@0.231.0(93b85269cf6814d69758d27b99fb4b4c)':
+  '@agent-native/toolkit@0.231.0(patch_hash=444ae6ad9b9a81f5592869895caf9409ec0fc3598dfae7a062a0543f988acf30)(718c72043d24e6bf60dafdbeead725b0)':
     dependencies:
       '@agent-native/agentkit': 0.231.0
       '@assistant-ui/react': 0.12.28(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(ai@6.0.258(zod@4.6.7))(immer@11.2.13)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
@@ -6920,7 +6924,7 @@ snapshots:
       yjs: 13.6.33
       zod: 4.6.7
     optionalDependencies:
-      '@agent-native/core': 0.235.0(f1749fc2a99585389646636d57ca97d1)
+      '@agent-native/core': 0.235.0(patch_hash=0feabcc2297cb8309c78170a45e152ac60b6c4112af0aee898179d8c772c1ccc)(f1749fc2a99585389646636d57ca97d1)
       '@xterm/addon-fit': 0.11.0
       '@xterm/addon-web-links': 0.12.0
       '@xterm/xterm': 6.0.0

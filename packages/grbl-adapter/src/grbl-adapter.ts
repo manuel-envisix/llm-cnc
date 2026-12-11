@@ -124,7 +124,7 @@ export class GrblMachineAdapter implements MachineAdapter {
     );
     // Ask for a status report while waiting. A status report proves that GRBL answers, as a
     // banner does. The polling also matters on its own: on some Windows serial setups a reply
-    // reaches us only when we write the next byte (docs/open-questions.md, H12).
+    // reaches us only when we write the next byte (measured 2026-12-08; cause not found).
     let poll: TimerHandle | null = null;
     try {
       this.bannerSeen = false;

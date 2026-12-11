@@ -30,7 +30,8 @@ interface Trace {
 }
 
 export interface DrawChange extends Record<string, unknown> {
-  copies: AddedShape[];
+  copies?: AddedShape[];
+  drawnLines?: Pt[][];
   layout?: Artwork['layout'];
   modes?: Record<string, Mode>;
 }
@@ -100,6 +101,22 @@ export function useDrawTools({
         modes: { [String(index)]: tool.mode },
       },
       [index],
+    );
+  };
+
+  /** Engrave and Carve may end a manual contour open (Estlcam: the checkmark). */
+  const canOpen = tool.mode === 'outline' || tool.mode === 'vcarve';
+  const finishOpen = async (points: Pt[]) => {
+    if (!data || points.length < 2) return;
+    setTrace(null);
+    await onCommit(
+      {
+        drawnLines: [
+          ...(data.drawnLines ?? []),
+          points.map(([x, y]): Pt => [r2(x), r2(y)]),
+        ],
+      },
+      null,
     );
   };
 
@@ -244,7 +261,7 @@ export function useDrawTools({
   const status = tracing
     ? (note ??
       (trace
-        ? `${trace.points.length} points. Left click: ${suggestion ? 'the green way' : 'a straight line'}; right click: straight; Enter closes, Backspace takes back.`
+        ? `${trace.points.length} points. Left click: ${suggestion ? 'the green way' : 'a straight line'}; right click: straight; Enter closes${canOpen ? ', Shift+Enter ends it open' : ''}, Backspace takes back.`
         : 'Click the start point on the drawing (or anywhere for a free point).'))
     : stamping
       ? stampSource
@@ -307,9 +324,15 @@ export function useDrawTools({
         });
       return true;
     },
-    /** Enter: closes the contour with a straight line. */
-    close: () => {
-      if (trace && trace.points.length >= 3) void finish(trace.points);
+    /** Enter: closes the contour with a straight line; Shift+Enter ends it open (Engrave, Carve). */
+    close: (open = false) => {
+      if (open && canOpen && trace && trace.points.length >= 2) void finishOpen(trace.points);
+      else if (trace && trace.points.length >= 3) void finish(trace.points);
+    },
+    /** A line is being drawn that may end open. */
+    canFinishOpen: canOpen && (trace?.points.length ?? 0) >= 2,
+    finishOpen: () => {
+      if (trace) void finishOpen(trace.points);
     },
     /** Escape: drops the unfinished contour; false when there is none. */
     cancel: () => {

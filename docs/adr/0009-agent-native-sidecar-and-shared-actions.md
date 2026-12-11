@@ -56,3 +56,12 @@ Postgres/PGlite) and cannot be embedded as a library into our Fastify server.
 - Chat approvals happen in the embedded chat on the operator's screen; they are local approvals in
   the sense of [safety.md](../safety.md), not remote ones. A remote deployment would need real login
   first (see open questions).
+
+## Amendment 2026-12-09: patched framework packages (B-38)
+
+Agent-Native 0.235.0 drops an action's `approvalLabel` on the client, so the approval card asked
+"run connect machine?" instead of the question Envisix writes for each guarded action. The
+model picker named the OpenAI engine's default model while the offline endpoint answered.
+`patches/@agent-native__core@0.235.0.patch` and `patches/@agent-native__toolkit@0.231.0.patch`
+(pnpm `patchedDependencies`) fix both; they are small and each hunk is marked "Envisix patch"
+where it changes behaviour. Every Agent-Native update must port or drop them (open question V6).

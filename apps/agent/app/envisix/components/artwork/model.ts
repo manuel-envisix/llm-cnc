@@ -116,6 +116,7 @@ export interface Artwork {
   /** Plunge angle of the ramp; above 0 it replaces the ramp length. */
   rampAngleDeg?: number;
   rotationDeg?: number;
+  rotationCenterMm?: [number, number];
   arcs: boolean;
   leadInMm: number;
   startPoints: Record<string, [number, number][]>;
@@ -130,6 +131,8 @@ export interface Artwork {
   openLines?: { index: number; mode: 'outline' | 'skip'; bounds: number[]; fromText?: number }[];
   /** Text in the stroke font, engraved as open lines. */
   texts?: ArtworkText[];
+  /** Open lines drawn by hand (B-34). */
+  drawnLines?: [number, number][][];
   groupJobs: Partial<Record<'vcarve' | 'through', string>>;
   toolPlan: {
     installed: 'v-bit' | 'flat';
@@ -144,7 +147,8 @@ export interface Artwork {
   >;
   tabPoints: Record<string, [number, number][]>;
   /** Every tab (hand-placed and evenly spaced): centre on the tool path, drawing coordinates. */
-  tabMarks?: { region: number; x: number; y: number }[];
+  /** `path`: the bridge the tab keeps along the tool path, as long as the tab. */
+  tabMarks?: { region: number; x: number; y: number; path?: [number, number][] }[];
   depthRequired: boolean;
   shapeSettings?: Record<string, ShapeSettings>;
   /** Job overrides; null = the tool and material setting. */

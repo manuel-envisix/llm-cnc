@@ -22,3 +22,6 @@ packageExtensions:
   node-pty@*:
     dependencies:
       node-gyp: ^12.4.0
+patchedDependencies:
+  '@agent-native/core@0.235.0': patches/@agent-native__core@0.235.0.patch
+  '@agent-native/toolkit@0.231.0': patches/@agent-native__toolkit@0.231.0.patch

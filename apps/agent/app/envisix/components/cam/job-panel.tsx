@@ -14,7 +14,68 @@ import {
 } from '@/envisix/components/artwork/cutting-controls';
 import { NumberField } from '@/envisix/components/cam/number-field';
 import { api } from '@/envisix/lib/api';
+import { useStore } from '@/envisix/state/store';
 import type { ArtworkModel } from '@/envisix/components/cam/use-artwork';
+
+interface TileJob {
+  tile: number;
+  jobId: string;
+  name: string;
+  moveBoardMm: number;
+  step: string;
+  validation: { ok: boolean };
+}
+
+/**
+ * A drawing wider than the machine reaches (B-36): one job per tile, the board moved by the pitch
+ * between them. Objects across a tile edge are refused by the server.
+ */
+function TileJobs({ busy }: { busy: boolean }) {
+  const { act } = useStore();
+  const [pitch, setPitch] = useState<number | null>(null);
+  const [made, setMade] = useState<{ pitchMm: number; jobs: TileJob[] } | null>(null);
+  const create = async () => {
+    const r = await act(() =>
+      api.action<{ pitchMm: number; jobs: TileJob[] }>('create_tile_jobs', {
+        ...(pitch ? { pitchMm: pitch } : {}),
+      }),
+    );
+    if (r) setMade(r);
+  };
+  return (
+    <div className="space-y-1.5 text-xs">
+      <p className="text-muted-foreground">
+        For a drawing wider than the X travel: one job per tile; move the board by the tile width
+        between the jobs.
+      </p>
+      <div className="flex items-center gap-2">
+        <span>Tile width</span>
+        <NumberField
+          aria-label="Tile width in mm"
+          className="w-20"
+          value={pitch}
+          placeholder="X travel"
+          disabled={busy}
+          onCommit={(v) => setPitch(v)}
+        />
+        <span>mm</span>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void create()}>
+          Create tile jobs
+        </Button>
+      </div>
+      {made && (
+        <ol className="list-decimal space-y-1 pl-4">
+          {made.jobs.map((j) => (
+            <li key={j.jobId}>
+              <span className="font-medium">{j.name}</span>
+              {j.validation.ok ? '' : ' (validation: see Jobs)'}. {j.step}
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
 
 /** A collapsible group of the job panel. */
 /**
@@ -24,12 +85,14 @@ import type { ArtworkModel } from '@/envisix/components/cam/use-artwork';
  */
 function AngleCorrection({
   value,
+  center,
   busy,
   onChange,
 }: {
   value: number;
+  center: [number, number];
   busy: boolean;
-  onChange(deg: number): void;
+  onChange(change: { rotationDeg?: number; rotationCenterMm?: [number, number] | null }): void;
 }) {
   const [first, setFirst] = useState<{ x: number; y: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -41,9 +104,16 @@ function AngleCorrection({
     if (!p.work) throw new Error('The work position is not known: set the zero first');
     return p.work;
   };
-  const measure = async () => {
+  const run = async (step: () => Promise<void>) => {
     setError(null);
     try {
+      await step();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const measure = () =>
+    run(async () => {
       const p = await here();
       if (!first) {
         setFirst(p);
@@ -54,11 +124,9 @@ function AngleCorrection({
         throw new Error('Touch the two points at least 20 mm apart along the edge');
       }
       const deg = (Math.atan2(p.y - first.y, p.x - first.x) * 180) / Math.PI;
-      onChange(Math.round(deg * 1000) / 1000);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  };
+      onChange({ rotationDeg: Math.round(deg * 1000) / 1000 });
+    });
+  const round = (v: number) => Math.round(v * 100) / 100;
   return (
     <div className="space-y-1 text-xs">
       <div className="flex items-center gap-2">
@@ -68,9 +136,9 @@ function AngleCorrection({
           value={value}
           min={-45}
           disabled={busy}
-          onCommit={(v) => onChange(v ?? 0)}
+          onCommit={(v) => onChange({ rotationDeg: v ?? 0 })}
         />
-        <span>° about X0 Y0</span>
+        <span>°</span>
         <Button
           size="sm"
           variant="outline"
@@ -80,6 +148,50 @@ function AngleCorrection({
         >
           {first ? 'Second point' : 'First point'}
         </Button>
+      </div>
+      <div className="flex items-center gap-1.5">
+        <span title="The point the job turns about, in work coordinates">About X</span>
+        <NumberField
+          aria-label="Pivot X in mm"
+          className="w-16"
+          value={center[0]}
+          disabled={busy}
+          onCommit={(v) => onChange({ rotationCenterMm: [v ?? 0, center[1]] })}
+        />
+        <span>Y</span>
+        <NumberField
+          aria-label="Pivot Y in mm"
+          className="w-16"
+          value={center[1]}
+          disabled={busy}
+          onCommit={(v) => onChange({ rotationCenterMm: [center[0], v ?? 0] })}
+        />
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-6 px-1.5"
+          disabled={busy}
+          title="Turn about the point where the tool stands now (work coordinates)"
+          onClick={() =>
+            void run(async () => {
+              const p = await here();
+              onChange({ rotationCenterMm: [round(p.x), round(p.y)] });
+            })
+          }
+        >
+          Tool position
+        </Button>
+        {(center[0] !== 0 || center[1] !== 0) && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-6 px-1.5"
+            disabled={busy}
+            onClick={() => onChange({ rotationCenterMm: null })}
+          >
+            X0 Y0
+          </Button>
+        )}
       </div>
       {error && <p className="text-destructive">{error}</p>}
     </div>
@@ -241,11 +353,16 @@ export function JobPanel({
           />
         </Group>
 
+        <Group title="Tiles (larger than the machine)">
+          <TileJobs busy={busy} />
+        </Group>
+
         <Group title="Angle correction">
           <AngleCorrection
             value={data.rotationDeg ?? 0}
+            center={data.rotationCenterMm ?? [0, 0]}
             busy={busy}
-            onChange={(rotationDeg) => void update({ rotationDeg })}
+            onChange={(change) => void update(change)}
           />
         </Group>
 

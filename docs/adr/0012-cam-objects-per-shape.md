@@ -129,9 +129,11 @@ The second round follows the same Estlcam traces:
   turn, and `scale` sizes it about its centre. Top to bottom is a mirror plus 180°. The Select
   flyout has Mirror, Scale and Tile for the selection; the stamp can mirror its copies.
   Tile repeats the selection in columns and rows. Estlcam's Kacheln splits a job that is larger
-  than the machine into tiles; that is not built (open question C8).
+  than the machine into tiles; that is backlog item B-36. Correction 2026-12-09: Estlcam's
+  Kacheln is also an array of copies (`estlcam_rea/tiling-and-copying.md`); B-36 splits a large job
+  in its own way.
 
-The comparison with the Estlcam export of the Spielfiguren (open question C7) found the same
+The comparison with the Estlcam export of the Spielfiguren (open question E7) found the same
 depth steps and tab top, and a cut length within 1.1 %.
 
 ## Amendment 2026-12-09: the Tic Tac Toe tutorial of Estlcam 12
@@ -174,7 +176,34 @@ The rest of the tutorial, built after that:
 - Text (`texts`): stroke-font text at a point and angle, or along an open line of the drawing.
   The strokes become open lines after the lines of the drawing. A QR code is imported as an
   image and traced like any logo.
-- Saved drawings (`list_artworks`, `open_artwork`) are kept 30 days after their last use. A new
+- Saved drawings (`list_artworks`, `open_artwork`, `delete_artwork`) stay in the database until the
+  operator deletes them; every change is stored at once (B-33). A new
   version of a drawing (`replaceArtworkId`) keeps the settings of shapes and lines in the same
   place with the same size, within 2 %.
 - Number fields calculate (`19-10,5`).
+
+## Amendment 2026-12-09: answers to the open questions
+
+- Shorter rapid way (B-35): without a hand-set order, parts and cut-outs go along the nearest
+  next shape, inner shapes still first. The Spielfiguren job has 1013 mm of rapid moves, Estlcam
+  1032 mm (open question E7, closed).
+- No air cuts (B-35): a path inside a pocket cut before it starts at the pocket floor. Every tool
+  centre point must keep a tool radius from the pocket's loops, holes and islands. Only pockets
+  cut earlier count: through cuts come after all pockets, other shapes after pockets with a lower
+  index. The tool rapids to 1 mm above the floor and goes down at the plunge feed; the same holds
+  for the operator's start depth.
+- Angle correction about a chosen point (B-37): `rotationCenterMm` in work coordinates, X0 Y0
+  by default. The Job dialog takes it from the tool position. The program still ends above X0 Y0.
+- Open manual engraving (B-34): `drawnLines` are open lines drawn by hand. They come after the
+  drawing's own lines and before the text lines, so text can follow them. Engrave and Carve end a
+  manual contour open with Shift+Enter or "End open".
+- Tiles (B-36): `create_tile_jobs` makes one job per tile of a drawing wider than the X travel.
+  An object belongs to the tile its whole cut lies in; one across a tile edge is refused, because
+  two halves would leave a step where they meet. Tile k is moved by k times the pitch; the
+  operator moves the board that far in -X and sets the zero at the marked board point. Each tile
+  job is validated and approved on its own.
+- Manual route search (E6): if no way along shared end points exists, the page also changes
+  lines where they cross and then bridges the smallest gap, in Estlcam's order. A way over
+  shared points always wins, because Estlcam only tries the others when the first search fails.
+- Tabs are drawn as the bridge they keep: as long as the tab, as wide as the tool, along the
+  tool path.

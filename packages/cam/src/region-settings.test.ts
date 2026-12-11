@@ -81,6 +81,16 @@ describe('per-object depth and tabs', () => {
     const marks = artworkTabMarks(geo, options);
     expect(marks.filter((m) => m.region === 0)).toHaveLength(3);
     expect(marks.filter((m) => m.region === 1)).toHaveLength(1);
+    // Each mark carries the bridge along the tool path: the tab length of 4 mm, centred on the
+    // mark (the tool rises over 4 + 3 = 7 mm, its radius still cuts at each end).
+    for (const m of marks) {
+      const len = m.path
+        .slice(1)
+        .reduce((s, p, i) => s + Math.hypot(p[0] - m.path[i]![0], p[1] - m.path[i]![1]), 0);
+      expect(len).toBeCloseTo(4, 1);
+      const mid = m.path[Math.floor(m.path.length / 2)]!;
+      expect(Math.hypot(mid[0] - m.x, mid[1] - m.y)).toBeLessThan(2.1);
+    }
     const { paths } = artworkToolpaths(geo, { ...options, modes: [...options.modes] });
     const tabTops = paths.filter((p) => p.tabs).map((p) => [p.points[0]![0] > 30, p.tabTopDepthMm]);
     // Tab top = cut depth 9.5 − height (Estlcam): shape 0 at 6.5 mm, shape 1 at 4.5 mm.

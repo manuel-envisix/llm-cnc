@@ -155,7 +155,7 @@ const autoManual = (parent: PaletteId, mode: Mode, name: string): PaletteTool[] 
     id: `${parent}-manual` as PaletteId,
     label: 'Manual',
     estlcam: 'Manuell',
-    hint: 'Click a start point and move along the drawing. Left click takes the suggested way, right click a straight line. Back at the start the contour closes; Enter closes it straight, Backspace takes back a step.',
+    hint: 'Click a start point and move along the drawing. Left click takes the suggested way, right click a straight line. Back at the start the contour closes; Enter closes it straight, Backspace takes back a step. Engrave and Carve: Shift+Enter ends it as an open line.',
     icon: Hand,
     kind: 'trace',
     mode,

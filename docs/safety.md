@@ -88,8 +88,11 @@ no longer passes (e.g. the spoilboard was removed after approving a cut-through)
 - Job revision validated with zero errors; warnings acknowledged.
 - Valid approval for the current context.
 - Exclusive control lock acquired by the executing session.
-- Operator confirmed spindle state manually (the target machine's spindle is manual; `M3/M5` have
-  no physical effect).
+- Operator confirmed spindle state manually when the profile's spindle control is `manual` (the
+  target machine today; `M3/M5` have no physical effect). With `grbl` the relay is wired to the
+  spindle enable output and the job switches the spindle with `M3` and `M5`. Only the operator
+  changes this in Machine setup, with the machine idle; the change withdraws all approvals. A
+  feed hold does not stop the spindle in either case.
 
 ## 5. Validation rules (Phase 5, partly Phase 3)
 
@@ -125,7 +128,7 @@ no longer passes (e.g. the spoilboard was removed after approving a cut-through)
 |---|---|---|
 | **Feed hold** | GRBL `!` — decelerates motion, keeps position, resumable with cycle start `~` | Does not stop the spindle on this machine |
 | **Software stop** | Feed hold, then flush the stream, then soft reset (Ctrl-X); job ends | Does not cut power. After a complete hold the position is kept; a reset in motion needs re-homing |
-| **Physical emergency stop** | Hardware circuit cutting power to motors/spindle | Not controlled by software. Installed on the target machine and verified by the operator (2026-12-06); what exactly it cuts is still open question H1. |
+| **Physical emergency stop** | Hardware circuit cutting power to motors/spindle | Not controlled by software. Installed on the target machine and verified by the operator (2026-12-06); it cuts motors and spindle; with USB connected the controller stays on and GRBL sees no reset. |
 
 The UI must never label a software control as "Emergency stop".
 

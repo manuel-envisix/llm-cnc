@@ -142,6 +142,37 @@ interface HomingStage {
   to: Vec3;
   durationMs: number;
   axisMmPerMs: number;
+  /** Per axis, mm/ms²; 0 = no acceleration (debounce pauses). */
+  accelMmPerMs2: Vec3;
+  /** Ends on the switch: GRBL stops at once, without slowing down. */
+  stopsOnSwitch: boolean;
+}
+
+/** Time to travel `d` mm from rest at most `v` mm/ms with `a` mm/ms²; `abrupt` = no slowing down. */
+function travelMs(d: number, v: number, a: number, abrupt: boolean): number {
+  if (d <= 0) return 0;
+  if (a <= 0) return d / v;
+  const ramp = (v * v) / (2 * a);
+  if (abrupt) return d <= ramp ? Math.sqrt((2 * d) / a) : (d - ramp) / v + v / a;
+  return d <= 2 * ramp ? 2 * Math.sqrt(d / a) : (d - 2 * ramp) / v + (2 * v) / a;
+}
+
+/** Distance covered after `t` ms of such a move (see travelMs). */
+function travelledMm(t: number, d: number, v: number, a: number, abrupt: boolean): number {
+  if (d <= 0) return 0;
+  if (a <= 0) return Math.min(d, t * v);
+  const total = travelMs(d, v, a, abrupt);
+  if (t >= total) return d;
+  // Top speed reached (trapezoid) or not (triangle).
+  const top = abrupt ? Math.min(v, Math.sqrt(2 * a * d)) : Math.min(v, Math.sqrt(a * d));
+  const tUp = top / a;
+  if (t <= tUp) return 0.5 * a * t * t;
+  const up = 0.5 * a * tUp * tUp;
+  const tDown = abrupt ? 0 : tUp;
+  const cruiseMs = total - tUp - tDown;
+  if (t <= tUp + cruiseMs) return up + (t - tUp) * top;
+  const s = t - tUp - cruiseMs;
+  return up + cruiseMs * top + top * s - 0.5 * a * s * s;
 }
 
 interface StreamJob {
@@ -377,19 +408,41 @@ export class SimulatedMachineAdapter implements MachineAdapter {
     const seek = this.profile.homing.seekRateMmPerMin;
     const locate = this.profile.homing.feedRateMmPerMin;
     const debounceMs = this.settingOr(26, 250);
-    const stage = (from: Vec3, to: Vec3, rate: number): HomingStage => {
+    // GRBL 1.1 limits_go_home: each axis moves at the homing rate with its acceleration ($120,
+    // $121) and stops at once when its switch closes; after every phase it waits $26.
+    const accel = { x: 0, y: 0, z: 0 } as Vec3;
+    for (const axis of axes) {
+      accel[axisKey(axis)] = this.profile.axes[axis].accelerationMmPerS2 / 1_000_000;
+    }
+    const stage = (from: Vec3, to: Vec3, rate: number, stopsOnSwitch: boolean): HomingStage => {
       const axisMmPerMs = rate / 60_000;
       const distances = sub(to, from);
-      const longest = Math.max(...axes.map((axis) => Math.abs(distances[axisKey(axis)])), 0);
-      return { from, to, durationMs: longest / axisMmPerMs, axisMmPerMs };
+      const durationMs = Math.max(
+        ...axes.map((axis) => {
+          const k = axisKey(axis);
+          return travelMs(Math.abs(distances[k]), axisMmPerMs, accel[k], stopsOnSwitch);
+        }),
+        0,
+      );
+      return { from, to, durationMs, axisMmPerMs, accelMmPerMs2: accel, stopsOnSwitch };
     };
+    const pause = (at: Vec3): HomingStage => ({
+      from: at,
+      to: at,
+      durationMs: debounceMs,
+      axisMmPerMs: 0,
+      accelMmPerMs2: { x: 0, y: 0, z: 0 },
+      stopsOnSwitch: false,
+    });
     const stages = [
-      stage(physical, switches, seek),
-      { from: switches, to: switches, durationMs: debounceMs, axisMmPerMs: 0 },
-      stage(switches, pullOff, seek),
-      stage(pullOff, switches, locate),
-      { from: switches, to: switches, durationMs: debounceMs, axisMmPerMs: 0 },
-      stage(switches, pullOff, seek),
+      stage(physical, switches, seek, true),
+      pause(switches),
+      stage(switches, pullOff, seek, false),
+      pause(pullOff),
+      stage(pullOff, switches, locate, true),
+      pause(switches),
+      stage(switches, pullOff, seek, false),
+      pause(pullOff),
     ];
     const durationMs = stages.reduce((total, phase) => total + phase.durationMs, 0);
     const startedAt = this.clock.now();
@@ -894,13 +947,15 @@ export class SimulatedMachineAdapter implements MachineAdapter {
     if (this.pendingHome) {
       const { startedAt, stages } = this.pendingHome;
       let elapsed = this.clock.now() - startedAt;
-      for (const { from, to, durationMs, axisMmPerMs } of stages) {
+      for (const { from, to, durationMs, axisMmPerMs, accelMmPerMs2, stopsOnSwitch } of stages) {
         if (elapsed < durationMs) {
           const position = { ...from };
           for (const axis of AXES) {
             const k = axisKey(axis);
             const delta = to[k] - from[k];
-            position[k] += Math.sign(delta) * Math.min(Math.abs(delta), elapsed * axisMmPerMs);
+            position[k] +=
+              Math.sign(delta) *
+              travelledMm(elapsed, Math.abs(delta), axisMmPerMs, accelMmPerMs2[k], stopsOnSwitch);
           }
           return sub(position, this.offset);
         }

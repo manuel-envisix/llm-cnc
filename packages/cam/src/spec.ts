@@ -138,6 +138,19 @@ export const OperationSchema = z.discriminatedUnion('type', [
      * shapes + k (CAM-09).
      */
     copies: z.array(AddedShapeSchema).max(100).default([]),
+    /**
+     * Open lines drawn by hand (Estlcam: manual engraving with the checkmark), engraved along the
+     * line. They come after the drawing's own lines and before the text lines.
+     */
+    drawnLines: z
+      .array(
+        z
+          .array(z.tuple([mm, mm]))
+          .min(2)
+          .max(2000),
+      )
+      .max(100)
+      .default([]),
     /** Text in the stroke font, added as open lines after the drawing's own (Estlcam: Text). */
     texts: z
       .array(
@@ -251,6 +264,23 @@ export const MachiningSpecSchema = z.object({
    * checks run before the turn, in the workpiece's own coordinates.
    */
   rotationDeg: z.number().min(-45).max(45).default(0),
+  /** The point the angle correction turns about, in work coordinates (mm); X0 Y0 by default. */
+  rotationCenterMm: z.tuple([z.number(), z.number()]).default([0, 0]),
+  /**
+   * One tile of a job larger than the machine (B-36): only the objects whose cut lies within
+   * X fromMm..toMm (work coordinates of the whole board), moved by -shiftMm. Between tiles the
+   * operator moves the board by the pitch and sets the zero again.
+   */
+  tile: z
+    .object({
+      index: z.number().int().min(0),
+      count: z.number().int().min(1),
+      fromMm: z.number(),
+      toMm: z.number(),
+      shiftMm: z.number(),
+    })
+    .nullable()
+    .optional(),
   tool: z.object({
     id: z.string().optional(),
     name: z.string().optional(),

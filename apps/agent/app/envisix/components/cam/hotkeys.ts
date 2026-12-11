@@ -10,8 +10,8 @@ export interface CamKeys {
   onRemove(): void;
   onUndo(): void;
   onRedo(): void;
-  /** Enter: finish what is being drawn (a manual contour). */
-  onEnter?(): void;
+  /** Enter: finish what is being drawn (a manual contour); with Shift it stays open. */
+  onEnter?(open: boolean): void;
 }
 
 /** True while the operator types somewhere (chat, a field, a menu). */
@@ -61,7 +61,7 @@ export function useCamHotkeys(keys: CamKeys) {
       }
       if (key === 'Enter' && k.onEnter) {
         e.preventDefault();
-        k.onEnter();
+        k.onEnter(e.shiftKey);
         return;
       }
       if (key === 'Delete') {

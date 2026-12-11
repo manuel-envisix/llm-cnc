@@ -130,5 +130,8 @@ invalidates approvals at the transition. Live mode requires an explicit **arming
   validations and runs as one JSON file (`envisix-job-bundle` v1, `packages/shared/src/job-bundle.ts`);
   `import_job_bundle` checks every hash and creates a new job. Imported history stays read-only
   context, and the job is validated again before it can run here.
+- **G-code rules for jobs:** jobs reject `G10`, `G92*`, `G28/G30`, `G53`, `G38.x` and `G93`; Envisix
+  workflows set offsets and probe. `G43.1` gives a warning. The interpreter in `packages/gcode`
+  knows no machine; spindle, coolant and envelope checks are in `packages/validation`.
 - **Network binding:** server binds to `127.0.0.1` by default. Remote access is opt-in and requires
   auth (Phase 5).

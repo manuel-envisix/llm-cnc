@@ -160,8 +160,8 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
   is refused; saving 279.5 mm returns `$130=279.5` and ordinary jogs then use it; Y, Z, long
   steps and agent calls are refused; a saved value survives a restart
   (`apps/server/src/machine-travel.test.ts`).
-- Open: Y homes in the negative direction (open question H11). The page does not write `$130`
-  to the controller; the operator sets it in the console.
+- Y needs no calibration (operator, 2026-12-09). The page does not write `$130` to the
+  controller; the operator sets it in the console.
 
 ### B-22 Tabs visible, zero point on the drawing — done
 - Every tab of parts and cut-outs is drawn: in the CAM drawing (amber dots on the tool path,
@@ -232,7 +232,7 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - The agent reads the CAM selection with `view_screen` and selects with `select_cam_objects`.
 - Acceptance: `packages/cam/src/region-settings.test.ts` (placed tabs),
   `apps/server/src/cam-selection.test.ts`.
-- Open: flyout behaviour per Estlcam mode (open question C1).
+- Done: the analysis in `estlcam_rea/tool-mode-ui-map.md` settled the flyout behaviour per mode (ADR-0012).
 
 ### B-29 Auto and Manual contours, stamping — done
 - Auto lights up the contour under the pointer and gives it the operation on a click; Manual
@@ -275,7 +275,77 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Also built: resume from a line, angle correction, text along a line, saved drawings and
   drawing replacement, calculating number fields (`apps/server/src/resume-job.test.ts`,
   `apps/agent/app/envisix/lib/calc.test.ts`).
-- Open: a project file between computers (C13); readability of a traced QR code (C12).
+- Saved drawings move to B-33 (kept in the database without expiry).
+
+### B-33 Drawings stay in the database — done
+- The operator decided on 2026-12-09: every drawing and its CAM settings stay in the database
+  without expiry and without a save or load step. This replaces the 30-day expiry.
+  `delete_artwork` removes one; the page has a delete button next to the saved drawings.
+- Acceptance: a drawing past its old expiry still loads; every edit is stored at once; delete
+  opens the drawing used last (`apps/server/src/tutorial-workflow.test.ts`).
+
+### B-34 Open manual engraving — done
+- Estlcam's checkmark for Engraving and Carve: a contour drawn by hand stays open and is engraved
+  along its line.
+- `drawnLines` on `update_artwork`; the page ends a manual contour open with Shift+Enter or
+  "End open" when Engrave or Carve is the main tool.
+- Acceptance: an open drawn contour becomes an engraved line in the job, from the page and the chat
+  (`apps/server/src/tutorial-workflow.test.ts`).
+
+### B-35 Shorter rapid moves, no air cuts over cleared areas — done
+- Order the contours so the rapid way is no longer than Estlcam's for the Spielfiguren (1032 mm,
+  Envisix 1249 mm on 2026-12-08). Use `estlcam_rea/machining-order.md`.
+- A contour inside an area that a pocket or the surround of an island already cleared starts its
+  passes at the cleared depth, not at Z0.
+- Acceptance: rapid length of the Spielfiguren job at or below Estlcam's (1013 mm against 1032 mm,
+  `packages/cam/src/part-order.test.ts`); a contour, hole or pocket inside a pocket has no pass
+  above the pocket floor (`packages/cam/src/contour-objects.test.ts`).
+
+### B-36 Tiling of jobs larger than the machine — done
+- Split a job into tiles that are cut one after another. Between tiles the operator moves the
+  stock and sets the zero again. Estlcam's `Kacheln` is an array of copies (the Tile tool here,
+  `estlcam_rea/tiling-and-copying.md`); splitting a large job has no Estlcam counterpart.
+- `create_tile_jobs` (pitch default: X travel minus 10 mm); the Job dialog has "Tiles". Every
+  object goes whole into one tile; one across a tile edge is refused (TILE_SPLITS_OBJECT).
+- Acceptance: a drawing wider than the X travel becomes tile jobs that each pass validation, with
+  the stock move and the new zero as operator steps (`apps/server/src/tile-jobs.test.ts`,
+  `packages/cam/src/contour-objects.test.ts`).
+
+### B-37 Angle correction about a chosen point — done
+- `rotationDeg` turns the job about X0 Y0 today. The operator picks another pivot.
+- `rotationCenterMm` on `update_artwork`; the Job dialog has the pivot fields and "Tool position".
+- Acceptance: a job turned about a chosen point keeps that point fixed, from the page and the chat
+  (`packages/cam/src/contour-objects.test.ts`).
+
+### B-38 The chat shows the real model and the approval text — done
+- The model picker names the provider that answers, and the approval card shows `approvalLabel`
+  (open question V5).
+- Check an Agent-Native update past `core 0.235.0` / toolkit `0.231.0` (V6) and whether the
+  composer warning of V7 remains.
+- Agent-Native drops `approvalLabel` in the client, also in 0.239.0. Two pnpm patches
+  (`patches/`) keep it in the live event, the stored thread and both approval cards. The OpenAI
+  engine's default model comes from `AGENT_NATIVE_OPENAI_DEFAULT_MODEL`; `pnpm dev`, Docker and
+  the E2E setup set `envisix-offline` together with the offline endpoint. A model stored in
+  Settings still wins. The update to 0.239.0 waits (V6); V7 stays open.
+
+### B-39 Digital twin from the real machine — partly done
+- Take spoilboard height, stock position, spindle and gantry sizes from the live-run logs where
+  they are recorded; the operator measures the rest (S3).
+- Fit the homing phases to timed homing runs from the logs (S4).
+- Turn a recorded real session into a replay fixture in `packages/grbl-adapter/fixtures/` (S5).
+- Done 2026-12-09: homing follows GRBL 1.1 (acceleration, abrupt stop on the switch, `$26` after
+  every phase). Open: no real log or recording exists yet; the measurements and the recording
+  steps are listed in S3 to S5.
+
+### B-40 Spindle on and off through the relay — done
+- The spindle is switched by hand today. The operator may wire the relay to GRBL later; then
+  `M3`/`M5` switch it and the machine profile says so.
+- `set_spindle_control` (workspace only, operator, machine idle) sets `spindle.control` to
+  `manual` or `grbl`, stored across restarts, and withdraws all approvals. Machine setup has the
+  "Spindle" panel. With `grbl`, engraving jobs start with `M3 S<$30>` and end with `M5`, and the
+  start dialog does not ask about the spindle (`apps/server/src/spindle-control.test.ts`).
+- Before switching to `grbl` the operator checks on the machine that `M3 S<$30>` switches the
+  relay and `M5` releases it (open question H14).
 
 ## P2 — Hardware fidelity and diagnostics
 

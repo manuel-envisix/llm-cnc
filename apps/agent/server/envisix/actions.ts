@@ -11,7 +11,7 @@ const summarize = (args: unknown) => {
 function approvalQuestion(c: ActionContract, args: unknown): string {
   const a = (args ?? {}) as Record<string, unknown>;
   if (c.name === 'start_job') {
-    return `Start the approved job on the machine? The agent states: spindle switched on manually = ${String(a.spindleConfirmed)}, work area clear = ${String(a.areaClear)}. Only approve if this is true and you are at the machine.`;
+    return `Start the approved job on the machine? The agent states: spindle switched on manually (only needed for a manual spindle) = ${String(a.spindleConfirmed)}, work area clear = ${String(a.areaClear)}. Only approve if this is true and you are at the machine.`;
   }
   if (c.name === 'approve_job') {
     return 'Approve this job for execution in the current setup (work zero, Z reference, tool)?';

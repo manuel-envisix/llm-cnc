@@ -65,15 +65,71 @@ describe('manual contour route', () => {
     ]);
   });
 
-  it('finds no way between separate drawings', () => {
+  it('bridges the smallest gap between separate lines (Estlcam Nahpunkt)', () => {
     const two = buildGraph([
       ...square,
       [
-        [20, 0],
+        [12, 0],
         [30, 0],
       ],
     ]);
-    expect(route(two, snap(two, [5, 0], 0.5)!, snap(two, [25, 0], 0.5)!)).toBeNull();
+    expect(route(two, snap(two, [5, 0], 0.5)!, snap(two, [25, 0], 0.5)!)).toEqual([
+      [5, 0],
+      [10, 0],
+      [12, 0],
+      [25, 0],
+    ]);
+  });
+
+  it('bridges from a line end to the middle of another line', () => {
+    const t = buildGraph([
+      ...square,
+      [
+        [5, -3],
+        [5, -20],
+      ],
+    ]);
+    expect(route(t, snap(t, [2, 0], 0.5)!, snap(t, [5, -15], 0.5)!)).toEqual([
+      [2, 0],
+      [5, 0],
+      [5, -3],
+      [5, -15],
+    ]);
+  });
+
+  it('changes lines where they cross without a shared point (Estlcam Schnittpunkt)', () => {
+    const x = buildGraph([
+      [
+        [0, 0],
+        [10, 10],
+      ],
+      [
+        [0, 10],
+        [10, 0],
+      ],
+    ]);
+    expect(route(x, snap(x, [1, 1], 0.1)!, snap(x, [9, 1], 0.1)!)).toEqual([
+      [1, 1],
+      [5, 5],
+      [9, 1],
+    ]);
+  });
+
+  it('prefers a way over shared points to one over a crossing, like Estlcam', () => {
+    // The square's diagonal crosses a line through the square; the start and end share the
+    // square's outline, so the search keeps to it.
+    const g2 = buildGraph([
+      ...square,
+      [
+        [-2, 5],
+        [12, 5],
+      ],
+    ]);
+    const r = route(g2, snap(g2, [3, 0], 0.1)!, snap(g2, [7, 0], 0.1)!);
+    expect(r).toEqual([
+      [3, 0],
+      [7, 0],
+    ]);
   });
 
   it('connects a line that ends on a segment (T joint)', () => {

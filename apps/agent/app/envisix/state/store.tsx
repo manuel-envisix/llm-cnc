@@ -1,5 +1,6 @@
 import {
   createContext,
+  startTransition,
   useCallback,
   useContext,
   useEffect,
@@ -114,6 +115,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
    */
   const previewKey = useRef<string | null>(null);
   const contextKey = useRef<string>('');
+  /** State, alarm and arming of the last machine snapshot: a change renders urgently. */
+  const machineKey = useRef<string>('');
   const loadPreview = useCallback(async (jobId: string | null, force = false) => {
     if (!jobId) {
       previewKey.current = null;
@@ -235,16 +238,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           case 'mode':
             void refresh().catch(() => undefined);
             break;
-          case 'machine':
-            setState((s) =>
-              s
-                ? {
-                    ...s,
-                    machine: msg.snapshot as ServerState['machine'],
-                    armed: (msg.snapshot as { armed?: boolean }).armed ?? s.armed,
-                  }
-                : s,
-            );
+          case 'machine': {
+            const snapshot = msg.snapshot as ServerState['machine'] & {
+              armed?: boolean;
+              alarm?: { code?: number } | null;
+            };
+            const apply = () =>
+              setState((s) =>
+                s ? { ...s, machine: snapshot, armed: snapshot.armed ?? s.armed } : s,
+              );
+            // State, alarm and arming render at once. Position updates arrive ten times a second;
+            // as urgent updates they restart a page change before it commits, so they render
+            // as a transition.
+            const urgentKey = `${snapshot.state}|${snapshot.alarm?.code ?? ''}|${snapshot.armed}`;
+            if (urgentKey !== machineKey.current) {
+              machineKey.current = urgentKey;
+              apply();
+            } else startTransition(apply);
             {
               // A new work zero, tool or travel changes the validation the preview shows.
               const key = (msg.snapshot as { executionContextKey?: string }).executionContextKey;
@@ -254,8 +264,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               }
             }
             break;
+          }
           case 'simulation':
-            setState((s) => (s ? { ...s, simulation: msg.state as ServerState['simulation'] } : s));
+            startTransition(() =>
+              setState((s) =>
+                s ? { ...s, simulation: msg.state as ServerState['simulation'] } : s,
+              ),
+            );
             break;
           case 'workspace':
             setState((s) => (s ? { ...s, workspace: msg.state as ServerState['workspace'] } : s));

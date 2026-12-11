@@ -119,6 +119,19 @@ export class JobService {
    * Removes a job from the job list. Its revisions, executions and audit entries stay; open
    * approvals are withdrawn. A running job cannot be archived.
    */
+  /** Withdraws every open approval, e.g. after a machine profile change. */
+  invalidateApprovals(reason: string): number {
+    let n = 0;
+    for (const a of this.store.listApprovals({})) {
+      if (a.status === 'pending' || a.status === 'approved') {
+        this.store.updateApproval(a.id, { status: 'invalidated', reason });
+        n++;
+      }
+    }
+    if (n) this.hub.publish({ type: 'approvals', reason: 'invalidated' });
+    return n;
+  }
+
   archive(jobId: string): { archived: string; name: string } {
     const job = this.requireJob(jobId);
     if (this.activeExecution && this.store.getExecution(this.activeExecution.id)?.jobId === jobId) {

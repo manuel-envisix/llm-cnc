@@ -20,5 +20,6 @@ fi
 if [ -z "$OPENAI_API_KEY" ] && [ -z "$ANTHROPIC_API_KEY" ] && [ -z "$OPENAI_BASE_URL" ] && [ -z "$OPENROUTER_API_KEY" ] && [ -z "$AGENT_ENGINE" ]; then
   export OPENAI_BASE_URL="${ENVISIX_URL:-http://envisix:4100}/api/offline-llm/v1"
   export OPENAI_API_KEY="$ENVISIX_AGENT_TOKEN"
+  export AGENT_NATIVE_OPENAI_DEFAULT_MODEL=envisix-offline
 fi
 exec "$@"

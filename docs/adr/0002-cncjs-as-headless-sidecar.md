@@ -1,6 +1,6 @@
 # ADR-0002: CNCjs as headless sidecar for GRBL communication
 
-- Status: proposed — to be accepted after verifying open questions C1–C6
+- Status: rejected on 2026-12-09. Envisix talks to GRBL directly (ADR-0008); the CNCjs questions C1 to C6 are dropped.
 - Date: 2026-11-29
 
 ## Context
