@@ -347,6 +347,27 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Before switching to `grbl` the operator checks on the machine that `M3 S<$30>` switches the
   relay and `M5` releases it (open question H14).
 
+### B-41 DXF to G-code like Estlcam: the operator's own drawings — partly done
+Comparison of five of the operator's DXF files with the G-code Estlcam made from them
+(Exzenterspanner, Spannhebel ×4, Deckel, Unterteil, Grundplatte Lochraster).
+- Done: open lines next to closed shapes are left out at import until they get an operation
+  (lineModes), as Estlcam ignores objects without one. Before, the job stopped with
+  `DEPTH_REQUIRED` (Deckel, Unterteil). A drawing of lines only keeps its lines.
+- Done: a contour inside a shape on another DXF layer (a bore inside a part) defaults to
+  `cutout` instead of `part` with tabs (Spannhebel, Exzenterspanner).
+- Done: with `arcs` on, round paths of drawings are cut as G2/G3, and with a ramp they enter on
+  a helix of whole laps. Before, `arcs` only reached the simple circle operations (Grundplatte:
+  3172 instead of 94648 lines).
+- Open: circular pocket (Estlcam "Kreistasche"): a pocket in a small round hole is cut from the
+  distance field in jagged rings with a lift between them, and a pocket cannot go through the
+  stock with the job depth (only per shape). Grundplatte as pockets: about 170 min against 81 min
+  in Estlcam.
+- Open: a small cut-out gets a tab, so its slug stays and it is not cut as an arc.
+- Open: Estlcam-like defaults for DXF (arcs on, plunge angle), layer names as hints
+  ("Senkung_4mm"), closing small gaps between contour ends (Unterteil: 0.73 mm).
+- Open: pockets clear in rings at 40 % stepover; Estlcam cleared the Deckel in lines at 75 %
+  (30 m against 19.6 m of cut).
+
 ## P2 — Hardware fidelity and diagnostics
 
 ### B-10 GRBL session recorder and replay — done (real-machine fixture pending, open question S5)
