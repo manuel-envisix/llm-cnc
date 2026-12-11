@@ -79,3 +79,85 @@ describe('DXF artwork: cutting parts out (Estlcam-style)', () => {
     expect(r.json.error).toBe('ARTWORK_UNREADABLE');
   });
 });
+
+describe('DXF artwork: defaults like Estlcam', () => {
+  const square = (layer: string, x: number, size: number) =>
+    ['0', 'LWPOLYLINE', '8', layer, '90', '4', '70', '1']
+      .concat(
+        [
+          [x, 0],
+          [x + size, 0],
+          [x + size, size],
+          [x, size],
+        ].flatMap(([px, py]) => ['10', String(px), '20', String(py)]),
+      )
+      .join('\n');
+  const circle = (layer: string, x: number, y: number, r: number) =>
+    ['0', 'CIRCLE', '8', layer, '10', String(x), '20', String(y), '40', String(r)].join('\n');
+  const line = (layer: string, x0: number, y0: number, x1: number, y1: number) =>
+    [
+      '0',
+      'LINE',
+      '8',
+      layer,
+      '10',
+      String(x0),
+      '20',
+      String(y0),
+      '11',
+      String(x1),
+      '21',
+      String(y1),
+    ].join('\n');
+  const file = (...entities: string[]) =>
+    ['0', 'SECTION', '2', 'ENTITIES', ...entities, '0', 'ENDSEC', '0', 'EOF'].join('\n');
+
+  it('cuts a bore on another layer out instead of making it a part with tabs', async () => {
+    const h = harness();
+    await h.act('set_workpiece', { ...STOCK, spoilboard: SPOILBOARD });
+    const dxf = file(
+      square('OUTLINE', 0, 40),
+      circle('BORE', 20, 20, 4),
+      square('OUTLINE', 60, 20),
+    );
+    expect((await h.act('stage_engraving_artwork', { name: 'Bore', dxf })).status).toBe(200);
+    const art = (await h.act('get_artwork', {})).json;
+    const modes = art.shapes.map((s: { layer: string; mode: string }) => [s.layer, s.mode]);
+    expect(modes).toEqual([
+      ['OUTLINE', 'part'],
+      ['BORE', 'cutout'],
+      ['OUTLINE', 'part'],
+    ]);
+    const suggested = (await h.act('update_artwork', { useSuggestions: true })).json;
+    expect(suggested.shapes.map((s: { mode: string }) => s.mode)).toEqual([
+      'part',
+      'cutout',
+      'part',
+    ]);
+  }, 60_000);
+
+  it('leaves open lines next to shapes out until they get an operation', async () => {
+    const h = harness();
+    await h.act('set_workpiece', { ...STOCK, spoilboard: SPOILBOARD });
+    const dxf = file(square('0', 0, 40), line('0', 10, 10, 30, 30), line('0', 10, 30, 30, 10));
+    expect((await h.act('stage_engraving_artwork', { name: 'Cross', dxf })).status).toBe(200);
+    const art = (await h.act('get_artwork', {})).json;
+    expect(art.openLines.map((l: { mode: string }) => l.mode)).toEqual(['skip', 'skip']);
+    const job = await h.act('create_engraving_job', {});
+    expect(job.status, JSON.stringify(job.json)).toBe(200);
+
+    // Engraving them needs a depth, as before.
+    await h.act('update_artwork', { allLines: 'outline' });
+    const refused = await h.act('create_engraving_job', {});
+    expect(refused.json.error).toBe('DEPTH_REQUIRED');
+  }, 60_000);
+
+  it('keeps the lines of a drawing that has nothing else', async () => {
+    const h = harness();
+    await h.act('set_workpiece', STOCK);
+    const dxf = file(line('0', 0, 0, 30, 0), line('0', 0, 10, 30, 10));
+    expect((await h.act('stage_engraving_artwork', { name: 'Lines', dxf })).status).toBe(200);
+    const art = (await h.act('get_artwork', {})).json;
+    expect(art.openLines.map((l: { mode: string }) => l.mode)).toEqual(['outline', 'outline']);
+  }, 60_000);
+});

@@ -242,6 +242,14 @@ export class ArtworkService {
       tabs: null,
       overcutMm: null,
     };
+    if (item.source === 'dxf') {
+      // As in Estlcam, open lines next to closed shapes are left out until the operator gives them
+      // an operation (lineModes). A drawing of lines only keeps them.
+      const geometry = artworkGeometry(item.svg, item.nativeWidthMm ?? 100);
+      if (geometry.regions.length > 0 && geometry.lines.length > 0) {
+        item.skipLines = geometry.lines.map((_, i) => i);
+      }
+    }
     this.items.set(item.id, item);
     this.currentId = item.id;
     this.save();
@@ -431,8 +439,17 @@ export class ArtworkService {
   }
 
   /** Suggested mode per shape: DXF shapes are parts; images follow the shape analysis. */
-  suggested(item: StagedArtwork, analysis: ArtworkAnalysis, tool: ArtworkTool): RegionMode[] {
-    if (item.source === 'dxf' && !isVbit(tool)) return analysis.regions.map(() => 'part');
+  suggested(
+    item: StagedArtwork,
+    analysis: ArtworkAnalysis,
+    tool: ArtworkTool,
+    geometry: ArtworkGeometry,
+  ): RegionMode[] {
+    if (item.source === 'dxf' && !isVbit(tool)) {
+      return analysis.regions.map((r) =>
+        geometry.regions[r.index]?.insideOtherLayer ? 'cutout' : 'part',
+      );
+    }
     return analysis.regions.map((r) => r.suggestedMode);
   }
 
@@ -487,11 +504,14 @@ export class ArtworkService {
 
   modes(item: StagedArtwork, geometry: ArtworkGeometry, tool: ArtworkTool): RegionMode[] {
     const fallback = this.defaultMode(tool, item);
+    // A DXF contour inside a shape on another layer is a bore of that shape: cut out, not a part
+    // with tabs (Estlcam cuts it as "Ausschnitt").
+    const inner: RegionMode = fallback === 'part' ? 'cutout' : fallback;
     return geometry.regions.map(
       (r) =>
         item.modes?.[r.index] ??
         (r.copyOf !== undefined ? item.modes?.[r.copyOf] : undefined) ??
-        fallback,
+        (r.insideOtherLayer ? inner : fallback),
     );
   }
 
@@ -668,7 +688,7 @@ export class ArtworkService {
     }
     let next = [...modes];
     if (change.allModes) next = next.map(() => change.allModes!);
-    if (change.useSuggestions) next = this.suggested(item, analysis, tool);
+    if (change.useSuggestions) next = this.suggested(item, analysis, tool, geometry);
     for (const [index, mode] of Object.entries(change.modes ?? {})) {
       const i = Number(index);
       if (!(i >= 0 && i < geometry.regions.length)) {
@@ -915,7 +935,7 @@ export class ArtworkService {
   describe(item: StagedArtwork, stock: Workpiece, tool: ArtworkTool, includeGeometry: boolean) {
     const { width, geometry, placed, analysis, modes } = this.analyze(item, stock, tool);
     const depth = this.depth(item, analysis, tool);
-    const suggested = this.suggested(item, analysis, tool);
+    const suggested = this.suggested(item, analysis, tool, geometry);
     const ownDepths = this.shapeDepths(item);
     const ownTabs = this.shapeTabs(item);
     const jobTabs = this.tabs(item);

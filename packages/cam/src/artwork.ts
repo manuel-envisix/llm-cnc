@@ -87,6 +87,11 @@ export interface ArtworkRegion {
    * inside another shape run before it, so the outer piece is still held while they are cut.
    */
   insideDepth?: number;
+  /**
+   * The shape lies inside a shape on another DXF layer (a bore inside a part, say). Such shapes
+   * default to a cut-out instead of a part.
+   */
+  insideOtherLayer?: boolean;
   /** A placed shape: the centre it was turned about (its centre before placement). */
   pivot?: Pt;
 }
@@ -417,6 +422,7 @@ export function artworkGeometry(svg: string, widthMm: number): ArtworkGeometry {
         areaMm2: areas[i]! - holeArea,
         layer: loopLayers[i] ?? null,
         insideDepth: enclosing[i]!.filter((j) => rootSet.has(j)).length,
+        insideOtherLayer: enclosing[i]!.some((j) => loopLayers[j] !== loopLayers[i]),
       };
     })
     // Reading order: left to right, then top to bottom.
