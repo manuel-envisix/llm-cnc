@@ -283,6 +283,61 @@ describe('CAM-08 arc output', () => {
   it('writes line segments when arcs are off', () => {
     expect(circle(false).gcode.some((l) => /^G[23] /.test(l))).toBe(false);
   });
+
+  // A drawing (DXF or SVG) has no circles any more, only polygons: round ones become arcs too.
+  const drawing = (shape: string, rampAngleDeg = 0) =>
+    generateJob({
+      ...JONAS_DEMO_SPEC,
+      stock: {
+        ...JONAS_DEMO_SPEC.stock,
+        spoilboard: { thicknessMm: 10, cutThroughAllowanceMm: 1 },
+      },
+      cutting: { ...JONAS_DEMO_SPEC.cutting, depthPerPassMm: 2, arcs: true, rampAngleDeg },
+      operations: [
+        {
+          type: 'engrave-artwork',
+          svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">${shape}</svg>`,
+          widthMm: 40,
+          depthMm: 1,
+          regionModes: ['part'],
+          defaultMode: 'part',
+          stepoverPercent: 40,
+          overcutMm: 0.5,
+          tabs: { count: 0, widthMm: 6, heightMm: 2 },
+        },
+      ],
+    } as never);
+  const round = '<circle cx="20" cy="20" r="20"/>';
+  const octagon = `<polygon points="${Array.from({ length: 8 }, (_, i) => {
+    const a = (i * Math.PI) / 4;
+    return `${20 + 20 * Math.cos(a)},${20 + 20 * Math.sin(a)}`;
+  }).join(' ')}"/>`;
+
+  it('cuts a round shape of a drawing as arcs', () => {
+    const r = drawing(round);
+    expect(r.ok).toBe(true);
+    const passes = r.gcode.filter((l) => /^G[23] /.test(l));
+    expect(passes.length).toBeGreaterThan(0);
+    expect(r.gcode.filter((l) => /^G1 X/.test(l))).toEqual([]);
+    expect(hasErrors(interpret(r.gcode))).toBe(false);
+  });
+
+  it('enters a round shape on a helix when a plunge angle is set', () => {
+    const r = drawing(round, 5);
+    expect(r.ok).toBe(true);
+    const helix = r.gcode.filter((l) => /^G[23] .*Z-/.test(l));
+    expect(helix.length).toBeGreaterThan(0);
+    expect(r.gcode.filter((l) => /^G1 X/.test(l))).toEqual([]);
+    const interpreted = interpret(r.gcode);
+    expect(hasErrors(interpreted)).toBe(false);
+    expect(interpreted.cutBounds?.min.z).toBeLessThan(-JONAS_DEMO_SPEC.stock.thicknessMm);
+  });
+
+  it('keeps a polygon with corners on a circle as lines', () => {
+    const r = drawing(octagon);
+    expect(r.ok).toBe(true);
+    expect(r.gcode.some((l) => /^G[23] /.test(l))).toBe(false);
+  });
 });
 
 describe('CAM-02 part order', () => {

@@ -357,6 +357,7 @@ function operationPaths(
       }
       return result.paths.map((p) => ({
         points: p.points.map(([x, y]) => [x + origin.x, y + origin.y] as Point2),
+        ...(spec.cutting.arcs && p.closed ? roundLoop(p.points, origin) : {}),
         closed: p.closed,
         depthMm: p.depthMm,
         operation: index,
@@ -476,6 +477,62 @@ function shiftTabs(tabs: [number, number][], s: number, total: number): [number,
 
 /** Longest XY step of a rounded tab's rise and fall. */
 const ROUND_TAB_STEP_MM = 0.2;
+
+/** How far a polygon may stray from its circle to be cut as an arc (mm). */
+const ARC_TOLERANCE_MM = 0.02;
+
+/**
+ * The circle through the points of a closed loop (least squares), if all of them lie within
+ * the arc tolerance of it. Unlike the mean of the points, the fit does not drift towards a side
+ * with more points.
+ */
+function fitCircle(loop: Point2[]): { cx: number; cy: number; r: number } | null {
+  const pts = loop.slice(0, -1);
+  if (pts.length < 8) return null;
+  // Shift to the mean for numerical stability, then solve x² + y² + D x + E y + F = 0.
+  const mx = pts.reduce((a, p) => a + p[0], 0) / pts.length;
+  const my = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+  let sxx = 0,
+    sxy = 0,
+    syy = 0,
+    sxz = 0,
+    syz = 0;
+  for (const [px, py] of pts) {
+    const x = px - mx;
+    const y = py - my;
+    const z = x * x + y * y;
+    sxx += x * x;
+    sxy += x * y;
+    syy += y * y;
+    sxz += x * z;
+    syz += y * z;
+  }
+  const det = sxx * syy - sxy * sxy;
+  if (Math.abs(det) < 1e-12) return null;
+  // With centred coordinates the centre (a, b) solves [sxx sxy; sxy syy] [a b] = [sxz syz] / 2.
+  const a = (sxz * syy - syz * sxy) / (2 * det);
+  const b = (syz * sxx - sxz * sxy) / (2 * det);
+  const radii = pts.map(([x, y]) => Math.hypot(x - mx - a, y - my - b));
+  const r = radii.reduce((acc, v) => acc + v, 0) / radii.length;
+  if (!radii.every((v) => Math.abs(v - r) <= ARC_TOLERANCE_MM)) return null;
+  return { cx: mx + a, cy: my + b, r };
+}
+
+/**
+ * A closed drawing path that is a circle drawn as many short segments (a DXF circle after
+ * parsing, or its offset): its circle in work coordinates, so it can be cut as G2 or G3. A
+ * polygon with few corners (an octagon) also has its corners on a circle; it stays a polygon
+ * because its sides stray further than the tolerance from the arc.
+ */
+function roundLoop(points: Point2[], origin: { x: number; y: number }): Pick<CutPath, 'circle'> {
+  const c = fitCircle(points);
+  if (!c) return {};
+  for (let i = 1; i < points.length; i++) {
+    const chord = dist(points[i - 1]!, points[i]!);
+    if ((chord * chord) / (8 * c.r) > ARC_TOLERANCE_MM) return {};
+  }
+  return { circle: { cx: c.cx + origin.x, cy: c.cy + origin.y, r: c.r } };
+}
 
 /**
  * A closed path made to start where the tool stands (Estlcam `Anfahroptimierung`): at the point
@@ -867,7 +924,31 @@ export function generateJob(input: MachiningSpecInput): CamResult {
         Array.from({ length: Math.ceil(rampLen / 0.5) + 1 }, (_, i) =>
           Math.min(rampLen, i * 0.5),
         ).every((at) => tabPhase(tabsNow!, at % total, total) === null);
-      if (canRamp && pts.length >= 3 && total > 0 && rampLen > 1e-6 && rampFree) {
+      const helix =
+        cutting.arcs && path.circle && !path.tabs?.length && canRamp && total > 0 && rampLen > 1e-6
+          ? path.circle
+          : undefined;
+      if (helix) {
+        // A circle with arcs on enters on a helix of whole laps (G2 or G3 with Z), so the arc
+        // at depth starts where the helix ends. Whole laps make the ramp no steeper than asked.
+        if (fromDepth > previousDepth || previousDepth === 0) {
+          lines.push(`G1 Z${fmt(-fromDepth)} F${fmt(cutting.plungeRateMmPerMin)}`);
+          plungeLength += fromDepth - previousDepth + (previousDepth === 0 ? Math.min(1, safe) : 0);
+          previousDepth = fromDepth;
+        }
+        const lap = 2 * Math.PI * helix.r;
+        const laps = Math.max(1, Math.ceil(rampLen / lap - 1e-9));
+        const ccw = signedArea(pts) > 0;
+        const [x0, y0] = pts[0]!;
+        for (let i = 1; i <= laps; i++) {
+          const zi = previousDepth + ((level - previousDepth) * i) / laps;
+          lines.push(
+            `${ccw ? 'G3' : 'G2'} X${fmt(x0)} Y${fmt(y0)} Z${fmt(-zi)} I${fmt(helix.cx - x0)} J${fmt(helix.cy - y0)}${i === 1 ? ` F${fmt(cutting.plungeRateMmPerMin)}` : ''}`,
+          );
+        }
+        cutLength += laps * lap;
+        plungeLength += level - previousDepth;
+      } else if (canRamp && pts.length >= 3 && total > 0 && rampLen > 1e-6 && rampFree) {
         // Ramp down along the loop, then cut the loop from the end of the ramp and finish with
         // the ramp stretch at full depth. The next pass starts there.
         if (fromDepth > previousDepth || previousDepth === 0) {
@@ -939,7 +1020,7 @@ export function generateJob(input: MachiningSpecInput): CamResult {
       // Over tabs the tool lifts to the tab top on passes below it, and goes back down after.
       const lift = lifts ? tabTop! : null;
       let z = level;
-      const arcCircle = cutting.arcs && !ramped && !path.tabs ? path.circle : undefined;
+      const arcCircle = cutting.arcs && !ramped && !path.tabs?.length ? path.circle : undefined;
       if (arcCircle) {
         // One full-circle arc from the start point, I and J relative to it. Counter-clockwise is G3.
         const ccw = signedArea(pts) > 0;
