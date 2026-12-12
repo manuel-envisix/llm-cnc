@@ -814,17 +814,22 @@ export function generateJob(input: MachiningSpecInput): CamResult {
     }
   }
   let bounds = paths.length > 0 ? { minX, minY, maxX, maxY, minZ } : null;
-  // With X0 Y0 on the drawing the stock's position is unknown: no outline check.
-  const zeroOnDrawing = spec.operations.some(
-    (o) => o.type === 'engrave-artwork' && o.zeroOnDrawing,
-  );
+  // With X0 Y0 on the drawing the stock lies where the drawing put it (stockCornerMm); without
+  // that its position is unknown and the outline is not checked.
+  const onDrawing = spec.operations.find((o) => o.type === 'engrave-artwork' && o.zeroOnDrawing);
+  const corner: readonly [number, number] | null =
+    onDrawing === undefined
+      ? [0, 0]
+      : onDrawing.type === 'engrave-artwork'
+        ? (onDrawing.stockCornerMm ?? null)
+        : null;
   if (
     bounds &&
-    !zeroOnDrawing &&
-    (bounds.minX < -1e-6 ||
-      bounds.minY < -1e-6 ||
-      bounds.maxX > stock.widthMm + 1e-6 ||
-      bounds.maxY > stock.depthMm + 1e-6)
+    corner &&
+    (bounds.minX < corner[0] - 1e-6 ||
+      bounds.minY < corner[1] - 1e-6 ||
+      bounds.maxX > corner[0] + stock.widthMm + 1e-6 ||
+      bounds.maxY > corner[1] + stock.depthMm + 1e-6)
   ) {
     diagnostics.push({
       severity: 'error',

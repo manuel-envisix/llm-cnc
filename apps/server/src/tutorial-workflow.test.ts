@@ -275,7 +275,10 @@ describe('Estlcam tutorial workflow from the chat', () => {
     const agent = { as: 'agent' as const };
     await h.act('set_workpiece', { widthMm: 130, depthMm: 130, thicknessMm: 19, material: 'MDF' });
     await h.act('stage_engraving_artwork', { name: 'Deckel', dxf: DXF }, agent);
-    const before = (await h.act('get_artwork', {}, agent)).json.openLines as unknown[];
+    const art = (await h.act('get_artwork', {}, agent)).json;
+    const before = art.openLines as unknown[];
+    // Drawn on the workpiece: 10 mm in from its front-left corner.
+    const [sx, sy] = art.stockAtMm as [number, number];
     const u = await h.act(
       'update_artwork',
       {
@@ -284,9 +287,9 @@ describe('Estlcam tutorial workflow from the chat', () => {
         depthMm: 0.5,
         drawnLines: [
           [
-            [10, 10],
-            [40, 10],
-            [40, 30],
+            [sx + 10, sy + 10],
+            [sx + 40, sy + 10],
+            [sx + 40, sy + 30],
           ],
         ],
       },

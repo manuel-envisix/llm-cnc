@@ -31,7 +31,9 @@ listed at the end; this page is about CAM.
 | Delete an object (Entf) | Delete: the contour loses its operation | same |
 | Drill → Kreistasche, click the circle | Drill → Circular pocket (B-41) | same |
 | Stamp copies of the selection | Stamp | same |
-| Work area 200 × 150, Zero point → Centre | workpiece size, origin `stock` | same |
+| Work area 200 × 150, Zero point → Centre | workpiece size, origin `stock`; the white area shows where the G-code lies | same |
+| Move objects on the work area; it stays where it is | the workpiece is pinned once objects move; "Centre on workpiece" centres it again | same |
+| Zero point in the work area's centre | origin `stock-centre` | same |
 | Save CNC program asks for the depth of objects without one (20 mm on 19 mm) | job depth; may reach into the spoilboard allowance (B-41) | same |
 | Preview, simulation | toolpath preview | same |
 | Save project (.E12) | every change is stored at once (B-33) | other way |

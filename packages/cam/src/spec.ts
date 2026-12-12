@@ -254,6 +254,11 @@ export const OperationSchema = z.discriminatedUnion('type', [
      * lies relative to X0 Y0 is unknown, so its outline is not checked (its thickness still is).
      */
     zeroOnDrawing: z.boolean().default(false),
+    /**
+     * With the zero on the drawing: the workpiece's front-left corner in work coordinates, when
+     * known (the drawing places the workpiece). Then its outline is checked there.
+     */
+    stockCornerMm: z.tuple([mm, mm]).optional(),
   }),
 ]);
 export type Operation = z.infer<typeof OperationSchema>;

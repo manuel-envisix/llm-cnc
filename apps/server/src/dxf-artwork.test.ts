@@ -219,6 +219,66 @@ describe('DXF artwork: defaults like Estlcam', () => {
     expect((await h.act('update_artwork', { safeZMm: 0.2 })).status).not.toBe(200);
   }, 60_000);
 
+  it('keeps the workpiece in place when objects move on it (Estlcam)', async () => {
+    const h = harness();
+    await h.act('set_workpiece', { ...STOCK, spoilboard: SPOILBOARD });
+    // Drawing 0..100 × 0..40 on the 200 × 150 workpiece.
+    await h.act('stage_engraving_artwork', {
+      name: 'O',
+      dxf: file(square('0', 0, 40), square('0', 80, 20)),
+    });
+    const first = await h.act('update_artwork', { allModes: 'pocket', depthMm: 1 });
+    // Centred on what is cut until something moves.
+    expect(first.json).toMatchObject({
+      stockAtMm: [-50, -55],
+      zeroMm: [-50, -55],
+      stockPinned: false,
+    });
+    const bounds = async () => {
+      const job = await h.act('create_engraving_job', {});
+      expect(job.status, JSON.stringify(job.json)).toBe(200);
+      return job.json.summary.bounds as { minX: number; minY: number; maxX: number; maxY: number };
+    };
+    const before = await bounds();
+
+    // Moving the small square 30 mm right and 50 mm back moves only it: the zero stays.
+    const moved = await h.act('update_artwork', {
+      layout: { '1': { dxMm: 30, dyMm: 50, rotateDeg: 0 } },
+    });
+    expect(moved.json).toMatchObject({
+      stockAtMm: [-50, -55],
+      zeroMm: [-50, -55],
+      stockPinned: true,
+    });
+    const after = await bounds();
+    expect(after.minX).toBeCloseTo(before.minX, 3);
+    expect(after.maxX).toBeCloseTo(before.maxX + 30, 3);
+    // The small square (0..20 high) now reaches 70 mm above the drawing floor.
+    expect(after.maxY).toBeCloseTo(before.minY + 70, 1);
+
+    // Zero in the workpiece centre: the white area's centre.
+    const centre = await h.act('update_artwork', { origin: 'stock-centre' });
+    expect(centre.json.zeroMm).toEqual([50, 20]);
+
+    // Centring again lets the workpiece follow what is cut.
+    const again = await h.act('update_artwork', { origin: 'stock', stockAtMm: null });
+    expect(again.json.stockPinned).toBe(false);
+    expect(again.json.zeroMm).not.toEqual([-50, -55]);
+  }, 60_000);
+
+  it('checks the workpiece outline with the zero on the drawing too', async () => {
+    const h = harness();
+    await h.act('set_workpiece', { ...STOCK, spoilboard: SPOILBOARD });
+    await h.act('stage_engraving_artwork', { name: 'O', dxf: file(square('0', 0, 40)) });
+    await h.act('update_artwork', { allModes: 'pocket', depthMm: 1, origin: 'centre' });
+    expect((await h.act('create_engraving_job', {})).status).toBe(200);
+    // The workpiece 150 mm to the right: the square lies beside it.
+    await h.act('update_artwork', { stockAtMm: [150, -55] });
+    const off = await h.act('create_engraving_job', {});
+    expect(off.status).not.toBe(200);
+    expect(JSON.stringify(off.json)).toContain('OUTSIDE_STOCK');
+  }, 60_000);
+
   it('engraves lines at their own depth, without a job depth (Estlcam Frästiefe of a line)', async () => {
     const h = harness();
     await h.act('set_workpiece', { ...STOCK, spoilboard: SPOILBOARD });

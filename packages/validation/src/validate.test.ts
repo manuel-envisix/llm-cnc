@@ -74,6 +74,21 @@ describe('validateProgram', () => {
     expect(codes(validateProgram(program, clear), 'error')).not.toContain('OUT_OF_ENVELOPE');
   });
 
+  it('checks the stock outline where the zero lies inside the stock', () => {
+    const cut = 'G21 G90\nG0 Z5\nG0 X-10 Y-10\nG1 Z-1 F300\nG1 X10 F500\nG0 Z5\n';
+    const stock = (xMm?: number, yMm?: number) =>
+      codes(
+        validateProgram(cut, {
+          ...context,
+          stock: { widthMm: 40, depthMm: 40, thicknessMm: 19, xMm, yMm },
+        }),
+      );
+    // Zero in the stock's centre: the stock spans −20..20, the cut fits.
+    expect(stock(-20, -20)).not.toContain('CUT_OUTSIDE_STOCK');
+    // Zero at the stock's corner: the cut at −10 lies beside it.
+    expect(stock()).toContain('CUT_OUTSIDE_STOCK');
+  });
+
   it('rejects cuts through the stock, rapids in material and tool changes', () => {
     expect(codes(validateProgram(['G0 X10 Y10 Z5', 'G1 Z-20 F100'], context), 'error')).toContain(
       'CUT_THROUGH_STOCK',

@@ -411,11 +411,10 @@ export function CamWorkbench() {
   const workArea = model.workpiece
     ? { widthMm: model.workpiece.widthMm, depthMm: model.workpiece.depthMm }
     : null;
-  // The workpiece in drawing coordinates: the drawing sits centred on it (the server's rule for
-  // the zero at the workpiece corner, which is then the area's corner).
+  // The workpiece in drawing coordinates, as the server places it (fixed once something moved).
   const areaRect = workArea
-    ? data.origin === 'stock' && data.zeroMm
-      ? { x: data.zeroMm[0], y: data.zeroMm[1], w: workArea.widthMm, h: workArea.depthMm }
+    ? data.stockAtMm
+      ? { x: data.stockAtMm[0], y: data.stockAtMm[1], w: workArea.widthMm, h: workArea.depthMm }
       : {
           x: (data.widthMm - workArea.widthMm) / 2,
           y: (data.heightMm - workArea.depthMm) / 2,
@@ -425,8 +424,7 @@ export function CamWorkbench() {
     : null;
 
   // Dragging the selection while Move is open: its centre and corners snap to the centre marks
-  // and corners of the other objects and, when the workpiece stays put (zero not centred on
-  // it), of the workpiece; else to the grid.
+  // and corners of the other objects and of the workpiece; else to the grid.
   const dragged = data.shapes.filter((s) => selection.has(s.index) && s.loops[0]);
   const dragBox = dragged.length
     ? dragged.reduce<[number, number, number, number]>(
@@ -443,7 +441,7 @@ export function CamWorkbench() {
     arrange && dragBox && !busy
       ? (raw: [number, number], done: boolean, mmPerPx: number) => {
           const targets: Pt[] = [
-            ...(areaRect && data.origin !== 'stock'
+            ...(areaRect
               ? snapPointsOf([areaRect.x, areaRect.y, areaRect.x + areaRect.w, areaRect.y + areaRect.h])
               : []),
             ...data.shapes

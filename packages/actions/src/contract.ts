@@ -843,10 +843,17 @@ export const ACTIONS = {
           'Stepover when clearing pockets and holes, in % of the tool diameter (Estlcam "Räumzustellung"); with a V-bit also the spacing of the passes on the flat floor of V-carves below their depth cap (0.5 mm on a 12.7 mm bit = 3.9). null = the tool and material setting',
         ),
       origin: z
-        .enum(['stock', 'front-left', 'centre', 'point'])
+        .enum(['stock', 'stock-centre', 'front-left', 'centre', 'point'])
         .optional()
         .describe(
-          "Where the job's X0 Y0 lies (Estlcam Nullpunkt): stock = drawing centred on the workpiece, X0 Y0 at the workpiece corner (default); front-left or centre = that point of the drawing; point = originPoint. With the zero on the drawing, the operator sets the machine's work zero there; the workpiece size then does not place the drawing.",
+          "Where the job's X0 Y0 lies (Estlcam Nullpunkt): stock = the workpiece's front-left corner (default), stock-centre = the workpiece's centre; front-left or centre = that point of the drawing; point = originPoint. The operator sets the machine's work zero at that point. The workpiece lies where stockAtMm says in every case, and the cut is checked against its outline.",
+        ),
+      stockAtMm: z
+        .tuple([z.number().min(-5000).max(5000), z.number().min(-5000).max(5000)])
+        .nullable()
+        .optional()
+        .describe(
+          'Front-left corner of the workpiece in drawing mm (get_artwork stockAtMm; Estlcam: the workpiece lies fixed and objects move on it). It is pinned when objects are first moved, copied, drawn or texts added. null centres the workpiece on what is cut again (it follows until the next move).',
         ),
       originPoint: z
         .tuple([z.number().min(-5000).max(5000), z.number().min(-5000).max(5000)])

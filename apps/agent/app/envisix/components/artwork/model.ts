@@ -112,8 +112,12 @@ export interface Artwork {
   shapes: Shape[];
   source: 'image' | 'dxf';
   originMm: [number, number];
-  /** Where X0 Y0 comes from: the workpiece (drawing centred on it) or the drawing itself. */
-  origin?: 'stock' | 'front-left' | 'centre' | 'point';
+  /** Where X0 Y0 lies: a workpiece corner or centre, or a point of the drawing. */
+  origin?: 'stock' | 'stock-centre' | 'front-left' | 'centre' | 'point';
+  /** Front-left corner of the workpiece in drawing coordinates. */
+  stockAtMm?: [number, number] | null;
+  /** True once the workpiece stays put; false while it follows what is cut, centred. */
+  stockPinned?: boolean;
   /** The job's X0 Y0 in drawing coordinates. */
   zeroMm?: [number, number];
   tabs: Tabs;

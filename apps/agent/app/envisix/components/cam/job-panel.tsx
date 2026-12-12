@@ -261,13 +261,33 @@ export function JobPanel({
                 void update({ origin: v });
               }}
             >
-              <option value="stock">Workpiece corner (drawing centred)</option>
+              <option value="stock">Workpiece front-left corner</option>
+              <option value="stock-centre">Workpiece centre</option>
               <option value="front-left">Drawing front-left</option>
               <option value="centre">Drawing centre</option>
               {data.origin === 'point' && <option value="point">Clicked point</option>}
               <option value="click">Click in the drawing…</option>
             </select>
           </label>
+          <div className="flex items-center gap-2 text-xs">
+            <span className="flex-1 text-muted-foreground" data-testid="artwork-stock-state">
+              {data.stockPinned
+                ? 'The workpiece stays where it is; objects move on it.'
+                : 'The workpiece is centred on what is cut.'}
+            </span>
+            {data.stockPinned && (
+              <button
+                type="button"
+                data-testid="artwork-stock-centre"
+                className="h-7 rounded-md border px-2 hover:bg-muted disabled:opacity-50"
+                disabled={busy}
+                title="Place the workpiece centred on everything that is cut again"
+                onClick={() => void update({ stockAtMm: null })}
+              >
+                Centre on workpiece
+              </button>
+            )}
+          </div>
           {(data.origin === 'point' || placingZero) && (
             <ZeroPointFields
               zero={data.zeroMm ?? [0, 0]}

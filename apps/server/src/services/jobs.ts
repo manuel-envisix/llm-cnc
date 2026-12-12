@@ -408,13 +408,16 @@ export class JobService {
     const spec = revision.spec
       ? (JSON.parse(revision.spec) as {
           tool?: { diameterMm: number; angleDeg?: number };
-          operations?: { zeroOnDrawing?: boolean }[];
+          operations?: { zeroOnDrawing?: boolean; stockCornerMm?: [number, number] }[];
           stock?: { thicknessMm?: number };
         })
       : null;
     // A zero point on the drawing (Estlcam style): where the stock lies relative to X0 Y0 is
     // unknown, so only its thickness is checked, not its outline.
-    const zeroOnDrawing = (spec?.operations ?? []).some((o) => o.zeroOnDrawing === true);
+    // With the workpiece placed in the drawing its corner is known in work coordinates.
+    const onDrawing = (spec?.operations ?? []).find((o) => o.zeroOnDrawing === true);
+    const corner = onDrawing ? (onDrawing.stockCornerMm ?? null) : [0, 0];
+    const zeroOnDrawing = corner === null;
     const workOffset = snap.flags.workOffsetValid && snap.status ? snap.status.wco : null;
     return validateProgram(revision.gcode, {
       profile: this.profile,
@@ -429,6 +432,7 @@ export class JobService {
       stock: {
         widthMm: zeroOnDrawing ? null : wp.widthMm,
         depthMm: zeroOnDrawing ? null : wp.depthMm,
+        ...(corner ? { xMm: corner[0], yMm: corner[1] } : {}),
         thicknessMm: wp.thicknessMm,
         spoilboard: wp.spoilboard ?? null,
       },

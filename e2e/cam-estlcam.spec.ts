@@ -122,6 +122,12 @@ test('Move: dragging the selection snaps onto the centre mark of another object'
   await expect
     .poll(async () => (await act(request, 'get_artwork')).json.layout['0'])
     .toMatchObject({ dxMm: 65, dyMm: 35 });
+  // The workpiece stayed where it was (centred on the drawing 0..110 × 0..80), so the zero did too.
+  expect((await act(request, 'get_artwork')).json).toMatchObject({
+    stockAtMm: [-45, -35],
+    zeroMm: [-45, -35],
+    stockPinned: true,
+  });
 });
 
 test('a drawing with two tools runs as one program with a guided tool change', async ({

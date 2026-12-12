@@ -39,6 +39,9 @@ export interface ValidationContext {
      */
     widthMm: number | null;
     depthMm: number | null;
+    /** Front-left corner in work coordinates when the zero is not at it (default 0, 0). */
+    xMm?: number | undefined;
+    yMm?: number | undefined;
     thicknessMm: number;
     /**
      * Spoilboard under the stock. Only with one may cuts go below the stock bottom, and only by
@@ -248,10 +251,10 @@ export function validateProgram(
     const outside =
       st.widthMm !== null &&
       st.depthMm !== null &&
-      (cut.min.x - toolRadius < -1e-6 ||
-        cut.min.y - toolRadius < -1e-6 ||
-        cut.max.x + toolRadius > st.widthMm + 1e-6 ||
-        cut.max.y + toolRadius > st.depthMm + 1e-6);
+      (cut.min.x - toolRadius < (st.xMm ?? 0) - 1e-6 ||
+        cut.min.y - toolRadius < (st.yMm ?? 0) - 1e-6 ||
+        cut.max.x + toolRadius > (st.xMm ?? 0) + st.widthMm + 1e-6 ||
+        cut.max.y + toolRadius > (st.yMm ?? 0) + st.depthMm + 1e-6);
     const cutsMaterial = cut.min.z < 0;
     if (outside && cutsMaterial) {
       push({

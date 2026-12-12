@@ -374,6 +374,13 @@ Comparison of five of the operator's DXF files with the G-code Estlcam made from
 - Done: with a grid spacing set in the edit panel, manual contour points land on the grid where
   no drawing point is in reach (Estlcam: Raster 1 × 1 mm on the Deckel)
   (`apps/agent/app/envisix/components/cam/trace.test.ts`).
+- Done: the workpiece lies fixed in the drawing (Estlcam Arbeitsbereich). It starts centred on
+  what is cut and stays put once an object moves or a contour is drawn; the objects then move on
+  it and the zero stays. `stockAtMm` in `update_artwork` places it, `null` and the CAM button
+  "Centre on workpiece" centre it again. The zero can sit at the workpiece's front-left corner
+  (`stock`), its centre (`stock-centre`) or on the drawing, and the outline check
+  (`OUTSIDE_STOCK`, `CUT_OUTSIDE_STOCK`) holds for every zero (`apps/server/src/dxf-artwork.test.ts`,
+  `e2e/cam-estlcam.spec.ts`).
 - Done: a circular pocket smaller than its tool carries a `warning` in `get_artwork` and shows it
   over the drawing at once; a tool click in the tool table with objects selected asks whether the
   tool is for them or for the whole drawing (`apps/server/src/dxf-artwork.test.ts`,

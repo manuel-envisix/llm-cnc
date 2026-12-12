@@ -126,11 +126,17 @@ export interface StagedArtwork {
   /** When the current run of the program (the jobs per tool in a row) began. */
   programStartedAt?: string | null;
   /**
-   * Where the job's X0 Y0 lies (Estlcam "Nullpunkt"): 'stock' centres the drawing on the
-   * workpiece and X0 Y0 is the workpiece corner; the others put X0 Y0 on the drawing itself (its
-   * front-left corner, its centre, or a clicked point), so the workpiece size does not place it.
+   * Where the job's X0 Y0 lies (Estlcam "Nullpunkt"): 'stock' at the workpiece's front-left
+   * corner, 'stock-centre' at its centre; the others put X0 Y0 on the drawing itself (its
+   * front-left corner, its centre, or a clicked point).
    */
   origin?: ArtworkOrigin | null;
+  /**
+   * Front-left corner of the workpiece in drawing coordinates (Estlcam: the workpiece lies fixed
+   * and the objects move on it). Null: centred on what is cut, until the first object is moved,
+   * added or drawn; then it stays where it was.
+   */
+  stockAtMm?: [number, number] | null;
   /** The clicked zero point (drawing coordinates) for origin 'point'. */
   originPoint?: [number, number] | null;
   /**
@@ -150,7 +156,7 @@ export interface StagedArtwork {
   lineDepths?: Record<string, number> | null;
 }
 
-export type ArtworkOrigin = 'stock' | 'front-left' | 'centre' | 'point';
+export type ArtworkOrigin = 'stock' | 'stock-centre' | 'front-left' | 'centre' | 'point';
 
 export const DEFAULT_TABS: TabSettings = { count: 3, widthMm: 6, heightMm: 3 };
 export const DEFAULT_OVERCUT_MM = 0.5;
@@ -582,6 +588,7 @@ export class ArtworkService {
       stepoverPercent?: number | null | undefined;
       safeZMm?: number | null | undefined;
       origin?: ArtworkOrigin | undefined;
+      stockAtMm?: [number, number] | null | undefined;
       originPoint?: [number, number] | undefined;
       shapeSettings?: Record<string, ShapeSettingsChange> | undefined;
       lineModes?: Record<string, 'outline' | 'skip'> | undefined;
@@ -589,6 +596,16 @@ export class ArtworkService {
       lineDepths?: Record<string, number | null> | undefined;
     },
   ): void {
+    // The workpiece stays where it is once objects move or contours are drawn on it (Estlcam):
+    // pin it where it lay before the change.
+    if (change.stockAtMm !== undefined) {
+      item.stockAtMm = change.stockAtMm;
+    } else if (
+      !item.stockAtMm &&
+      (change.layout !== undefined || change.drawnLines !== undefined)
+    ) {
+      item.stockAtMm = this.stockCorner(item, stock, tool).map(r2) as [number, number];
+    }
     if (change.name) item.name = change.name;
     if (change.tabs) {
       const set = Object.fromEntries(
@@ -963,6 +980,31 @@ export class ArtworkService {
     return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   }
 
+  /** Front-left corner of the workpiece in drawing coordinates, for the current drawing. */
+  stockCorner(item: StagedArtwork, stock: Workpiece, tool: ArtworkTool): [number, number] {
+    const { width, geometry, analysis, modes } = this.analyze(item, stock, tool);
+    return this.stockAt(
+      item,
+      stock,
+      width,
+      analysis.heightMm,
+      this.cutBounds(item, geometry, modes),
+    );
+  }
+
+  /** Front-left corner of the workpiece: pinned, or what is cut centred on it. */
+  private stockAt(
+    item: StagedArtwork,
+    stock: Workpiece,
+    width: number,
+    height: number,
+    cut: [number, number, number, number] | null,
+  ): [number, number] {
+    if (item.stockAtMm) return item.stockAtMm;
+    const [x0, y0, x1, y1] = cut ?? [0, 0, width, height];
+    return [x0 - (stock.widthMm - (x1 - x0)) / 2, y0 - (stock.depthMm - (y1 - y0)) / 2];
+  }
+
   /** The job's X0 Y0 in drawing coordinates (origin bottom-left, Y up). */
   private zeroInDrawing(
     item: StagedArtwork,
@@ -972,18 +1014,18 @@ export class ArtworkService {
     cut: [number, number, number, number] | null = null,
   ): [number, number] {
     switch (item.origin ?? 'stock') {
+      case 'stock-centre': {
+        const [sx, sy] = this.stockAt(item, stock, width, height, cut);
+        return [sx + stock.widthMm / 2, sy + stock.depthMm / 2];
+      }
       case 'front-left':
         return [0, 0];
       case 'centre':
         return [width / 2, height / 2];
       case 'point':
         return item.originPoint ?? [0, 0];
-      case 'stock': {
-        // What is cut, centred on the workpiece: its corner lies half the leftover to the
-        // front-left of those objects.
-        const [x0, y0, x1, y1] = cut ?? [0, 0, width, height];
-        return [x0 - (stock.widthMm - (x1 - x0)) / 2, y0 - (stock.depthMm - (y1 - y0)) / 2];
-      }
+      case 'stock':
+        return this.stockAt(item, stock, width, height, cut);
     }
   }
 
@@ -1089,8 +1131,18 @@ export class ArtworkService {
        * tool (create_engraving_job toolId), run one after the other with a tool change between.
        */
       tools: this.toolsUsed(item, geometry, modes),
-      /** Where X0 Y0 comes from: 'stock' (centred on the workpiece) or the drawing. */
+      /** Where X0 Y0 comes from: the workpiece (corner or centre) or the drawing. */
       origin: item.origin ?? 'stock',
+      /** Front-left corner of the workpiece in drawing coordinates (the white area). */
+      stockAtMm: this.stockAt(
+        item,
+        stock,
+        width,
+        analysis.heightMm,
+        this.cutBounds(item, geometry, modes),
+      ).map(r2),
+      /** false: the workpiece is centred on what is cut and follows it until objects move. */
+      stockPinned: Boolean(item.stockAtMm),
       /** The job's X0 Y0 in drawing coordinates. */
       zeroMm: this.zeroInDrawing(
         item,
@@ -1297,7 +1349,18 @@ export class ArtworkService {
       xMm: width / 2 - zx,
       yMm: analysis.heightMm / 2 - zy,
     };
-    const onDrawing = (item.origin ?? 'stock') !== 'stock';
+    const origin = item.origin ?? 'stock';
+    const onDrawing = origin !== 'stock';
+    // Where the workpiece lies in work coordinates: the CAM and the validation check its outline
+    // for every zero point, not only at the workpiece corner.
+    const [sx, sy] = this.stockAt(
+      item,
+      stock,
+      width,
+      analysis.heightMm,
+      this.cutBounds(item, analyzed.geometry, analyzed.modes),
+    );
+    const stockCornerMm: [number, number] = [r2(sx - zx), r2(sy - zy)];
     // The job depth applies to engraving objects without their own; parts go through the stock.
     const lines = linesHere ? this.linesWithoutDepth(item, analyzed.geometry) : 0;
     const jobDepth = this.needsDepth(modes, lines) ? this.depth(item, analysis, at) : 1;
@@ -1370,7 +1433,7 @@ export class ArtworkService {
           drawnLines: item.drawnLines ?? [],
           layout: item.layout ?? {},
           placement,
-          ...(onDrawing ? { zeroOnDrawing: true } : {}),
+          ...(onDrawing ? { zeroOnDrawing: true, stockCornerMm } : {}),
         },
       ],
     };
