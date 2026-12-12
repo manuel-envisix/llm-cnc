@@ -116,6 +116,10 @@ export interface StagedArtwork {
   depthPerPassMm?: number | null;
   /** Cutting feed for this job; null = the tool and material setting. */
   feedRateMmPerMin?: number | null;
+  /** Plunge feed for this job; null = the tool and material setting. */
+  plungeRateMmPerMin?: number | null;
+  /** Stepover of pockets in % of the tool diameter (Estlcam "Räumzustellung"); null = tool. */
+  stepoverPercent?: number | null;
   /**
    * Where the job's X0 Y0 lies (Estlcam "Nullpunkt"): 'stock' centres the drawing on the
    * workpiece and X0 Y0 is the workpiece corner; the others put X0 Y0 on the drawing itself (its
@@ -560,6 +564,8 @@ export class ArtworkService {
       layout?: Record<string, ShapePlacement> | undefined;
       depthPerPassMm?: number | null | undefined;
       feedRateMmPerMin?: number | null | undefined;
+      plungeRateMmPerMin?: number | null | undefined;
+      stepoverPercent?: number | null | undefined;
       origin?: ArtworkOrigin | undefined;
       originPoint?: [number, number] | undefined;
       shapeSettings?: Record<string, ShapeSettingsChange> | undefined;
@@ -646,6 +652,10 @@ export class ArtworkService {
     if (change.partOrder !== undefined) item.partOrder = [...new Set(change.partOrder)];
     if (change.depthPerPassMm !== undefined) item.depthPerPassMm = change.depthPerPassMm;
     if (change.feedRateMmPerMin !== undefined) item.feedRateMmPerMin = change.feedRateMmPerMin;
+    if (change.plungeRateMmPerMin !== undefined) {
+      item.plungeRateMmPerMin = change.plungeRateMmPerMin;
+    }
+    if (change.stepoverPercent !== undefined) item.stepoverPercent = change.stepoverPercent;
     if (change.depthMm !== undefined) item.depthMm = change.depthMm;
     if (change.widthMm !== undefined) {
       const max = this.maxWidth(item, stock, tool);
@@ -1072,6 +1082,8 @@ export class ArtworkService {
       /** Job overrides; null = the tool and material setting. */
       depthPerPassMm: item.depthPerPassMm ?? null,
       feedRateMmPerMin: item.feedRateMmPerMin ?? null,
+      plungeRateMmPerMin: item.plungeRateMmPerMin ?? null,
+      stepoverPercent: item.stepoverPercent ?? null,
       /** Only while some engraving object has no depth (neither its own nor the job's). */
       depthRequired: missing.size > 0,
       /** Object settings by shape index (own depth, own tabs). */

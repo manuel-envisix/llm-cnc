@@ -410,7 +410,12 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
     const cut = workspace.cuttingData({
       toolId: tool.id,
       job: ownJob
-        ? { feedRateMmPerMin: item.feedRateMmPerMin, depthPerPassMm: item.depthPerPassMm }
+        ? {
+            feedRateMmPerMin: item.feedRateMmPerMin,
+            plungeRateMmPerMin: item.plungeRateMmPerMin,
+            depthPerPassMm: item.depthPerPassMm,
+            stepoverPercent: item.stepoverPercent,
+          }
         : {},
     })!;
     if (!cut.feedRateMmPerMin || !cut.plungeRateMmPerMin || !cut.depthPerPassMm) {

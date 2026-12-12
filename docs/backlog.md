@@ -358,6 +358,9 @@ Comparison of five of the operator's DXF files with the G-code Estlcam made from
 - Done: with `arcs` on, round paths of drawings are cut as G2/G3, and with a ramp they enter on
   a helix of whole laps. Before, `arcs` only reached the simple circle operations (Grundplatte:
   3172 instead of 94648 lines).
+- Done: plunge feed and stepover (Estlcam "Räumzustellung", for example 75 % instead of the
+  tool's 40 %) per job on the CAM page and in `update_artwork`, next to depth per pass and feed
+  (`apps/server/src/cutting-data.test.ts`).
 - Open: circular pocket (Estlcam "Kreistasche"): a pocket in a small round hole is cut from the
   distance field in jagged rings with a lift between them, and a pocket cannot go through the
   stock with the job depth (only per shape). Grundplatte as pockets: about 170 min against 81 min

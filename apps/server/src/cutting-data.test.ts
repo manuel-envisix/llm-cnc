@@ -94,6 +94,32 @@ describe('cutting data per tool and material', () => {
     expect((await h.act('get_artwork', {})).json.depthPerPassMm).toBe(3);
     expect((await summary()).passes).toBe(1);
   });
+
+  it("uses the job's plunge feed and stepover (Estlcam Räumzustellung)", async () => {
+    const h = harness();
+    await h.act('set_workpiece', { widthMm: 100, depthMm: 80, thicknessMm: 10, material: 'MDF' });
+    await h.act('stage_engraving_artwork', { name: 'Box', ...block() });
+    await h.act('update_artwork', { allModes: 'pocket' });
+    const gcode = async () => {
+      const job = await h.act('create_engraving_job', { widthMm: 40, depthMm: 1 });
+      expect(job.status, JSON.stringify(job.json)).toBe(200);
+      const rev = (await h.act('get_job', { jobId: job.json.jobId })).json;
+      return String(rev.gcode ?? rev.revisions?.at(-1)?.gcode ?? '');
+    };
+    const before = await gcode();
+    expect(before).not.toContain('F123');
+    const changed = await h.act('update_artwork', {
+      plungeRateMmPerMin: 123,
+      stepoverPercent: 75,
+    });
+    expect(changed.status, JSON.stringify(changed.json)).toBe(200);
+    expect(changed.json).toMatchObject({ plungeRateMmPerMin: 123, stepoverPercent: 75 });
+    const after = await gcode();
+    expect(after).toContain('F123');
+    // Wider stepover: fewer rings, so fewer lines.
+    expect(after.split('\n').length).toBeLessThan(before.split('\n').length);
+    expect((await h.act('update_artwork', { stepoverPercent: 95 })).status).toBe(400);
+  });
 });
 
 describe('material library', () => {

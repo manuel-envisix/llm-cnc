@@ -154,6 +154,8 @@ export interface Artwork {
   /** Job overrides; null = the tool and material setting. */
   depthPerPassMm?: number | null;
   feedRateMmPerMin?: number | null;
+  plungeRateMmPerMin?: number | null;
+  stepoverPercent?: number | null;
 }
 
 export const MODE_LABEL: Record<Mode, string> = {

@@ -816,6 +816,22 @@ export const ACTIONS = {
         .nullable()
         .optional()
         .describe('Cutting feed for this job (mm/min); null = the tool and material setting'),
+      plungeRateMmPerMin: z
+        .number()
+        .positive()
+        .max(5_000)
+        .nullable()
+        .optional()
+        .describe('Plunge feed for this job (mm/min); null = the tool and material setting'),
+      stepoverPercent: z
+        .number()
+        .min(10)
+        .max(90)
+        .nullable()
+        .optional()
+        .describe(
+          'Stepover when clearing pockets and holes, in % of the tool diameter (Estlcam "Räumzustellung"); null = the tool and material setting',
+        ),
       origin: z
         .enum(['stock', 'front-left', 'centre', 'point'])
         .optional()

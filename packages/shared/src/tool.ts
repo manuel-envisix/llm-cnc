@@ -98,7 +98,9 @@ export function cuttingData(
   material: string | null | undefined,
   job: {
     feedRateMmPerMin?: number | null | undefined;
+    plungeRateMmPerMin?: number | null | undefined;
     depthPerPassMm?: number | null | undefined;
+    stepoverPercent?: number | null | undefined;
   } = {},
 ): CuttingData {
   const row = material
@@ -114,7 +116,7 @@ export function cuttingData(
       | 'stepoverPercent'
       | 'spindleRpm',
   ): [number | null, Source] => {
-    const fromJob = key === 'feedRateMmPerMin' || key === 'depthPerPassMm' ? job[key] : undefined;
+    const fromJob = key === 'spindleRpm' ? undefined : job[key];
     if (fromJob !== null && fromJob !== undefined) return [fromJob, 'job'];
     const fromRow = row?.[key];
     if (fromRow !== null && fromRow !== undefined) return [fromRow, 'material'];

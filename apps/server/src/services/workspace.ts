@@ -364,7 +364,9 @@ export class WorkspaceService {
       material?: string | undefined;
       job?: {
         feedRateMmPerMin?: number | null | undefined;
+        plungeRateMmPerMin?: number | null | undefined;
         depthPerPassMm?: number | null | undefined;
+        stepoverPercent?: number | null | undefined;
       };
     } = {},
   ) {

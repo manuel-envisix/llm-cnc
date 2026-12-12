@@ -19,7 +19,8 @@ export const SOURCE_LABEL = {
 } as const;
 
 /**
- * Depth per pass and feed for this job. Empty fields use the installed tool's values for the
+ * Depth per pass, feeds and stepover for this job (Estlcam: Zustellung, Vorschub,
+ * Eintauchvorschub, Räumzustellung). Empty fields use the installed tool's values for the
  * workpiece material (Tools).
  */
 export function CuttingOverrides({
@@ -40,7 +41,12 @@ export function CuttingOverrides({
   const from = base.material
     ? `${SOURCE_LABEL.material} ${base.material}`
     : SOURCE_LABEL[base.source.depthPerPassMm];
-  const field = (key: 'depthPerPassMm' | 'feedRateMmPerMin', label: string, title: string) => {
+  const field = (
+    key: 'depthPerPassMm' | 'feedRateMmPerMin' | 'plungeRateMmPerMin' | 'stepoverPercent',
+    label: string,
+    title: string,
+    range: [number, number] = [0, Infinity],
+  ) => {
     const own = artwork[key] ?? null;
     const fallback = base[key];
     const src =
@@ -63,7 +69,7 @@ export function CuttingOverrides({
             if (raw === undefined) return;
             setDraft(({ [key]: _gone, ...rest }) => rest);
             const v = raw.trim() === '' ? null : Number(raw.replace(',', '.'));
-            if (v !== null && !(v > 0)) return;
+            if (v !== null && !(v > range[0] && v <= range[1])) return;
             if (v !== own) onChange({ [key]: v });
           }}
         />
@@ -86,11 +92,21 @@ export function CuttingOverrides({
           'Feed (mm/min)',
           'Cutting feed for this job. Empty = the tool setting.',
         )}
+        {field(
+          'plungeRateMmPerMin',
+          'Plunge feed (mm/min)',
+          'Feed while the tool goes down, also on ramps. Empty = the tool setting.',
+        )}
+        {field(
+          'stepoverPercent',
+          'Stepover (%)',
+          'How far apart the rings are when clearing pockets and holes, in percent of the tool diameter (Estlcam "Räumzustellung"). More stepover means a shorter job and more load on the tool. Empty = the tool setting.',
+          [9.999, 90],
+        )}
       </div>
       <p className="text-[11px] text-muted-foreground">
-        Plunge {base.plungeRateMmPerMin ?? '—'} mm/min · stepover {base.stepoverPercent} %
-        {base.spindleRpm ? ` · spindle about ${base.spindleRpm} rpm (set it by hand)` : ''}
-        {material && !base.material ? ` · no row for ${material}, tool defaults apply` : ''}
+        {base.spindleRpm ? `Spindle about ${base.spindleRpm} rpm (set it by hand). ` : ''}
+        {material && !base.material ? `No row for ${material}, tool defaults apply.` : ''}
       </p>
     </fieldset>
   );
