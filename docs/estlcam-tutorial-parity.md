@@ -57,7 +57,7 @@ listed at the end; this page is about CAM.
 | Circular pockets for felt pads, depth 1 | Circular pocket | same |
 | Text along a line: 18 mm, centred, italic, font Estlcam Geo1, depth 1 | text along a line, six single-stroke fonts (Sans is close to Geo1), italic | same |
 | QR code from a PNG | – | **missing** |
-| Drag with Move, snapping to the centre mark | Move panel with values | other way: no dragging, no snapping |
+| Drag with Move, snapping to the centre mark | with Move open, drag the selection; its centre and corners snap to centres and corners of other objects, else to the grid | same |
 | Zero at the crossing of the left and front edge | origin `front-left` | same |
 
 ## Deckel inside (51:10–57:48)
@@ -100,6 +100,6 @@ resume from a line; the safety rules in `docs/safety.md` apply.
 3. Done: warning while placing a circular pocket that the tool is too big; tool click applies to the
    selection.
 4. Done: text in italic and more fonts (the operator does not need the QR code).
-5. Move by dragging with snap points; safety height on the CAM page.
+5. Done: move by dragging with snap points; safety height on the CAM page.
 6. One program with a tool change (the operator wants it; needs the guided tool change of
    ADR-0005).

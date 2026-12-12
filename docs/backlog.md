@@ -385,6 +385,10 @@ Comparison of five of the operator's DXF files with the G-code Estlcam made from
   right after the import, because the line check read a stale cache.
 - Done: safety height per job (Estlcam "Sicherheitshöhe", `update_artwork safeZMm`, 1 to 50 mm)
   in the job panel; empty uses the machine profile (`apps/server/src/dxf-artwork.test.ts`).
+- Done: with Move open, the selection is dragged with the mouse; its centre and corners snap to
+  the centres and corners of the other objects (and of the workpiece when it does not follow the
+  drawing), else to the grid (`apps/agent/app/envisix/components/cam/transform.test.ts`,
+  `e2e/cam-estlcam.spec.ts`).
 - Next: the remaining steps of the Estlcam 12 tutorial video (Tic Tac Toe), compared step by
   step in [estlcam-tutorial-parity.md](estlcam-tutorial-parity.md), in the order listed there.
 - Open: a small cut-out gets a tab, so its slug stays and it is not cut as an arc.

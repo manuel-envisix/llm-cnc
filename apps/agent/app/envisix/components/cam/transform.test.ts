@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   mirrorLayout,
+  movedLayout,
+  snapDrag,
   scaleLayout,
   stampPlacement,
   tileCopies,
@@ -88,5 +90,30 @@ describe('transforms of the selection', () => {
     expect(t.layout['2']).toMatchObject({ dxMm: 30, dyMm: 0 });
     expect(t.layout['5']).toMatchObject({ dxMm: 30, dyMm: 25 });
     expect(tileCopies([s], {}, [], 1, 11, 10, 5)).toBeNull();
+  });
+});
+
+describe('dragging the selection (Estlcam Schieben)', () => {
+  const box: [number, number, number, number] = [0, 0, 20, 10];
+  it('snaps the centre onto the centre mark when it comes near', () => {
+    const r = snapDrag(box, [38.6, 19.2], [[50, 25]], 2);
+    expect(r.delta).toEqual([40, 20]);
+    expect(r.at).toEqual([50, 25]);
+  });
+
+  it('snaps a corner onto another object and stays free when nothing is near', () => {
+    expect(snapDrag(box, [29.5, 0.3], [[50, 0]], 1).delta).toEqual([30, 0]);
+    expect(snapDrag(box, [7.3, 3.1], [[50, 25]], 1)).toEqual({ delta: [7.3, 3.1], at: null });
+  });
+
+  it('puts the centre on the grid when no target is near', () => {
+    expect(snapDrag(box, [7.3, 3.1], [], 1, 1).delta).toEqual([7, 3]);
+  });
+
+  it('moves every selected placement by the same distance', () => {
+    expect(movedLayout([0, 2], { '2': { dxMm: 5, dyMm: 1, rotateDeg: 90 } }, [3, -1])).toEqual({
+      '0': { dxMm: 3, dyMm: -1, rotateDeg: 0 },
+      '2': { dxMm: 8, dyMm: 0, rotateDeg: 90 },
+    });
   });
 });

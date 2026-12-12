@@ -181,3 +181,62 @@ export function tileCopies(
   }
   return { copies: nextCopies, layout: nextLayout, added };
 }
+
+/** Centre and corners of a box: the points of a dragged selection that snap. */
+export function snapPointsOf(b: readonly [number, number, number, number]): Pt[] {
+  return [
+    [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2],
+    [b[0], b[1]],
+    [b[2], b[1]],
+    [b[0], b[3]],
+    [b[2], b[3]],
+  ];
+}
+
+/**
+ * Dragging the selection (Estlcam: Schieben): the move `delta`, changed so the nearest snap
+ * point of the moved selection lands on a target (the centre mark of the work area, centres and
+ * corners of other objects) when it is within `tolMm`; otherwise on the grid when one is set.
+ * Returns the move and the target it snapped to (null: none).
+ */
+export function snapDrag(
+  moving: readonly [number, number, number, number],
+  delta: Pt,
+  targets: readonly Pt[],
+  tolMm: number,
+  gridMm = 0,
+): { delta: Pt; at: Pt | null } {
+  const points = snapPointsOf(moving);
+  let best: { d: number; delta: Pt; at: Pt } | null = null;
+  for (const p of points) {
+    const q: Pt = [p[0] + delta[0], p[1] + delta[1]];
+    for (const t of targets) {
+      const d = Math.hypot(t[0] - q[0], t[1] - q[1]);
+      if (d <= tolMm && (!best || d < best.d)) {
+        best = { d, delta: [r2(delta[0] + t[0] - q[0]), r2(delta[1] + t[1] - q[1])], at: t };
+      }
+    }
+  }
+  if (best) return { delta: best.delta, at: best.at };
+  if (gridMm > 0) {
+    // The selection's centre on the grid.
+    const [cx, cy] = points[0]!;
+    const g = (v: number) => Math.round(v / gridMm) * gridMm;
+    return { delta: [r2(g(cx + delta[0]) - cx), r2(g(cy + delta[1]) - cy)], at: null };
+  }
+  return { delta: [r2(delta[0]), r2(delta[1])], at: null };
+}
+
+/** Each selected shape's placement moved by `delta` (update_artwork layout). */
+export function movedLayout(
+  indexes: Iterable<number>,
+  layout: Readonly<Record<string, Placement>>,
+  delta: Pt,
+): Record<string, Placement> {
+  const out: Record<string, Placement> = {};
+  for (const i of indexes) {
+    const p = layout[String(i)] ?? NEUTRAL;
+    out[String(i)] = { ...p, dxMm: r2(p.dxMm + delta[0]), dyMm: r2(p.dyMm + delta[1]) };
+  }
+  return out;
+}

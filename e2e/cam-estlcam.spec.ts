@@ -72,3 +72,54 @@ test('a tool click with a circular pocket selected asks, and a too big tool warn
   expect(after.shapes[1].ownToolId).toBe(big!.id);
   expect(after.shapes[0].ownToolId).toBeNull();
 });
+
+test('Move: dragging the selection snaps onto the centre mark of another object', async ({
+  page,
+  request,
+}) => {
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+    spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+  });
+  // A lid and a small part to place on its centre (the QR code in the video).
+  const dxf = file(square('OUTLINE', 0, 10), square('OUTLINE', 30, 80));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'QR', dxf })).status).toBe(200);
+  await act(request, 'update_artwork', { modes: { '0': 'pocket' }, depthMm: 1 });
+
+  await page.goto('/cam');
+  const objects = page.getByTestId('cam-object');
+  await expect(objects).toHaveCount(2, { timeout: 90_000 });
+  const small = objects.nth(0);
+  await small.click({ force: true });
+  await expect(small).toHaveAttribute('data-selected', 'true');
+  await page.getByRole('button', { name: 'Move', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Move, turn, copy' })).toBeVisible();
+
+  // Screen point of a drawing point (mm, Y up), through the drawing's own transform.
+  const toScreen = (x: number, y: number) =>
+    page.getByTestId('cam-work-area').evaluate(
+      (el, [px, py]) => {
+        const p = new DOMPoint(px, py).matrixTransform((el as SVGGElement).getScreenCTM()!);
+        return { x: p.x, y: p.y };
+      },
+      [x, y] as const,
+    );
+  // Drag the part's centre (5, 5) to a few pixels off the lid's centre (70, 40): it snaps.
+  const from = await toScreen(5, 5);
+  const target = await toScreen(70, 40);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + target.x) / 2, (from.y + target.y) / 2, { steps: 5 });
+  await page.mouse.move(target.x + 4, target.y - 3, { steps: 5 });
+  await expect(page.getByTestId('cam-drag-snap')).toBeVisible();
+  await page.mouse.up();
+  await expect(page.getByTestId('cam-drag-preview')).toHaveCount(0);
+
+  // From (5, 5) to the lid's centre (70, 40): exactly 65 mm right and 35 mm up.
+  await expect
+    .poll(async () => (await act(request, 'get_artwork')).json.layout['0'])
+    .toMatchObject({ dxMm: 65, dyMm: 35 });
+});

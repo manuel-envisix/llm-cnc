@@ -59,6 +59,7 @@ export function CamCanvas({
   onBox,
   workArea = null,
   onCursor,
+  onDrag,
   overlay,
 }: {
   data: Artwork;
@@ -100,6 +101,11 @@ export function CamCanvas({
   workArea?: { x: number; y: number; w: number; h: number } | null;
   /** Pointer position in drawing millimetres and the size of one screen pixel in mm. */
   onCursor?(at: [number, number] | null, mmPerPx: number): void;
+  /**
+   * Set while selected objects can be dragged (Move panel open): the move so far in drawing mm,
+   * `done` on release. A press on a selected object starts it.
+   */
+  onDrag?: ((delta: [number, number], done: boolean, mmPerPx: number) => void) | undefined;
   /** Drawn over the objects in drawing coordinates (Y up): manual contour, stamp preview. */
   overlay?: ReactNode;
 }) {
@@ -128,6 +134,9 @@ export function CamCanvas({
     null,
   );
   const swallowClick = useRef(false);
+  const dragStart = useRef<{ at: [number, number]; cx: number; cy: number; moved: boolean } | null>(
+    null,
+  );
   const rightDown = useRef<{ cx: number; cy: number } | null>(null);
   /** Drawing millimetres (Y up) of a screen point, rounded to 0.01 mm. */
   const toDrawing = (svg: SVGSVGElement, cx: number, cy: number): [number, number] => {
@@ -148,6 +157,19 @@ export function CamCanvas({
       zoom.handlers.onPointerDown(e);
       swallowClick.current = false;
       rightDown.current = e.button === 2 ? { cx: e.clientX, cy: e.clientY } : null;
+      if (
+        onDrag &&
+        e.button === 0 &&
+        (e.target as Element).closest('[data-testid="cam-object"][data-selected]')
+      ) {
+        dragStart.current = {
+          at: toDrawing(e.currentTarget, e.clientX, e.clientY),
+          cx: e.clientX,
+          cy: e.clientY,
+          moved: false,
+        };
+        return;
+      }
       if (e.button !== 0 || placing || !onBox) return;
       const p = toSvg(e.currentTarget, e.clientX, e.clientY);
       boxStart.current = { ...p, cx: e.clientX, cy: e.clientY, moved: false };
@@ -155,6 +177,15 @@ export function CamCanvas({
     onPointerMove: (e: ReactPointerEvent<SVGSVGElement>) => {
       zoom.handlers.onPointerMove(e);
       if (onCursor) onCursor(toDrawing(e.currentTarget, e.clientX, e.clientY), mmPerPx(e.currentTarget));
+      const d = dragStart.current;
+      if (d && onDrag) {
+        if (!d.moved && Math.hypot(e.clientX - d.cx, e.clientY - d.cy) < 4) return;
+        if (!d.moved) e.currentTarget.setPointerCapture(e.pointerId);
+        d.moved = true;
+        const [x, y] = toDrawing(e.currentTarget, e.clientX, e.clientY);
+        onDrag([x - d.at[0], y - d.at[1]], false, mmPerPx(e.currentTarget));
+        return;
+      }
       const s = boxStart.current;
       if (!s) return;
       if (!s.moved && Math.hypot(e.clientX - s.cx, e.clientY - s.cy) < 6) return;
@@ -170,6 +201,14 @@ export function CamCanvas({
       if (r && e.button === 2 && placing && Math.hypot(e.clientX - r.cx, e.clientY - r.cy) < 5) {
         const [x, y] = toDrawing(e.currentTarget, e.clientX, e.clientY);
         onPoint(x, y, true);
+        return;
+      }
+      const d = dragStart.current;
+      dragStart.current = null;
+      if (d?.moved && onDrag) {
+        const [x, y] = toDrawing(e.currentTarget, e.clientX, e.clientY);
+        swallowClick.current = true;
+        onDrag([x - d.at[0], y - d.at[1]], true, mmPerPx(e.currentTarget));
         return;
       }
       const s = boxStart.current;
@@ -245,6 +284,7 @@ export function CamCanvas({
         className={cn(
           'absolute inset-0 block size-full touch-none select-none',
           placing ? 'cursor-crosshair' : 'cursor-default',
+          onDrag && '[&_[data-selected]]:cursor-move',
         )}
         onClick={click}
         {...boxHandlers}

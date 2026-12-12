@@ -31,6 +31,7 @@ import { SavedDrawings } from '@/envisix/components/cam/saved-drawings';
 import { TextPanel } from '@/envisix/components/cam/text-panel';
 import { TransformPanel, type TransformTool } from '@/envisix/components/cam/transform-panel';
 import { useArtwork } from '@/envisix/components/cam/use-artwork';
+import { movedLayout, snapDrag, snapPointsOf } from '@/envisix/components/cam/transform';
 
 type Pt = [number, number];
 const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -65,6 +66,8 @@ export function CamWorkbench() {
   const [jobOpen, setJobOpen] = useState(false);
   const [textAt, setTextAt] = useState<[number, number] | null>(null);
   const [grid, setGrid] = useState(0);
+  /** The selection being dragged with Move open (Estlcam Schieben): move so far and snap target. */
+  const [drag, setDrag] = useState<{ delta: Pt; at: Pt | null } | null>(null);
   /** Lead-in point (Estlcam two clicks): the shape whose start was clicked, waiting for the plunge point. */
   const [leadShape, setLeadShape] = useState<number | null>(null);
   useEffect(() => setLeadShape(null), [activeId]);
@@ -421,6 +424,69 @@ export function CamWorkbench() {
         }
     : null;
 
+  // Dragging the selection while Move is open: its centre and corners snap to the centre marks
+  // and corners of the other objects and, when the workpiece stays put (zero not centred on
+  // it), of the workpiece; else to the grid.
+  const dragged = data.shapes.filter((s) => selection.has(s.index) && s.loops[0]);
+  const dragBox = dragged.length
+    ? dragged.reduce<[number, number, number, number]>(
+        (a, s) => [
+          Math.min(a[0], s.bounds[0]),
+          Math.min(a[1], s.bounds[1]),
+          Math.max(a[2], s.bounds[2]),
+          Math.max(a[3], s.bounds[3]),
+        ],
+        [Infinity, Infinity, -Infinity, -Infinity],
+      )
+    : null;
+  const onDrag =
+    arrange && dragBox && !busy
+      ? (raw: [number, number], done: boolean, mmPerPx: number) => {
+          const targets: Pt[] = [
+            ...(areaRect && data.origin !== 'stock'
+              ? snapPointsOf([areaRect.x, areaRect.y, areaRect.x + areaRect.w, areaRect.y + areaRect.h])
+              : []),
+            ...data.shapes
+              .filter((s) => !selection.has(s.index) && s.loops[0])
+              .flatMap((s) => snapPointsOf(s.bounds)),
+          ];
+          const next = snapDrag(dragBox, raw, targets, 10 * mmPerPx, grid);
+          if (!done) return setDrag(next);
+          setDrag(null);
+          if (next.delta[0] === 0 && next.delta[1] === 0) return;
+          void edit({ layout: movedLayout(selection, data.layout, next.delta) });
+        }
+      : undefined;
+  const dragOverlay = drag && (
+    <g data-testid="cam-drag-preview" pointerEvents="none">
+      {dragged.map((s) =>
+        s.loops.map((loop, k) => (
+          <path
+            key={`${s.index}-${k}`}
+            d={`M${loop.map(([x, y]) => `${x + drag.delta[0]},${y + drag.delta[1]}`).join('L')}Z`}
+            fill="none"
+            stroke="oklch(0.52 0.17 255)"
+            strokeWidth={1.5}
+            strokeDasharray="4 3"
+            vectorEffect="non-scaling-stroke"
+          />
+        )),
+      )}
+      {drag.at && (
+        <circle
+          cx={drag.at[0]}
+          cy={drag.at[1]}
+          r={Math.max(1, data.widthMm / 150)}
+          fill="none"
+          stroke="oklch(0.58 0.22 27)"
+          strokeWidth={2}
+          vectorEffect="non-scaling-stroke"
+          data-testid="cam-drag-snap"
+        />
+      )}
+    </g>
+  );
+
   /** Box selection: the select tools select, an operation tool also assigns its operation. */
   const boxSelect = (indexes: number[], additive: boolean) => {
     if (!additive) setLineSelection(new Set());
@@ -504,7 +570,13 @@ export function CamWorkbench() {
           onBox={boxSelect}
           workArea={areaRect}
           onCursor={draw.cursor}
-          overlay={draw.overlay}
+          onDrag={onDrag}
+          overlay={
+            <>
+              {draw.overlay}
+              {dragOverlay}
+            </>
+          }
         />
 
         {/* Problems the job would refuse, at once (Estlcam complains when a circular pocket is
