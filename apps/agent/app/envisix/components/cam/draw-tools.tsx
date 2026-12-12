@@ -6,6 +6,7 @@ import {
   buildGraph,
   closes,
   enclosedArea,
+  gridPoint,
   route,
   snap,
   type Pt,
@@ -44,11 +45,14 @@ export function useDrawTools({
   data,
   tool,
   selection,
+  gridMm = 0,
   onCommit,
 }: {
   data: Artwork | null;
   tool: PaletteTool;
   selection: ReadonlySet<number>;
+  /** Grid spacing set by the operator; manual contours snap to it (0: no grid snapping). */
+  gridMm?: number;
   /** Saves the added shapes and selects `select` (null: the selection stays). */
   onCommit(change: DrawChange, select: number[] | null): Promise<void>;
 }) {
@@ -81,7 +85,9 @@ export function useDrawTools({
     () => (graph && cursor ? snap(graph, cursor, tol) : null),
     [graph, cursor, tol],
   );
-  const target: Pt | null = snapped?.at ?? cursor;
+  // Drawing points win; elsewhere the point lands on the grid (Estlcam: Raster 1 × 1 mm).
+  const onGrid = !snapped && cursor && gridMm > 0 ? gridPoint(cursor, gridMm) : null;
+  const target: Pt | null = snapped?.at ?? onGrid ?? cursor;
   const suggestion = useMemo(
     () => (graph && trace?.last && snapped ? route(graph, trace.last, snapped) : null),
     [graph, trace, snapped],
@@ -232,6 +238,15 @@ export function useDrawTools({
           strokeWidth={1.5}
           {...STROKE}
           data-testid="cam-snap"
+        />
+      )}
+      {tracing && onGrid && (
+        <path
+          d={`M${onGrid[0] - 4 * mmPerPx},${onGrid[1]}h${8 * mmPerPx}M${onGrid[0]},${onGrid[1] - 4 * mmPerPx}v${8 * mmPerPx}`}
+          stroke="oklch(0.52 0.17 255)"
+          strokeWidth={1.5}
+          {...STROKE}
+          data-testid="cam-grid-snap"
         />
       )}
       {stamping && stampSource && cursor && (

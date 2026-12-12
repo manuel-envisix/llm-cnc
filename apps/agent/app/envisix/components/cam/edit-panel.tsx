@@ -93,7 +93,7 @@ export function EditPanel({
         <Grid3x3 className="size-4 text-muted-foreground" aria-label="Grid" />
         <NumberField
           aria-label="Grid spacing (mm, 0 = automatic)"
-          title="Grid spacing in mm (Raster). 0 = automatic."
+          title="Grid spacing in mm (Raster). Manual contours snap to it where no drawing point is near. 0 = automatic lines, no snapping."
           value={grid}
           min={0}
           onCommit={(v) => onGrid(v ?? 0)}

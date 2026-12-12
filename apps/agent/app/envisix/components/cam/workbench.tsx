@@ -74,6 +74,7 @@ export function CamWorkbench() {
     data,
     tool: active,
     selection,
+    gridMm: grid,
     onCommit: async (change, select) => {
       await edit(change);
       if (select) setSelection(new Set(select));

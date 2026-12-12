@@ -371,6 +371,9 @@ Comparison of five of the operator's DXF files with the G-code Estlcam made from
 - Done: the stepover takes "0,5mm" as well as percent, and on a V-bit it spaces the rings of a
   carve's flat floor (Estlcam: Räumzustellung 0.5 mm on the Deckel). Without a stepover the CAM
   keeps its own spacing (`packages/cam/src/artwork.test.ts`, `apps/agent/app/envisix/lib/calc.test.ts`).
+- Done: with a grid spacing set in the edit panel, manual contour points land on the grid where
+  no drawing point is in reach (Estlcam: Raster 1 × 1 mm on the Deckel)
+  (`apps/agent/app/envisix/components/cam/trace.test.ts`).
 - Next: the remaining steps of the Estlcam 12 tutorial video (Tic Tac Toe), compared step by
   step in [estlcam-tutorial-parity.md](estlcam-tutorial-parity.md), in the order listed there.
 - Open: a small cut-out gets a tab, so its slug stays and it is not cut as an arc.
