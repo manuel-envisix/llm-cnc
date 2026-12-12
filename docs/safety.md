@@ -97,7 +97,8 @@ no longer passes (e.g. the spoilboard was removed after approving a cut-through)
 ## 5. Validation rules (Phase 5, partly Phase 3)
 
 - Parse all G-code; reject unknown or unsupported words. `M6` is never forwarded to GRBL; tool
-  changes become sender-managed workflow steps.
+  changes become sender-managed workflow steps. A drawing with several tools runs as a program
+  of one job per tool; every step needs its own approval after the change (ADR-0005).
 - Track modal state (units, distance mode, plane, WCS, feed mode).
 - Transform all motion to machine coordinates using the current WCO and check against the profile
   envelope with a configurable margin. The check uses the spindle axis, which machine coordinates

@@ -123,6 +123,8 @@ export interface StagedArtwork {
   stepoverPercent?: number | null;
   /** Travel height above the stock top (Estlcam "Sicherheitshöhe"); null = machine profile. */
   safeZMm?: number | null;
+  /** When the current run of the program (the jobs per tool in a row) began. */
+  programStartedAt?: string | null;
   /**
    * Where the job's X0 Y0 lies (Estlcam "Nullpunkt"): 'stock' centres the drawing on the
    * workpiece and X0 Y0 is the workpiece corner; the others put X0 Y0 on the drawing itself (its
@@ -873,6 +875,19 @@ export class ArtworkService {
     }
     if (this.engravedLines(item, geometry) > 0) ids.add(item.toolId ?? 'installed');
     return [...ids];
+  }
+
+  /** The tools of the drawing and whether each cuts something through (for the program order). */
+  programTools(item: StagedArtwork, stock: Workpiece, tool: ArtworkTool) {
+    const { geometry, modes } = this.analyze(item, stock, tool);
+    return this.toolsUsed(item, geometry, modes).map((toolId) => ({
+      toolId,
+      through: geometry.regions.some(
+        (r) =>
+          THROUGH_MODES.includes(modes[r.index]!) &&
+          (this.shapeToolId(item, r) ?? 'installed') === toolId,
+      ),
+    }));
   }
 
   /** Only the objects of one tool; the others are skipped (islands stay). */

@@ -71,7 +71,7 @@ listed at the end; this page is about CAM.
 | Grip pockets through a helper contour beyond the edge | Cut-out, Pocket on the helper contour | same |
 | Manual contour with a 1 × 1 mm grid | manual contour snaps to the drawing, elsewhere to the grid set in the edit panel | same |
 | Drawing update keeps the objects | replace the drawing (B-32) | same |
-| One program with a tool change; Estlcam pauses and asks for the next tool | one job per tool, same zero (CAM-10) | other way (ADR-0005 open) |
+| One program with a tool change; Estlcam pauses and asks for the next tool | one program of the jobs per tool on the same zero; the Jobs page guides each change (spindle off, tool, Z, approval, start) | same, sender-managed (ADR-0005) |
 
 ## Deckel outside (1:00:00–1:07:31)
 
@@ -101,5 +101,4 @@ resume from a line; the safety rules in `docs/safety.md` apply.
    selection.
 4. Done: text in italic and more fonts (the operator does not need the QR code).
 5. Done: move by dragging with snap points; safety height on the CAM page.
-6. One program with a tool change (the operator wants it; needs the guided tool change of
-   ADR-0005).
+6. Done: one program with a guided tool change (ADR-0005).

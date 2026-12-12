@@ -389,6 +389,11 @@ Comparison of five of the operator's DXF files with the G-code Estlcam made from
   the centres and corners of the other objects (and of the workpiece when it does not follow the
   drawing), else to the grid (`apps/agent/app/envisix/components/cam/transform.test.ts`,
   `e2e/cam-estlcam.spec.ts`).
+- Done: one program with tool changes (Estlcam: one CNC program that pauses for the next tool).
+  The jobs per tool run in a row, cutting through last; the Jobs page and `get_program` guide
+  each change: raise Z, spindle off by hand, record the tool, set Z again, approve, start. Never
+  M6 (`apps/server/src/program.test.ts` runs a whole program in the simulation,
+  `e2e/cam-estlcam.spec.ts`).
 - Next: the remaining steps of the Estlcam 12 tutorial video (Tic Tac Toe), compared step by
   step in [estlcam-tutorial-parity.md](estlcam-tutorial-parity.md), in the order listed there.
 - Open: a small cut-out gets a tab, so its slug stays and it is not cut as an arc.
@@ -446,7 +451,8 @@ Comparison of five of the operator's DXF files with the G-code Estlcam made from
   CAM-04 (cut direction, start point), CAM-05 (drill mode), CAM-06 (DXF layers), CAM-07 (ramp, lead-in), CAM-08
   (circles as G2/G3 arcs), CAM-09 (move, rotate, copy by number), CAM-10 (one job per tool). Limits are listed in section 5 of
   the plan.
-- Open: one single job with a tool change inside (needs the guided tool change workflow of ADR-0005),
+- Done: a drawing with several tools runs as one program with the guided tool change between
+  (ADR-0005, B-41). Open: imported G-code with `M6` split into program steps;
   the artboards 10 to 13 in Paper (Paper's weekly limit was still reached on 2026-12-04, the
   scheduled transfer follows). The chat approval card is amber through CSS.
 

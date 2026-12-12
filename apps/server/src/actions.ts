@@ -37,6 +37,7 @@ import {
 } from './services/artwork.ts';
 import { decodeImage } from './services/image-decode.ts';
 import { JobError } from './services/jobs.ts';
+import { describeProgram } from './services/program.ts';
 import { simulationState } from './services/simulation.ts';
 
 /**
@@ -355,6 +356,36 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
     return { tool, stock: workspace.getWorkpiece() };
   };
   const diameterOf = (toolId: string) => workspace.getTool(toolId)?.diameterMm ?? null;
+  /** The drawing's jobs per tool as one program with guided tool changes (services/program.ts). */
+  const programView = (artworkId?: string) => {
+    const item = artwork.get(artworkId);
+    const { tool, stock } = artworkSetup(item);
+    const snap = controller.getSnapshot();
+    const running = jobs.currentExecution();
+    const tools = artwork.programTools(item, stock, artworkTool(tool));
+    return describeProgram({
+      artworkId: item.id,
+      name: item.name,
+      startedAt: item.programStartedAt ?? null,
+      tools,
+      jobFor: (toolId) =>
+        tools.length > 1 ? (item.groupJobs?.[`tool:${toolId}`] ?? null) : item.jobId,
+      jobs: jobs.list(),
+      approvals: jobs.listApprovals(),
+      installedToolId: workspace.getInstalledTool()?.id ?? null,
+      toolInfo: (id) => {
+        const t = workspace.getTool(id);
+        return t ? { name: t.name, diameterMm: t.diameterMm } : null;
+      },
+      machine: {
+        state: snap.state,
+        ready: snap.ready,
+        zReferenced: snap.flags.zReferenced,
+        notReadyReasons: snap.notReadyReasons,
+        runningJobId: running?.status === 'running' ? running.jobId : null,
+      },
+    });
+  };
   const artworkCall = <T>(fn: () => T): T => {
     try {
       return fn();
@@ -629,7 +660,7 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
         'No Z limit switch: Z travel is not a verified envelope',
         'Spindle is manual: M3/M5 have no effect; the operator switches it',
         'Soft limits disabled in GRBL; Envisix validates the envelope',
-        'Tool changes (M6) are not supported inside jobs',
+        'Tool changes (M6) are not supported inside jobs; a drawing with several tools runs as a program of one job per tool with a guided tool change between (get_program)',
       ],
     }),
     get_workspace_state: () => ({
@@ -1462,6 +1493,21 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
         return { pitchMm: pitch, count, jobs: made };
       }),
     list_jobs: () => jobs.list(),
+    get_program: ({ artworkId }) => artworkCall(() => programView(artworkId)),
+    start_program: ({ artworkId }, actor) =>
+      artworkCall(() => {
+        const item = artwork.get(artworkId);
+        item.programStartedAt = new Date().toISOString();
+        artwork.save();
+        store.appendAudit({
+          actor,
+          action: 'program.start',
+          outcome: 'completed',
+          details: { artworkId: item.id },
+        });
+        hub.publish({ type: 'artwork', artworkId: item.id });
+        return programView(item.id);
+      }),
     list_resume_points: ({ jobId }) => resumeCall(() => jobs.resumePoints(jobId)),
     create_resume_job: (args, actor) =>
       resumeCall(() => {

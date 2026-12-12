@@ -15,6 +15,7 @@ import { api } from '@/envisix/lib/api';
 import type { Approval, Diagnostic, JobSummary } from '@/envisix/lib/types';
 import { cn } from '@/envisix/lib/utils';
 import { useStore } from '@/envisix/state/store';
+import { ProgramPanel } from '@/envisix/components/program-panel';
 
 const SEVERITY_TONE = { error: 'danger', warning: 'warn', info: 'muted' } as const;
 
@@ -60,6 +61,7 @@ export function JobsPanel() {
 
   return (
     <div className="flex min-h-full flex-col gap-3 p-3 text-sm *:shrink-0">
+      <ProgramPanel />
       {open.length > 0 && (
         <section aria-label="Approvals" className="space-y-2">
           <h3 className="text-xs font-semibold tracking-wide uppercase text-muted-foreground">

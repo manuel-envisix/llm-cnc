@@ -971,6 +971,22 @@ export const ACTIONS = {
       request,
     }),
   }),
+  get_program: action({
+    name: 'get_program',
+    title: 'Program with tool changes',
+    description:
+      'The program of a drawing with several tools (Estlcam: one CNC program with tool changes): its jobs per tool in the order they run (cutting through last), which step is done, and next: the one thing to do now (create_jobs, start_program, change_tool, set_z, request_execution, approve, start, running, not_ready, done) with its message. A tool change is sender-managed: raise Z by jogging, spindle off by hand, change the tool and record it with install_tool, set Z again with probe_z or set_work_zero Z (X/Y stay), then a new approval and start. Never M6.',
+    safety: 'read',
+    schema: z.object({ artworkId: z.uuid().optional() }),
+  }),
+  start_program: action({
+    name: 'start_program',
+    title: 'Start program run',
+    description:
+      "Begin a new run of the drawing's program: every step counts as not done until it runs again. Moves nothing; each step still needs its own approval and start.",
+    safety: 'write',
+    schema: z.object({ artworkId: z.uuid().optional() }),
+  }),
   create_tile_jobs: action({
     name: 'create_tile_jobs',
     title: 'Split a large job into tiles',

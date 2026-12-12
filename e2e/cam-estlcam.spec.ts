@@ -123,3 +123,55 @@ test('Move: dragging the selection snaps onto the centre mark of another object'
     .poll(async () => (await act(request, 'get_artwork')).json.layout['0'])
     .toMatchObject({ dxMm: 65, dyMm: 35 });
 });
+
+test('a drawing with two tools runs as one program with a guided tool change', async ({
+  page,
+  request,
+}) => {
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+    spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+  });
+  const dxf = file(square('OUTLINE', 0, 30), square('OUTLINE', 50, 30));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Box', dxf })).status).toBe(200);
+  const tools = (await act(request, 'list_tools')).json as {
+    id: string;
+    name: string;
+    diameterMm: number;
+  }[];
+  const big = tools.find((t) => t.diameterMm === 6)!;
+  const small = tools.find((t) => t.diameterMm === 3)!;
+  const set = await act(request, 'update_artwork', {
+    toolId: small.id,
+    modes: { '0': 'pocket', '1': 'part' },
+    depthMm: 1,
+    shapeSettings: { '0': { toolId: big.id } },
+  });
+  expect(set.json.tools).toHaveLength(2);
+  for (const toolId of set.json.tools as string[]) {
+    expect((await act(request, 'create_engraving_job', { toolId })).status).toBe(200);
+  }
+  // Another tool is installed than the first step needs.
+  await act(request, 'install_tool', { toolId: small.id });
+
+  await page.goto('/jobs');
+  const panel = page.getByTestId('program-panel');
+  await expect(panel).toBeVisible({ timeout: 90_000 });
+  await expect(panel.locator('li')).toHaveCount(2);
+  await panel.getByRole('button', { name: 'Start program' }).click();
+
+  // Step 1 (the pocket) needs the 6 mm tool: the button waits for the spindle check.
+  await expect(page.getByTestId('program-next')).toContainText('spindle off by hand');
+  const installed = panel.getByRole('button', { name: `${big.name} is installed` });
+  await expect(installed).toBeDisabled();
+  await panel.getByLabel('Spindle switched off by hand and stands still').check();
+  await installed.click();
+
+  // Then Z again; X and Y stay.
+  await expect(panel.getByRole('button', { name: 'Probe Z' })).toBeVisible();
+  const program = (await act(request, 'get_program')).json;
+  expect(program.next).toMatchObject({ action: 'set_z', step: 0, toolId: big.id });
+});

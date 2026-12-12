@@ -16,12 +16,12 @@ Created 2026-11-29. Target repo: `github.com/manuel-envisix/llm-cnc`.
 | 7 — CAM | done: stroke-font text, contours, pockets, SVG; JONAS demo. The Estlcam 12 beginner tutorial (Tic Tac Toe) runs from the CAM page and the chat, with one job per tool (2026-12-09, B-32) |
 | 8 — AI assistant & MCP | done, reworked as agent-native ([ADR-0009](adr/0009-agent-native-sidecar-and-shared-actions.md)): shared action contract, Agent-Native chat/MCP sidecar, chat approvals, offline model; real providers untested |
 | 9 — Docker & CI | done; Docker image verified only in CI (no Docker locally) |
-| 10 — Tool management, probing, tool change | partial: tool library, guided Z probe; guided M6 workflow **open** |
+| 10 — Tool management, probing, tool change | done for manual changes: tool library, guided Z probe, a program of one job per tool with the guided change between (ADR-0005); G-code files with `M6` are still refused |
 | 11 — Camera & vision | partial: simulated camera, webcam/upload snapshots; vision via assistant tool |
 | 12 — Material removal | done (2.5D heightmap) |
 | 13 — Hardware bring-up | adapter + emulator tests done ([ADR-0008](adr/0008-direct-grbl-adapter.md)); **live machine not yet connected** — [bring-up](hardware/bring-up.md) |
 
-Remaining larger items: guided tool change workflow (ADR-0005), persisted/editable machine profiles
+Remaining larger items: splitting imported G-code with `M6` into program steps (ADR-0005), persisted/editable machine profiles
 in the UI, operator authentication for remote access, remote hardware gateway, CNCjs transport
 (ADR-0002), vision input to LLM providers, UI polish and accessibility review.
 

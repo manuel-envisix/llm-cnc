@@ -28,3 +28,15 @@ switch and no absolute Z reference.
 - Multi-tool jobs work on GRBL without firmware changes.
 - Requires CNCjs streaming to be paused/resumed at segment boundaries, or streaming segments as
   separate loads. CNCjs was dropped on 2026-12-09 (ADR-0002); the direct adapter streams segments itself.
+
+## Implementation (2026-12-12)
+
+The segments are separate jobs: the CAM makes one job per tool on the same zero, and a drawing
+with several tools is one **program** of these jobs (`get_program`, `start_program`,
+`apps/server/src/services/program.ts`). Each step is a validated revision with its own approval,
+so steps 6 and 7 come from the existing gates. Between steps the Jobs page and the chat guide the
+change: raise Z by jogging (the Z envelope is not trusted, so the software does not drive Z to a
+change position), spindle off by hand with a checkbox, record the new tool (`install_tool`,
+which withdraws the Z reference and approvals), set Z again (`probe_z` or `set_work_zero` Z, X/Y
+stay), request, approve, spindle on, start. Imported G-code with `M6`/`T` is still refused
+(`TOOL_CHANGE_UNSUPPORTED`); splitting it into program steps is open.

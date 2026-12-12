@@ -539,7 +539,11 @@ export function CamWorkbench() {
         </Button>
         <span title={blocked ?? (data.jobId ? 'The job follows this drawing' : undefined)}>
           <Button size="sm" disabled={busy || Boolean(blocked)} onClick={() => void model.createJob()}>
-            {data.jobId ? 'Update job' : 'Create job'}
+            {(data.tools?.length ?? 0) > 1
+              ? `${data.jobId || Object.keys(data.groupJobs ?? {}).length ? 'Update' : 'Create'} program (${data.tools!.length} tools)`
+              : data.jobId
+                ? 'Update job'
+                : 'Create job'}
           </Button>
         </span>
       </header>
