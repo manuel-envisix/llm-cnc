@@ -679,6 +679,8 @@ export interface ArtworkCutOptions {
   outerOnly?: readonly number[];
   /** Open lines of the drawing (by index) that are not engraved. */
   skipLines?: readonly number[];
+  /** Own depth per open line (by index); missing ones use `depthMm`. */
+  lineDepthMm?: Readonly<Record<number, number>>;
   /**
    * Lead-in points (Estlcam "Anfahrpunkt"), by shape index: the tool goes down there and cuts
    * straight to the start of the shape's contour nearest to the point.
@@ -788,7 +790,7 @@ export function artworkToolpaths(
       paths.push({
         points: line,
         closed: false,
-        depthMm: options.depthMm,
+        depthMm: options.lineDepthMm?.[i] ?? options.depthMm,
         stage: 0,
         singlePass: false,
         object: `l${i}`,

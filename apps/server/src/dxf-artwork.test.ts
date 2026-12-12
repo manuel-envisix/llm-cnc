@@ -179,6 +179,32 @@ describe('DXF artwork: defaults like Estlcam', () => {
     expect((await h.act('create_engraving_job', {})).status).not.toBe(200);
   }, 60_000);
 
+  it('engraves lines at their own depth, without a job depth (Estlcam Frästiefe of a line)', async () => {
+    const h = harness();
+    await h.act('set_workpiece', { ...STOCK, spoilboard: SPOILBOARD });
+    const dxf = file(square('0', 0, 40), line('0', 10, 10, 30, 30), line('0', 10, 30, 30, 10));
+    await h.act('stage_engraving_artwork', { name: 'Cross', dxf });
+    await h.act('update_artwork', { allLines: 'outline' });
+    expect((await h.act('get_artwork', {})).json.depthRequired).toBe(true);
+    const set = await h.act('update_artwork', { lineDepths: { '0': 1, '1': 2 } });
+    expect(set.status, JSON.stringify(set.json)).toBe(200);
+    expect(set.json.openLines.map((l: { depthMm: number | null }) => l.depthMm)).toEqual([1, 2]);
+    expect(set.json.depthRequired).toBe(false);
+    const job = await h.act('create_engraving_job', {});
+    expect(job.status, JSON.stringify(job.json)).toBe(200);
+    const { gcode } = (await h.act('get_job', { jobId: job.json.jobId })).json as {
+      gcode: string;
+    };
+    expect(gcode).toContain('Z-1');
+    expect(gcode).toContain('Z-2');
+    // null goes back to the job depth, which is missing again.
+    await h.act('update_artwork', { lineDepths: { '1': null } });
+    expect((await h.act('create_engraving_job', {})).json.error).toBe('DEPTH_REQUIRED');
+    expect((await h.act('update_artwork', { lineDepths: { '9': 1 } })).json.error).toBe(
+      'LINE_UNKNOWN',
+    );
+  }, 60_000);
+
   it('keeps the lines of a drawing that has nothing else', async () => {
     const h = harness();
     await h.act('set_workpiece', STOCK);

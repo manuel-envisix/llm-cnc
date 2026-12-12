@@ -351,6 +351,9 @@ function operationPaths(
         ),
         outerOnly: op.outerOnly,
         skipLines: op.skipLines,
+        lineDepthMm: Object.fromEntries(
+          Object.entries(op.lineDepthMm).map(([k, v]) => [Number(k), v]),
+        ),
       });
       for (const d of result.diagnostics) {
         diags.push({ severity: d.severity, code: d.code, message: d.message, operation: index });

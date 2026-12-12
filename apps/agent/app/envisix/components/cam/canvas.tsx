@@ -43,6 +43,7 @@ export function CamCanvas({
   groove,
   tool,
   selected,
+  selectedLines,
   hover,
   toolpath,
   onHover,
@@ -74,7 +75,10 @@ export function CamCanvas({
    */
   onHoleClick?(shape: Shape, loop: number): void;
   /** Click on an open line (Select: engrave or leave it out; Engrave: engrave it). */
-  onLineClick?(line: number): void;
+  /** A click on an open line; `additive` with Shift or Ctrl. */
+  onLineClick?(line: number, additive: boolean): void;
+  /** Open lines in the selection (Estlcam: a line selected for its depth). */
+  selectedLines?: ReadonlySet<number>;
   onBackgroundClick(): void;
   /**
    * Click with a place, trace or stamp tool, in drawing millimetres (Y up). `right` is a right
@@ -295,18 +299,30 @@ export function CamCanvas({
               vectorEffect="non-scaling-stroke"
             />
           </g>
-          {/* Open lines of the drawing: engraved at the job depth unless left out. */}
+          {/* Open lines of the drawing: engraved at their own or the job depth unless left out;
+              yellow while neither depth is set, red when selected (as Estlcam colours objects). */}
           {data.lines && data.lines.length > 0 && (
             <g data-testid="cam-open-lines" pointerEvents="none">
               {data.lines.map((l, i) => {
-                const engraved = data.openLines?.[i]?.mode !== 'skip';
+                const info = data.openLines?.[i];
+                const engraved = info?.mode !== 'skip';
+                const depth = info?.depthMm ?? data.depthMm;
                 return (
                   <path
                     key={i}
                     data-engraved={engraved || undefined}
+                    data-selected={selectedLines?.has(i) || undefined}
                     d={`M${l.map(([x, y]) => `${x},${y}`).join('L')}`}
                     fill="none"
-                    stroke={engraved ? STATE_COLOUR.engrave : STATE_COLOUR.none}
+                    stroke={
+                      selectedLines?.has(i)
+                        ? STATE_COLOUR.selected
+                        : !engraved
+                          ? STATE_COLOUR.none
+                          : depth === null
+                            ? STATE_COLOUR.missing
+                            : STATE_COLOUR.engrave
+                    }
                     strokeDasharray={engraved ? undefined : '4 3'}
                     strokeWidth={engraved ? 1.5 : 1}
                     vectorEffect="non-scaling-stroke"
@@ -373,12 +389,16 @@ export function CamCanvas({
                 className="cursor-pointer"
                 onClick={(e) => {
                   e.stopPropagation();
-                  onLineClick(i);
+                  onLineClick(i, e.shiftKey || e.ctrlKey || e.metaKey);
                 }}
               >
                 <title>{`Open line ${i + 1}: ${
-                  data.openLines?.[i]?.mode === 'skip' ? 'left out' : 'engraved at the job depth'
-                }. Click to ${tool.kind === 'select' ? 'switch' : 'engrave'}.`}</title>
+                  data.openLines?.[i]?.mode === 'skip'
+                    ? 'left out'
+                    : data.openLines?.[i]?.depthMm
+                      ? `engraved ${fmt(data.openLines[i]!.depthMm!)} mm deep`
+                      : 'engraved at the job depth'
+                }. Click to ${tool.kind === 'select' ? 'select it, Shift adds' : 'engrave it'}.`}</title>
               </path>
             ))}
           {(data.tabMarks ?? []).map((t, i) => (

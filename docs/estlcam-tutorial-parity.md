@@ -47,7 +47,7 @@ listed at the end; this page is about CAM.
 | Finishing −0.3 makes pockets bigger | Finishing field, negative | same |
 | Part + Cut-out, both selected, "Island" | Island | same |
 | Circular pockets for magnets: depth 10, start depth 5 | Circular pocket, depth and start | same |
-| Engrave 4 lines, select them, depth 1 mm | lines switch on and off, engraved at the job depth | **missing**: own depth per line, lines as selectable objects |
+| Engrave 4 lines, select them, depth 1 mm | Engrave: click the lines; Select with Shift; depth in the line panel (`lineDepths`) | same |
 | Part 20 mm deep, 4 tabs | Part, tabs | same |
 
 ## Unterteil outside (43:08–46:15)
@@ -82,7 +82,7 @@ listed at the end; this page is about CAM.
 | Side view shows the maximum carve depth (4.85 mm) | suggested depth in the job panel | other way |
 | Depth 2 mm caps the carve; the floor is cleared | V-carve depth cap | same |
 | Räumzustellung 0.5 mm for the cleared floor | floor spacing is fixed by the CAM | **missing** |
-| Engrave lines with the V-bit at 1 mm; the shown width follows the depth | lines at the job depth | **missing**: depth per line |
+| Engrave lines with the V-bit at 1 mm; the shown width follows the depth | depth per line as in the Unterteil | same for the depth; the line is drawn thin |
 | Safety height in the basic settings | from the machine profile | other way: not on the CAM page |
 | Tool lists saved with the project | one tool library for all drawings | other way |
 
@@ -95,11 +95,11 @@ resume from a line; the safety rules in `docs/safety.md` apply.
 
 ## Order of the remaining work
 
-1. Own depth per open line, lines as selectable objects (Unterteil, Deckel outside).
-2. Floor spacing of V-carves from the stepover, stepover input in mm.
-3. Grid snapping for manual contours.
-4. Warning while placing a circular pocket that the tool is too big; tool click applies to the
+1. Floor spacing of V-carves from the stepover, stepover input in mm.
+2. Grid snapping for manual contours.
+3. Warning while placing a circular pocket that the tool is too big; tool click applies to the
    selection.
-5. Move by dragging with snap points; text in italic and more fonts; QR code from an image.
-6. Safety height on the CAM page.
-7. One program with a tool change (needs the guided tool change of ADR-0005).
+4. Text in italic and more fonts (the operator does not need the QR code).
+5. Move by dragging with snap points; safety height on the CAM page.
+6. One program with a tool change (the operator wants it; needs the guided tool change of
+   ADR-0005).

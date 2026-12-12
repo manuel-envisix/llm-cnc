@@ -14,6 +14,7 @@ import { useDrawTools } from '@/envisix/components/cam/draw-tools';
 import { EditPanel, type WorkArea } from '@/envisix/components/cam/edit-panel';
 import { useCamHotkeys } from '@/envisix/components/cam/hotkeys';
 import { JobPanel, jobBlocked } from '@/envisix/components/cam/job-panel';
+import { LinePanel } from '@/envisix/components/cam/line-panel';
 import { ObjectList } from '@/envisix/components/cam/object-list';
 import {
   PALETTE,
@@ -54,6 +55,8 @@ export function CamWorkbench() {
   const [activeId, setActiveId] = useState<PaletteId>('select');
   const [filter, setFilter] = useState<PaletteId>('filter-object');
   const [selection, setSelection] = useState<ReadonlySet<number>>(new Set());
+  /** Selected open lines (by index), next to the selected shapes. */
+  const [lineSelection, setLineSelection] = useState<ReadonlySet<number>>(new Set());
   const [hover, setHover] = useState<number | null>(null);
   const [showPath, setShowPath] = useState(false);
   /** The open transform panel of the Select flyout (Move, Mirror, Scale, Tile). */
@@ -81,6 +84,7 @@ export function CamWorkbench() {
   const artworkId = data?.artworkId ?? null;
   useEffect(() => {
     setSelection(new Set());
+    setLineSelection(new Set());
     setMainId('select');
     setActiveId('select');
   }, [artworkId]);
@@ -169,6 +173,7 @@ export function CamWorkbench() {
 
   const clickObject = (shape: Shape, additive: boolean) => {
     if (!data) return;
+    if (!additive) setLineSelection(new Set());
     if (active.kind === 'assign' && active.mode) {
       setModes([shape.index], active.mode);
       selectOne(shape.index, additive);
@@ -325,7 +330,38 @@ export function CamWorkbench() {
     if (activeId !== 'select') {
       setActiveId('select');
       setMainId('select');
-    } else setSelection(new Set());
+    } else {
+      setSelection(new Set());
+      setLineSelection(new Set());
+    }
+  };
+
+  /** Delete: selected shapes lose their operation, selected lines are left out. */
+  const removeSelected = () => {
+    if (selection.size) setModes([...selection], 'skip');
+    if (lineSelection.size) {
+      void edit({
+        lineModes: Object.fromEntries([...lineSelection].map((i) => [String(i), 'skip'])),
+      });
+    }
+  };
+
+  /**
+   * A click on an open line: the Engrave tool switches it on, every click selects it (Shift adds),
+   * so its depth can be set like that of an object.
+   */
+  const clickLine = (i: number, additive: boolean) => {
+    if (active.kind === 'assign' && data?.openLines?.[i]?.mode === 'skip') {
+      void edit({ lineModes: { [String(i)]: 'outline' } });
+    }
+    if (!additive) setSelection(new Set());
+    setLineSelection((cur) => {
+      if (!additive) return new Set([i]);
+      const next = new Set(cur);
+      if (next.has(i)) next.delete(i);
+      else next.add(i);
+      return next;
+    });
   };
 
   useCamHotkeys({
@@ -333,7 +369,7 @@ export function CamWorkbench() {
     onEscape: escape,
     onSelectAll: () =>
       data && setSelection(new Set(data.shapes.filter((s) => s.mode !== 'skip').map((s) => s.index))),
-    onRemove: () => setModes([...selection], 'skip'),
+    onRemove: removeSelected,
     onUndo: () => {
       if (!draw.back()) void undo();
     },
@@ -385,6 +421,7 @@ export function CamWorkbench() {
 
   /** Box selection: the select tools select, an operation tool also assigns its operation. */
   const boxSelect = (indexes: number[], additive: boolean) => {
+    if (!additive) setLineSelection(new Set());
     if (active.kind === 'assign' && active.mode) setModes(indexes, active.mode);
     setSelection((cur) => new Set([...(additive ? cur : []), ...indexes]));
   };
@@ -445,6 +482,7 @@ export function CamWorkbench() {
           groove={groove}
           tool={active}
           selected={selection}
+          selectedLines={lineSelection}
           hover={hover}
           toolpath={showPath ? toolpath : null}
           gridMm={grid}
@@ -452,13 +490,12 @@ export function CamWorkbench() {
           onHover={setHover}
           onObjectClick={clickObject}
           onHoleClick={clickHole}
-          onLineClick={(i) => {
-            const engraved = data?.openLines?.[i]?.mode !== 'skip';
-            const mode = active.kind === 'select' && engraved ? 'skip' : 'outline';
-            if (mode === 'outline' && engraved) return;
-            void edit({ lineModes: { [String(i)]: mode } });
+          onLineClick={clickLine}
+          onBackgroundClick={() => {
+            if (active.kind !== 'select') return;
+            setSelection(new Set());
+            setLineSelection(new Set());
           }}
-          onBackgroundClick={() => active.kind === 'select' && setSelection(new Set())}
           onPoint={placeAt}
           onTabRemove={removeTab}
           onTabMove={moveTab}
@@ -527,12 +564,12 @@ export function CamWorkbench() {
             onGrid={setGrid}
             workArea={workArea}
             onWorkArea={(area) => setWorkpiece(area)}
-            selected={selection.size}
+            selected={selection.size + lineSelection.size}
             busy={busy}
             canUndo={canUndo}
             canRedo={canRedo}
             onCopy={() => void copySelection()}
-            onDelete={() => setModes([...selection], 'skip')}
+            onDelete={removeSelected}
             onSuggest={() => void edit({ useSuggestions: true })}
             onUndo={() => void undo()}
             onRedo={() => void redo()}
@@ -628,6 +665,19 @@ export function CamWorkbench() {
                 void edit({ tabPoints: Object.fromEntries([...selection].map((i) => [String(i), []])) })
               }
               onPick={pick}
+            />
+          ) : lineSelection.size > 0 && data ? (
+            <LinePanel
+              data={data}
+              lines={[...lineSelection].sort((a, b) => a - b)}
+              busy={busy}
+              className={cn(CARD, 'w-[20rem]')}
+              onDepth={(depthMm) =>
+                void edit({
+                  lineDepths: Object.fromEntries([...lineSelection].map((i) => [String(i), depthMm])),
+                })
+              }
+              onLeaveOut={removeSelected}
             />
           ) : (
             <section className={cn(CARD, 'max-w-[30rem] space-y-1 p-2 text-xs')} aria-label="Help">

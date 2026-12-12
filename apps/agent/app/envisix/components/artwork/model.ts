@@ -136,7 +136,14 @@ export interface Artwork {
   /** Open lines of the drawing (mm), for manual contours. */
   lines?: [number, number][][];
   /** Open lines: engraved at the job depth (outline) or left out (skip). */
-  openLines?: { index: number; mode: 'outline' | 'skip'; bounds: number[]; fromText?: number }[];
+  openLines?: {
+    index: number;
+    mode: 'outline' | 'skip';
+    /** Own depth of the line; null = the job depth. */
+    depthMm?: number | null;
+    bounds: number[];
+    fromText?: number;
+  }[];
   /** Text in the stroke font, engraved as open lines. */
   texts?: ArtworkText[];
   /** Open lines drawn by hand (B-34). */

@@ -119,6 +119,14 @@ export function remapArtwork(
   item.copies = copies.length ? copies : null;
   item.skipLines =
     item.skipLines?.map((i) => lines.get(i)).filter((i): i is number => i !== undefined) ?? null;
+  item.lineDepths = item.lineDepths
+    ? Object.fromEntries(
+        Object.entries(item.lineDepths).flatMap(([k, v]) => {
+          const j = lines.get(Number(k));
+          return j === undefined ? [] : [[String(j), v]];
+        }),
+      )
+    : null;
   item.texts =
     item.texts
       ?.map((t) => {

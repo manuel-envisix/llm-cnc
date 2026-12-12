@@ -141,6 +141,8 @@ export interface StagedArtwork {
   toolId?: string | null;
   /** Open lines that are not engraved (by index); missing ones are engraved. */
   skipLines?: number[] | null;
+  /** Own depth per open line (by index); missing ones use the job depth. */
+  lineDepths?: Record<string, number> | null;
 }
 
 export type ArtworkOrigin = 'stock' | 'front-left' | 'centre' | 'point';
@@ -442,6 +444,13 @@ export class ArtworkService {
     return geometry.lines.filter((_, i) => !skip.has(i)).length;
   }
 
+  /** How many engraved open lines have no depth of their own (they take the job depth). */
+  linesWithoutDepth(item: StagedArtwork, geometry: ArtworkGeometry): number {
+    const skip = new Set(item.skipLines ?? []);
+    const own = item.lineDepths ?? {};
+    return geometry.lines.filter((_, i) => !skip.has(i) && own[String(i)] === undefined).length;
+  }
+
   /** Suggested mode per shape: DXF shapes are parts; images follow the shape analysis. */
   suggested(
     item: StagedArtwork,
@@ -571,6 +580,7 @@ export class ArtworkService {
       shapeSettings?: Record<string, ShapeSettingsChange> | undefined;
       lineModes?: Record<string, 'outline' | 'skip'> | undefined;
       allLines?: 'outline' | 'skip' | undefined;
+      lineDepths?: Record<string, number | null> | undefined;
     },
   ): void {
     if (change.name) item.name = change.name;
@@ -779,6 +789,19 @@ export class ArtworkService {
         else skip.delete(i);
       }
       item.skipLines = [...skip].sort((a, b) => a - b);
+    }
+    if (change.lineDepths !== undefined) {
+      const count = geometry.lines.length;
+      const depths = { ...(item.lineDepths ?? {}) };
+      for (const [k, v] of Object.entries(change.lineDepths)) {
+        const i = Number(k);
+        if (!(i < count)) {
+          throw new ArtworkError('LINE_UNKNOWN', `Open line ${k} does not exist (0..${count - 1})`);
+        }
+        if (v === null) delete depths[String(i)];
+        else depths[String(i)] = v;
+      }
+      item.lineDepths = Object.keys(depths).length ? depths : null;
     }
     item.modes = next;
     if (change.autoTabs) {
@@ -1085,7 +1108,8 @@ export class ArtworkService {
       plungeRateMmPerMin: item.plungeRateMmPerMin ?? null,
       stepoverPercent: item.stepoverPercent ?? null,
       /** Only while some engraving object has no depth (neither its own nor the job's). */
-      depthRequired: missing.size > 0,
+      depthRequired:
+        missing.size > 0 || (depth === null && this.linesWithoutDepth(item, geometry) > 0),
       /** Object settings by shape index (own depth, own tabs). */
       shapeSettings: item.shapeSettings ?? {},
       widthMm: r2(width),
@@ -1169,6 +1193,7 @@ export class ArtworkService {
         return {
           index,
           mode: (item.skipLines ?? []).includes(index) ? ('skip' as const) : ('outline' as const),
+          depthMm: item.lineDepths?.[String(index)] ?? null,
           ...(index >= own ? { fromText: textOf(index) } : {}),
           ...(index < own && index >= own - (item.drawnLines?.length ?? 0)
             ? { fromHand: index - (own - (item.drawnLines?.length ?? 0)) }
@@ -1219,7 +1244,7 @@ export class ArtworkService {
     };
     const onDrawing = (item.origin ?? 'stock') !== 'stock';
     // The job depth applies to engraving objects without their own; parts go through the stock.
-    const lines = linesHere ? this.engravedLines(item, analyzed.geometry) : 0;
+    const lines = linesHere ? this.linesWithoutDepth(item, analyzed.geometry) : 0;
     const jobDepth = this.needsDepth(modes, lines) ? this.depth(item, analysis, at) : 1;
     if (lines > 0 && jobDepth === null) {
       throw new ArtworkError(
@@ -1277,6 +1302,7 @@ export class ArtworkService {
           regionStartDepthMm: this.shapeStartDepths(item),
           outerOnly: this.outerOnly(item, analyzed.geometry),
           skipLines: linesHere ? (item.skipLines ?? []) : analyzed.geometry.lines.map((_, i) => i),
+          lineDepthMm: item.lineDepths ?? {},
           partOrder: this.partOrder(item, modes),
           tabPoints: item.tabPoints ?? {},
           startPoints: item.startPoints ?? {},

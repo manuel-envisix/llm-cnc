@@ -232,6 +232,8 @@ export const OperationSchema = z.discriminatedUnion('type', [
     outerOnly: z.array(z.number().int().min(0)).max(2000).default([]),
     /** Open lines of the drawing (by index) that are not engraved. */
     skipLines: z.array(z.number().int().min(0)).max(5000).default([]),
+    /** Own depth per open line (by index, Estlcam "Frästiefe" of a line); missing ones use `depthMm`. */
+    lineDepthMm: z.record(z.string(), z.number().positive().max(50)).default({}),
     /** How far parts are cut into the spoilboard (capped by its cut-through allowance). */
     overcutMm: z.number().min(0).max(3).default(0.5),
     placement: PlacementSchema.default({ anchor: 'center' }),

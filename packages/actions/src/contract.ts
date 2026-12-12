@@ -918,6 +918,12 @@ export const ACTIONS = {
         .describe(
           'Engrave or leave out every open line of the drawing at once (lineModes then changes single ones); text lines keep their choice',
         ),
+      lineDepths: z
+        .record(z.string().regex(/^\d+$/), z.number().positive().max(50).nullable())
+        .optional()
+        .describe(
+          'Own engraving depth per open line in mm (Estlcam: select lines, set Frästiefe), {"<line index>": depth}; null goes back to the job depth. A line with its own depth needs no job depth.',
+        ),
       allModes: regionMode.optional(),
       useSuggestions: z.boolean().optional(),
       modes: z.record(z.string().regex(/^\d+$/), regionMode).optional(),
