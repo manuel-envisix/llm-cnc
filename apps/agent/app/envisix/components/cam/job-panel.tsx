@@ -233,6 +233,8 @@ export function JobPanel({
   onPlaceZero(on: boolean): void;
 }) {
   const navigate = useNavigate();
+  const { state } = useStore();
+  const machineSafeZ = state?.profile.safety.defaultSafeZMm ?? null;
   const { data, busy, update, createJob, vbit, tool, workpiece } = model;
   if (!data) return null;
   const through = data.shapes.some((x) => THROUGH.includes(x.mode));
@@ -338,6 +340,20 @@ export function JobPanel({
               busy={busy}
               onChange={(change) => void update(change)}
             />
+            <label
+              className="mt-1.5 grid grid-cols-[1fr_7rem] items-center gap-2 text-xs"
+              title="Travel height above the stock top between cuts (Estlcam: Sicherheitshöhe). Lower saves time; clamps and screws must stay below it. Empty = the machine setting."
+            >
+              <span>Safety height (mm)</span>
+              <NumberField
+                aria-label="Safety height"
+                value={data.safeZMm ?? null}
+                placeholder={machineSafeZ !== null ? `${machineSafeZ} machine` : 'machine'}
+                min={0.999}
+                disabled={busy}
+                onCommit={(v) => void update({ safeZMm: v === null ? null : Math.min(50, v) })}
+              />
+            </label>
           </Group>
         )}
 

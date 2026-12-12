@@ -438,7 +438,8 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
           cut.source.depthPerPassMm === 'job'
             ? cut.depthPerPassMm
             : Math.min(cut.depthPerPassMm, tool.diameterMm),
-        safeZMm: profile.safety.defaultSafeZMm,
+        // The job's own travel height (Estlcam Sicherheitshöhe), else the profile's.
+        safeZMm: item.safeZMm ?? profile.safety.defaultSafeZMm,
         // Spindle on the relay (B-40): M3 at the start, M5 at the end. A relay only switches,
         // so the speed is the maximum ($30).
         ...(profile.spindle.control === 'grbl' && profile.spindle.maxRpm > 0

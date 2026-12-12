@@ -83,7 +83,7 @@ listed at the end; this page is about CAM.
 | Depth 2 mm caps the carve; the floor is cleared | V-carve depth cap | same |
 | Räumzustellung 0.5 mm for the cleared floor | the stepover of the job or tool spaces the floor rings | same |
 | Engrave lines with the V-bit at 1 mm; the shown width follows the depth | depth per line as in the Unterteil | same for the depth; the line is drawn thin |
-| Safety height in the basic settings | from the machine profile | other way: not on the CAM page |
+| Safety height in the basic settings | Job panel, Cutting data: safety height per job, empty = machine profile | same |
 | Tool lists saved with the project | one tool library for all drawings | other way |
 
 ## Machine part of the video, for reference

@@ -193,6 +193,32 @@ describe('DXF artwork: defaults like Estlcam', () => {
     expect(big.json.shapes[0].warning).toBeUndefined();
   }, 60_000);
 
+  it('travels at the job safety height, or the machine one (Estlcam Sicherheitshöhe)', async () => {
+    const h = harness();
+    await h.act('set_workpiece', { ...STOCK, spoilboard: SPOILBOARD });
+    await h.act('stage_engraving_artwork', {
+      name: 'O',
+      dxf: file(square('OUTLINE', 0, 40), square('OUTLINE', 60, 20)),
+    });
+    const topZ = async () => {
+      const job = await h.act('create_engraving_job', {});
+      expect(job.status, JSON.stringify(job.json)).toBe(200);
+      const { gcode } = (await h.act('get_job', { jobId: job.json.jobId })).json as {
+        gcode: string;
+      };
+      // Travels between cuts: the highest Z of the moves.
+      return Math.max(...[...gcode.matchAll(/^G0 .*Z(-?[\d.]+)/gm)].map((m) => Number(m[1])));
+    };
+    const machine = await topZ();
+    const set = await h.act('update_artwork', { safeZMm: 2 });
+    expect(set.json.safeZMm).toBe(2);
+    expect(await topZ()).toBeCloseTo(2, 3);
+    expect(machine).not.toBeCloseTo(2, 3);
+    await h.act('update_artwork', { safeZMm: null });
+    expect(await topZ()).toBeCloseTo(machine, 3);
+    expect((await h.act('update_artwork', { safeZMm: 0.2 })).status).not.toBe(200);
+  }, 60_000);
+
   it('engraves lines at their own depth, without a job depth (Estlcam Frästiefe of a line)', async () => {
     const h = harness();
     await h.act('set_workpiece', { ...STOCK, spoilboard: SPOILBOARD });

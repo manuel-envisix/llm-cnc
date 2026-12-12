@@ -121,6 +121,8 @@ export interface StagedArtwork {
   plungeRateMmPerMin?: number | null;
   /** Stepover of pockets in % of the tool diameter (Estlcam "Räumzustellung"); null = tool. */
   stepoverPercent?: number | null;
+  /** Travel height above the stock top (Estlcam "Sicherheitshöhe"); null = machine profile. */
+  safeZMm?: number | null;
   /**
    * Where the job's X0 Y0 lies (Estlcam "Nullpunkt"): 'stock' centres the drawing on the
    * workpiece and X0 Y0 is the workpiece corner; the others put X0 Y0 on the drawing itself (its
@@ -576,6 +578,7 @@ export class ArtworkService {
       feedRateMmPerMin?: number | null | undefined;
       plungeRateMmPerMin?: number | null | undefined;
       stepoverPercent?: number | null | undefined;
+      safeZMm?: number | null | undefined;
       origin?: ArtworkOrigin | undefined;
       originPoint?: [number, number] | undefined;
       shapeSettings?: Record<string, ShapeSettingsChange> | undefined;
@@ -670,6 +673,7 @@ export class ArtworkService {
       item.plungeRateMmPerMin = change.plungeRateMmPerMin;
     }
     if (change.stepoverPercent !== undefined) item.stepoverPercent = change.stepoverPercent;
+    if (change.safeZMm !== undefined) item.safeZMm = change.safeZMm;
     if (change.depthMm !== undefined) item.depthMm = change.depthMm;
     if (change.widthMm !== undefined) {
       const max = this.maxWidth(item, stock, tool);
@@ -1136,6 +1140,8 @@ export class ArtworkService {
       feedRateMmPerMin: item.feedRateMmPerMin ?? null,
       plungeRateMmPerMin: item.plungeRateMmPerMin ?? null,
       stepoverPercent: item.stepoverPercent ?? null,
+      /** Travel height of this job (Estlcam "Sicherheitshöhe"); null = the machine profile. */
+      safeZMm: item.safeZMm ?? null,
       /** Only while some engraving object has no depth (neither its own nor the job's). */
       depthRequired:
         missing.size > 0 || (depth === null && this.linesWithoutDepth(item, geometry) > 0),

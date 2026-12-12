@@ -172,6 +172,7 @@ export interface Artwork {
   depthPerPassMm?: number | null;
   feedRateMmPerMin?: number | null;
   plungeRateMmPerMin?: number | null;
+  safeZMm?: number | null;
   stepoverPercent?: number | null;
 }
 

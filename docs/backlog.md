@@ -383,6 +383,8 @@ Comparison of five of the operator's DXF files with the G-code Estlcam made from
   CAM page and in `update_artwork texts` (`packages/cam/src/fonts.test.ts`,
   `apps/server/src/tutorial-workflow.test.ts`). Fixed on the way: text along a line was refused
   right after the import, because the line check read a stale cache.
+- Done: safety height per job (Estlcam "Sicherheitshöhe", `update_artwork safeZMm`, 1 to 50 mm)
+  in the job panel; empty uses the machine profile (`apps/server/src/dxf-artwork.test.ts`).
 - Next: the remaining steps of the Estlcam 12 tutorial video (Tic Tac Toe), compared step by
   step in [estlcam-tutorial-parity.md](estlcam-tutorial-parity.md), in the order listed there.
 - Open: a small cut-out gets a tab, so its slug stays and it is not cut as an arc.

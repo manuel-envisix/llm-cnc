@@ -824,6 +824,15 @@ export const ACTIONS = {
         .nullable()
         .optional()
         .describe('Plunge feed for this job (mm/min); null = the tool and material setting'),
+      safeZMm: z
+        .number()
+        .min(1)
+        .max(50)
+        .nullable()
+        .optional()
+        .describe(
+          'Travel height above the stock top between cuts for this job (mm, Estlcam "Sicherheitshöhe"). Lower saves time, but clamps and screws must stay below it. null = the safe Z of the machine profile',
+        ),
       stepoverPercent: z
         .number()
         .min(1)
