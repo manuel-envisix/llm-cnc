@@ -368,8 +368,8 @@ Comparison of five of the operator's DXF files with the G-code Estlcam made from
   refused. A drawing's job depth may reach into the spoilboard allowance (Estlcam: 20 mm on
   19 mm stock). Grundplatte: about 81 min, as in Estlcam (`packages/cam/src/generate.test.ts`,
   `apps/server/src/dxf-artwork.test.ts`).
-- Next: the remaining steps of the Estlcam 12 tutorial video (Tic Tac Toe), compared one by one
-  with the transcript.
+- Next: the remaining steps of the Estlcam 12 tutorial video (Tic Tac Toe), compared step by
+  step in [estlcam-tutorial-parity.md](estlcam-tutorial-parity.md), in the order listed there.
 - Open: a small cut-out gets a tab, so its slug stays and it is not cut as an arc.
 - Open: Estlcam-like defaults for DXF (arcs on, plunge angle), layer names as hints
   ("Senkung_4mm"), closing small gaps between contour ends (Unterteil: 0.73 mm).

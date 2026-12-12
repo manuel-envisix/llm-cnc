@@ -1,0 +1,105 @@
+# Estlcam 12 tutorial (Tic Tac Toe) step by step in Envisix CAM
+
+Source: the Estlcam 12 beginner tutorial by the author of Estlcam
+(YouTube `IJD_d1TBbxQ`, 1:09:11, transcript in German). The operator's goal: everything done by
+hand in the video works the same way on the Envisix CAM page, and from chat and MCP.
+
+Status per step: **same** (works like the video), **other way** (possible, different handling),
+**missing**. Machine control parts of the video (jogging, touch-off, pause, broken tool) are
+listed at the end; this page is about CAM.
+
+## Tool list (1:42–9:00)
+
+| Step in the video | Envisix | Status |
+|---|---|---|
+| New tool in an empty row: name, diameter | Tools: add tool | same |
+| Z+ depth per pass, Fxy feed, Fz plunge feed, S speed | tool fields, per material rows | same |
+| Detail view: rounded tabs ("Anbindungen verrunden") | `tabs.round` on the job | other way |
+| Detail view: V-bit with tip angle | tool type V-bit, `angleDeg` | same |
+| Räumzustellung in % or as "0,5mm" | stepover % in the tool and per job (B-41) | same for %; mm input missing |
+| Number fields calculate ("0,5/12,7*100") | calculating number fields | same |
+| Help on hover, F1 only as option | tooltips | other way |
+
+## Spielfiguren (9:15–17:56)
+
+| Step | Envisix | Status |
+|---|---|---|
+| Part: click a contour, path outside | Part → Auto | same |
+| Cut-out: path inside | Cut-out → Auto | same |
+| Select by rectangle, Ctrl+A, Shift for more | Select | same |
+| Tabs: click on the path, length 8, height 4 | Tabs tool, tab length and height | same |
+| Delete an object (Entf) | Delete: the contour loses its operation | same |
+| Drill → Kreistasche, click the circle | Drill → Circular pocket (B-41) | same |
+| Stamp copies of the selection | Stamp | same |
+| Work area 200 × 150, Zero point → Centre | workpiece size, origin `stock` | same |
+| Save CNC program asks for the depth of objects without one (20 mm on 19 mm) | job depth; may reach into the spoilboard allowance (B-41) | same |
+| Preview, simulation | toolpath preview | same |
+| Save project (.E12) | every change is stored at once (B-33) | other way |
+
+## Unterteil inside (28:35–36:55)
+
+| Step | Envisix | Status |
+|---|---|---|
+| Cut-out, then "Pocket" button | Cut-out, Pocket | same |
+| Manual contour along helper lines, jump gaps, Backspace | Part/Cut-out → Manual (B-29) | same |
+| Tile 3 × 3 at 44 mm | Tile | same |
+| Depth 10.5 for 9 selected pockets; yellow = no depth, blue = depth | depth field for the selection, colours by state | same |
+| Finishing −0.3 makes pockets bigger | Finishing field, negative | same |
+| Part + Cut-out, both selected, "Island" | Island | same |
+| Circular pockets for magnets: depth 10, start depth 5 | Circular pocket, depth and start | same |
+| Engrave 4 lines, select them, depth 1 mm | lines switch on and off, engraved at the job depth | **missing**: own depth per line, lines as selectable objects |
+| Part 20 mm deep, 4 tabs | Part, tabs | same |
+
+## Unterteil outside (43:08–46:15)
+
+| Step | Envisix | Status |
+|---|---|---|
+| Circular pockets for felt pads, depth 1 | Circular pocket | same |
+| Text along a line: 18 mm, centred, italic, font Estlcam Geo1, depth 1 | text along a line, stroke font | other way: no italic, one font |
+| QR code from a PNG | – | **missing** |
+| Drag with Move, snapping to the centre mark | Move panel with values | other way: no dragging, no snapping |
+| Zero at the crossing of the left and front edge | origin `front-left` | same |
+
+## Deckel inside (51:10–57:48)
+
+| Step | Envisix | Status |
+|---|---|---|
+| Tool 8 mm, depth per pass 8 | Tools | same |
+| Big pocket 14 mm with the 8 mm tool | Pocket, tool per object | same |
+| Circular pocket with 8 mm on a 5 mm circle: Estlcam complains at once | error when the job is made | other way: no warning while placing |
+| Click the 3.175 mm tool: "apply to the selected circular pocket?" | Tool field of the selection | other way |
+| Grip pockets through a helper contour beyond the edge | Cut-out, Pocket on the helper contour | same |
+| Manual contour with a 1 × 1 mm grid | manual contour snaps to the drawing | **missing**: grid snapping |
+| Drawing update keeps the objects | replace the drawing (B-32) | same |
+| One program with a tool change; Estlcam pauses and asks for the next tool | one job per tool, same zero (CAM-10) | other way (ADR-0005 open) |
+
+## Deckel outside (1:00:00–1:07:31)
+
+| Step | Envisix | Status |
+|---|---|---|
+| V-bit 12.7 mm, 90° | V-bit tool | same |
+| Carve: click letters and logo | Carve | same |
+| Side view shows the maximum carve depth (4.85 mm) | suggested depth in the job panel | other way |
+| Depth 2 mm caps the carve; the floor is cleared | V-carve depth cap | same |
+| Räumzustellung 0.5 mm for the cleared floor | floor spacing is fixed by the CAM | **missing** |
+| Engrave lines with the V-bit at 1 mm; the shown width follows the depth | lines at the job depth | **missing**: depth per line |
+| Safety height in the basic settings | from the machine profile | other way: not on the CAM page |
+| Tool lists saved with the project | one tool library for all drawings | other way |
+
+## Machine part of the video, for reference
+
+Jogging by mouse, keyboard, gamepad and handwheel, touch-off at edges with tool radius and paper,
+corner with angle correction, pause and resume, resume after a broken tool from an object,
+command line `XY`, `AZ1`. Envisix covers jogging, touch-off (B-32), angle correction (B-37) and
+resume from a line; the safety rules in `docs/safety.md` apply.
+
+## Order of the remaining work
+
+1. Own depth per open line, lines as selectable objects (Unterteil, Deckel outside).
+2. Floor spacing of V-carves from the stepover, stepover input in mm.
+3. Grid snapping for manual contours.
+4. Warning while placing a circular pocket that the tool is too big; tool click applies to the
+   selection.
+5. Move by dragging with snap points; text in italic and more fonts; QR code from an image.
+6. Safety height on the CAM page.
+7. One program with a tool change (needs the guided tool change of ADR-0005).
