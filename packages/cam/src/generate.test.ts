@@ -646,3 +646,92 @@ describe('start point and lead-in', () => {
     expect(plain.gcode.some((l) => l === approach[0])).toBe(false);
   });
 });
+
+describe('circular pocket (Estlcam Kreistasche)', () => {
+  // Stock of the demo job: its thickness decides when a circular pocket goes through.
+  const thickness = JONAS_DEMO_SPEC.stock.thicknessMm;
+  const run = (
+    diameter: number,
+    options: {
+      depthMm?: number;
+      spoilboard?: boolean;
+      finishMm?: number;
+      startDepthMm?: number;
+      tool?: number;
+    } = {},
+  ) =>
+    generateJob({
+      ...JONAS_DEMO_SPEC,
+      stock: {
+        ...JONAS_DEMO_SPEC.stock,
+        ...(options.spoilboard === false
+          ? {}
+          : { spoilboard: { thicknessMm: 10, cutThroughAllowanceMm: 1 } }),
+      },
+      tool: { type: 'flat-end-mill', diameterMm: options.tool ?? 3 },
+      cutting: { ...JONAS_DEMO_SPEC.cutting, depthPerPassMm: 1, arcs: true, rampAngleDeg: 5 },
+      operations: [
+        {
+          type: 'engrave-artwork',
+          svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="20" r="${diameter / 2}"/></svg>`,
+          widthMm: diameter,
+          depthMm: options.depthMm ?? 2,
+          regionModes: ['circle-pocket'],
+          defaultMode: 'circle-pocket',
+          stepoverPercent: 40,
+          overcutMm: 0.5,
+          tabs: { count: 0, widthMm: 6, heightMm: 2 },
+          ...(options.finishMm !== undefined ? { finishMm: options.finishMm } : {}),
+          ...(options.startDepthMm !== undefined
+            ? { regionStartDepthMm: { '0': options.startDepthMm } }
+            : {}),
+        },
+      ],
+    } as never);
+  const radii = (gcode: string[]) =>
+    gcode
+      .map((l) => /^G[23] X[\d.-]+ Y[\d.-]+(?: Z[\d.-]+)? I([\d.-]+) J([\d.-]+)/.exec(l))
+      .filter((m): m is RegExpExecArray => m !== null)
+      .map((m) => Math.round(Math.hypot(Number(m[1]), Number(m[2])) * 100) / 100);
+
+  it('mills the hole out from the centre on a helix, without lifting between rings', () => {
+    const r = run(12);
+    expect(r.ok, JSON.stringify(r.diagnostics)).toBe(true);
+    // A helix with Z on each depth, rings out to the edge (12 mm hole, 3 mm tool: radius 4.5).
+    expect(r.gcode.filter((l) => /^G[23] .*Z-/.test(l)).length).toBeGreaterThanOrEqual(2);
+    expect(Math.max(...radii(r.gcode))).toBeCloseTo(4.5, 1);
+    expect(Math.min(...radii(r.gcode))).toBeLessThan(2);
+    // Lifts: one after the approach and one at the end, none between rings or depths.
+    const cutting = r.gcode.slice(r.gcode.findIndex((l) => l.startsWith('G1 Z')));
+    expect(cutting.filter((l) => l.startsWith('G0 Z')).length).toBe(1);
+    const interpreted = interpret(r.gcode);
+    expect(hasErrors(interpreted)).toBe(false);
+    expect(interpreted.cutBounds?.min.z).toBeCloseTo(-2);
+  });
+
+  it('goes through into the spoilboard at the stock thickness, and needs a spoilboard for it', () => {
+    const r = run(12, { depthMm: thickness + 1 });
+    expect(r.ok, JSON.stringify(r.diagnostics)).toBe(true);
+    // Capped at the stock plus the overcut into the spoilboard (0.5 mm).
+    expect(interpret(r.gcode).cutBounds?.min.z).toBeCloseTo(-(thickness + 0.5));
+    const without = run(12, { depthMm: thickness, spoilboard: false });
+    expect(without.ok).toBe(false);
+    expect(without.diagnostics.map((d) => d.code)).toContain('CUTOUT_NEEDS_SPOILBOARD');
+  });
+
+  it('refuses a hole smaller than the tool and drills one as big as the tool', () => {
+    const small = run(2);
+    expect(small.ok).toBe(false);
+    expect(small.diagnostics.map((d) => d.code)).toContain('HOLE_TOO_SMALL');
+    const exact = run(3);
+    expect(exact.ok, JSON.stringify(exact.diagnostics)).toBe(true);
+    expect(radii(exact.gcode)).toEqual([]);
+  });
+
+  it('makes the hole bigger with a negative finishing allowance and starts lower', () => {
+    expect(Math.max(...radii(run(12, { finishMm: -0.3 }).gcode))).toBeCloseTo(4.8, 1);
+    const lower = run(12, { startDepthMm: 5, depthMm: 2 });
+    expect(lower.ok, JSON.stringify(lower.diagnostics)).toBe(true);
+    expect(interpret(lower.gcode).cutBounds?.min.z).toBeCloseTo(-7);
+  });
+});

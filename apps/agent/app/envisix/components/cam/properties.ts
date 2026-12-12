@@ -31,8 +31,8 @@ export interface PropertyField {
   status: 'ready' | 'planned';
 }
 
-const CUT: readonly Mode[] = ['outline', 'pocket', 'vcarve', 'drill', ...THROUGH];
-const ENGRAVE: readonly Mode[] = ['outline', 'pocket', 'vcarve', 'drill'];
+const CUT: readonly Mode[] = ['outline', 'pocket', 'vcarve', 'drill', 'circle-pocket', ...THROUGH];
+const ENGRAVE: readonly Mode[] = ['outline', 'pocket', 'vcarve', 'drill', 'circle-pocket'];
 
 /**
  * The fields of the selection panel, in reading order of its two columns (as Estlcam lays them
@@ -57,7 +57,7 @@ export const FIELDS: readonly PropertyField[] = [
     hint: 'Depth where cutting begins, for objects in the floor of an already cleared pocket: start 5 and depth 10 cut from 5 to 15 mm.',
     unit: 'mm',
     hotkey: 'S',
-    appliesTo: ['outline', 'pocket', 'drill'],
+    appliesTo: ['outline', 'pocket', 'drill', 'circle-pocket'],
     tone: 'depth',
     status: 'ready',
   },
@@ -108,7 +108,7 @@ export const FIELDS: readonly PropertyField[] = [
     estlcam: 'Schlichten',
     hint: 'Finishing allowance: the wall is roughed this far from the line, then cut to size in one pass at full depth. Negative takes that much more off: a pocket gets bigger, a part smaller (-0.3 for a pocket a part must fit into). Empty uses the job value.',
     unit: 'mm',
-    appliesTo: ['pocket', ...THROUGH],
+    appliesTo: ['pocket', 'circle-pocket', ...THROUGH],
     tone: 'finish',
     status: 'ready',
   },

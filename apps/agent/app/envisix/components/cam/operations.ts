@@ -347,12 +347,12 @@ export const PALETTE: readonly PaletteTool[] = [
   }),
   fly('drill', {
     id: 'drill-helix',
-    label: 'Helical',
-    estlcam: 'Helix',
-    hint: 'Mill a hole larger than the tool in a helix.',
+    label: 'Circular pocket',
+    estlcam: 'Kreistasche',
+    hint: 'Click round contours: the hole is milled out completely on a helix, from the centre outwards.',
     icon: Waves,
     kind: 'assign',
-    status: 'planned',
+    mode: 'circle-pocket',
   }),
   fly('drill', {
     id: 'drill-thread',

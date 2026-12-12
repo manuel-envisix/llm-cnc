@@ -53,6 +53,7 @@ export function Swatch({ mode }: { mode: Mode }) {
       {mode === 'pocket' && <rect x="3" y="2" width="16" height="8" fill="url(#art-pocket)" />}
       {mode === 'vcarve' && <rect x="3" y="2" width="16" height="8" fill="url(#art-vcarve)" />}
       {mode === 'drill' && <circle cx="11" cy="6" r="3" fill={WOOD_DEEP} />}
+      {mode === 'circle-pocket' && <circle cx="11" cy="6" r="4.5" fill="url(#art-pocket)" />}
       {mode === 'skip' && (
         <rect x="3" y="2" width="16" height="8" fill="none" stroke={SKIP} strokeDasharray="2 1.5" />
       )}
@@ -110,7 +111,7 @@ export function ShapePath({
   const d = shape.loops.map((loop) => `M${loop.map(([x, y]) => `${x},${y}`).join('L')}Z`).join('');
   // Transparent fill still catches clicks inside outline and skipped shapes.
   const fill =
-    shape.mode === 'pocket'
+    shape.mode === 'pocket' || shape.mode === 'circle-pocket'
       ? 'url(#art-pocket)'
       : shape.mode === 'vcarve'
         ? 'url(#art-vcarve)'

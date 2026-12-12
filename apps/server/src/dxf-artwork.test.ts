@@ -152,6 +152,33 @@ describe('DXF artwork: defaults like Estlcam', () => {
     expect(refused.json.error).toBe('DEPTH_REQUIRED');
   }, 60_000);
 
+  it('mills a circular pocket and takes a job depth below the stock, as in Estlcam', async () => {
+    const h = harness();
+    await h.act('set_workpiece', { ...STOCK, spoilboard: SPOILBOARD });
+    const dxf = file(square('OUTLINE', 0, 40), circle('BORE', 20, 20, 5));
+    expect((await h.act('stage_engraving_artwork', { name: 'O', dxf })).status).toBe(200);
+    const set = await h.act('update_artwork', {
+      modes: { '1': 'circle-pocket' },
+      arcs: true,
+      rampAngleDeg: 5,
+      depthMm: 10,
+    });
+    expect(set.status, JSON.stringify(set.json)).toBe(200);
+    expect(set.json.shapes.map((s: { mode: string }) => s.mode)).toEqual(['part', 'circle-pocket']);
+    // Estlcam: 20 mm on 19 mm stock. Here 10 mm on 9 mm stock with 2 mm allowed.
+    const job = await h.act('create_engraving_job', {});
+    expect(job.status, JSON.stringify(job.json)).toBe(200);
+    const { gcode } = (await h.act('get_job', { jobId: job.json.jobId })).json as {
+      gcode: string;
+    };
+    expect(gcode).toMatch(/G[23] X[\d.]+ Y[\d.]+ Z-/);
+    expect(job.json.summary.bounds.minZ).toBeCloseTo(-9.5);
+
+    // Deeper than the spoilboard allows stays refused.
+    await h.act('update_artwork', { depthMm: 12 });
+    expect((await h.act('create_engraving_job', {})).status).not.toBe(200);
+  }, 60_000);
+
   it('keeps the lines of a drawing that has nothing else', async () => {
     const h = harness();
     await h.act('set_workpiece', STOCK);

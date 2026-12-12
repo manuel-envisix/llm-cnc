@@ -752,12 +752,25 @@ export function generateJob(input: MachiningSpecInput): CamResult {
   }
 
   let paths: CutPath[] = [];
+  // A drawing may go as deep as the spoilboard allows (Estlcam: 20 mm on 19 mm stock); each of its
+  // through cuts stops at the stock plus the cut into the spoilboard.
+  const deepest = (op: (typeof spec.operations)[number]) =>
+    op.type === 'engrave-artwork' && stock.spoilboard
+      ? stock.thicknessMm + stock.spoilboard.cutThroughAllowanceMm
+      : stock.thicknessMm;
   spec.operations.forEach((op, i) => {
-    if (op.depthMm >= stock.thicknessMm) {
+    if (
+      op.type === 'engrave-artwork' && stock.spoilboard
+        ? op.depthMm > deepest(op) + 1e-9
+        : op.depthMm >= stock.thicknessMm
+    ) {
       diagnostics.push({
         severity: 'error',
         code: 'DEPTH_THROUGH_STOCK',
-        message: `Depth ${fmt(op.depthMm)} mm reaches the stock thickness ${fmt(stock.thicknessMm)} mm`,
+        message:
+          deepest(op) > stock.thicknessMm
+            ? `Depth ${fmt(op.depthMm)} mm goes deeper than the ${fmt(stock.thicknessMm)} mm stock plus the allowed cut into the spoilboard`
+            : `Depth ${fmt(op.depthMm)} mm reaches the stock thickness ${fmt(stock.thicknessMm)} mm`,
         operation: i,
       });
     }

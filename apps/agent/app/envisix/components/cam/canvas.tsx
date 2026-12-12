@@ -512,7 +512,8 @@ function ObjectPath({
         shape.depthMm ? `, ${fmt(shape.depthMm)} mm deep` : state === 'missing' ? ', depth missing' : ''
       }`}</title>
       {/* Area: pockets and V-carves hatched, through parts' holes when milled out. */}
-      {band && (shape.mode === 'pocket' || shape.mode === 'vcarve') && (
+      {band &&
+        (shape.mode === 'pocket' || shape.mode === 'vcarve' || shape.mode === 'circle-pocket') && (
         <path d={d} fillRule="evenodd" fill={`url(#cam-hatch-${band})`} pointerEvents="none" />
       )}
       {band && shape.mode === 'part' && shape.cutsHoles !== false &&

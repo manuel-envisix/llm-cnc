@@ -60,6 +60,7 @@ export const RegionModeSchema = z.enum([
   'part-open',
   'cutout',
   'drill',
+  'circle-pocket',
 ]);
 
 /**

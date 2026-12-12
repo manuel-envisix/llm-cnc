@@ -261,7 +261,8 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Acceptance: `packages/cam/src/estlcam-parity.test.ts`, `packages/cam/src/generate.test.ts`
   (mirror, scale), `apps/agent/app/envisix/components/cam/transform.test.ts`,
   `apps/server/src/feed-override.test.ts`.
-- Open: open manual engraving (C4), helical and thread drilling, Ref point, Kacheln (C8).
+- Open: open manual engraving (C4), thread drilling, Ref point, Kacheln (C8). Circular pocket:
+  B-41.
 
 ### B-32 Estlcam 12 tutorial (Tic Tac Toe) from the page and the chat — done
 - CAM tool and tool per object, one job per tool with a shared zero.
@@ -361,10 +362,14 @@ Comparison of five of the operator's DXF files with the G-code Estlcam made from
 - Done: plunge feed and stepover (Estlcam "Räumzustellung", for example 75 % instead of the
   tool's 40 %) per job on the CAM page and in `update_artwork`, next to depth per pass and feed
   (`apps/server/src/cutting-data.test.ts`).
-- Open: circular pocket (Estlcam "Kreistasche"): a pocket in a small round hole is cut from the
-  distance field in jagged rings with a lift between them, and a pocket cannot go through the
-  stock with the job depth (only per shape). Grundplatte as pockets: about 170 min against 81 min
-  in Estlcam.
+- Done: circular pocket (Estlcam "Kreistasche", mode `circle-pocket`, CAM page Drill → Circular
+  pocket): rings from the centre outwards, helix entry, no lift between rings, start depth and
+  finishing allowance; at the stock thickness it goes through, a hole smaller than the tool is
+  refused. A drawing's job depth may reach into the spoilboard allowance (Estlcam: 20 mm on
+  19 mm stock). Grundplatte: about 81 min, as in Estlcam (`packages/cam/src/generate.test.ts`,
+  `apps/server/src/dxf-artwork.test.ts`).
+- Next: the remaining steps of the Estlcam 12 tutorial video (Tic Tac Toe), compared one by one
+  with the transcript.
 - Open: a small cut-out gets a tab, so its slug stays and it is not cut as an arc.
 - Open: Estlcam-like defaults for DXF (arcs on, plunge angle), layer names as hints
   ("Senkung_4mm"), closing small gaps between contour ends (Unterteil: 0.73 mm).

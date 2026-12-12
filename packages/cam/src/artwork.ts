@@ -30,12 +30,24 @@ import { svgToPolylines } from './svg.ts';
  * - `part-open`: like `part`, but holes are only cut along their inside edge (faster; the waste
  *                 inside each hole comes loose).
  * - `cutout`:    the shape is removed from the stock: cut with the tool inside its edge, with tabs.
+ * - `circle-pocket`: Estlcam "Kreistasche": the shape is milled out completely in rings from
+ *                 the centre outwards, entering on a helix; with arcs on, round rings are G2/G3.
+ *                 At or below the stock thickness it goes through, into the spoilboard.
  *
  * Pockets and V-carving use a Euclidean distance field of each region: toolpaths are iso-contours
  * of the distance to the outline (offset curves for arbitrary shapes with holes).
  */
 export type RegionMode =
-  'outline' | 'pocket' | 'vcarve' | 'skip' | 'part' | 'part-open' | 'cutout' | 'drill' | 'island';
+  | 'outline'
+  | 'pocket'
+  | 'vcarve'
+  | 'skip'
+  | 'part'
+  | 'part-open'
+  | 'cutout'
+  | 'drill'
+  | 'circle-pocket'
+  | 'island';
 export const REGION_MODES = [
   'outline',
   'pocket',
@@ -46,6 +58,7 @@ export const REGION_MODES = [
   'part-open',
   'cutout',
   'drill',
+  'circle-pocket',
 ] as const;
 /** Modes that cut through the stock. */
 export const THROUGH_MODES: readonly RegionMode[] = ['part', 'part-open', 'cutout'];
@@ -694,7 +707,7 @@ export function oversizeFor(
 
 /** The shape with its walls moved `amount` mm into the material the mode keeps. */
 function oversized(region: ArtworkRegion, mode: RegionMode, amount: number): ArtworkRegion {
-  const removes = mode === 'pocket' || mode === 'cutout';
+  const removes = mode === 'pocket' || mode === 'cutout' || mode === 'circle-pocket';
   const keeps = mode === 'part' || mode === 'part-open';
   if (amount <= 0 || (!removes && !keeps)) return region;
   const grow = removes ? amount : -amount;
@@ -857,6 +870,10 @@ export function artworkToolpaths(
         singlePass: false,
         drill: true,
       });
+      continue;
+    }
+    if (mode === 'circle-pocket') {
+      circlePocket(region, depthMm, startDepth, base, options, paths, diagnostics);
       continue;
     }
     if (mode === 'outline') {
@@ -1275,6 +1292,124 @@ const entry = (
   above: number | undefined,
 ): Pick<ArtworkPath, 'entryRamp' | 'rampFromMm'> =>
   l === 0 ? { entryRamp: true, ...(above !== undefined ? { rampFromMm: above } : {}) } : {};
+
+/**
+ * Estlcam "Kreistasche": the outline of the shape milled out completely, ring by ring from the
+ * centre outwards. Each depth enters on the innermost ring (a helix with a plunge angle set); the
+ * rings of one depth are joined without lifting. A hole as big as the tool is drilled; a smaller
+ * one is an error, as in Estlcam. A depth at or below the stock thickness goes through.
+ */
+function circlePocket(
+  region: ArtworkRegion,
+  depthMm: number,
+  /** Start depth of the shape: its paths are lowered by it afterwards. */
+  startDepthMm: number,
+  stage: number,
+  options: ArtworkCutOptions,
+  paths: ArtworkPath[],
+  diagnostics: ArtworkDiagnostic[],
+): void {
+  const { tool } = options;
+  const name = `Shape ${region.index + 1}`;
+  if (tool.type === 'v-bit') {
+    diagnostics.push({
+      severity: 'error',
+      code: 'CIRCLE_POCKET_NEEDS_END_MILL',
+      message: `${name}: a circular pocket needs a flat end mill, not a V-bit`,
+      region: region.index,
+    });
+    return;
+  }
+  const thickness = options.stockThicknessMm;
+  let depth = depthMm;
+  let through = false;
+  if (thickness !== undefined && startDepthMm + depthMm >= thickness - 1e-9) {
+    const limit = options.throughDepthMm;
+    if (limit === null || limit === undefined) {
+      diagnostics.push({
+        severity: 'error',
+        code: 'CUTOUT_NEEDS_SPOILBOARD',
+        message: `${name}: a circular pocket down to ${fmt(startDepthMm + depthMm)} mm goes through the ${fmt(thickness)} mm stock and needs a spoilboard under the workpiece (Workpiece & tools → Spoilboard)`,
+        region: region.index,
+      });
+      return;
+    }
+    depth = Math.min(depthMm, limit - startDepthMm);
+    through = true;
+  }
+  const r = tool.diameterMm / 2;
+  const outer = region.loops[0];
+  if (!outer) return;
+  const step = Math.max(0.05, (tool.diameterMm * options.stepoverPercent) / 100);
+  // Finishing allowance (Estlcam Schlichten): the rings stay that far from the edge and one pass
+  // at full depth cuts it to size. A negative one has already made the shape bigger (`oversized`).
+  const allowance = finishFor(region, options);
+  const finish = allowance > 0 ? offsetLoop(outer, -r) : [];
+  const first = finish.length ? r + allowance : r;
+  const rings: Pt[][][] = [];
+  for (let d = first; rings.length < 10_000; d += step) {
+    const loops = offsetLoop(outer, -d);
+    if (!loops.length) break;
+    rings.push(loops);
+  }
+  if (!rings.length && finish.length) rings.push(finish.splice(0));
+  if (!rings.length) {
+    const circle = asCircle(outer);
+    if (circle && circle.r >= r * 0.98 && circle.r <= r * 1.1) {
+      paths.push({
+        points: [[circle.cx, circle.cy]],
+        closed: false,
+        depthMm: depth,
+        stage,
+        singlePass: false,
+        drill: true,
+        ...(through ? { through: true } : {}),
+      });
+      return;
+    }
+    diagnostics.push({
+      severity: 'error',
+      code: 'HOLE_TOO_SMALL',
+      message: `${name} is smaller than the ${fmt(tool.diameterMm)} mm tool: choose a thinner tool for this circular pocket`,
+      region: region.index,
+    });
+    return;
+  }
+  const area = { id: region.index * 1000 + 999, loops: rings[0]! };
+  depthLevels(options.depthPerPassMm, depth).forEach((level, p, all) => {
+    rings
+      .slice()
+      .reverse()
+      .forEach((loops, l) => {
+        for (const loop of loops) {
+          paths.push({
+            points: loop,
+            closed: true,
+            depthMm: level,
+            stage: stage + p * 1e3 + l,
+            singlePass: true,
+            clearArea: area,
+            region: region.index,
+            ...(through ? { through: true } : {}),
+            ...entry(l, all[p - 1]),
+          });
+        }
+      });
+  });
+  for (const loop of finish) {
+    paths.push({
+      points: loop,
+      closed: true,
+      depthMm: depth,
+      stage: stage + 999_000,
+      singlePass: true,
+      cutSide: 'inside',
+      finish: true,
+      region: region.index,
+      ...(through ? { through: true } : {}),
+    });
+  }
+}
 
 /**
  * Cutting order as in Estlcam: all engraving first, then the holes of every part, then the
