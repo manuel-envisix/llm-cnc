@@ -118,7 +118,7 @@ describe('cutting data per tool and material', () => {
     expect(after).toContain('F123');
     // Wider stepover: fewer rings, so fewer lines.
     expect(after.split('\n').length).toBeLessThan(before.split('\n').length);
-    expect((await h.act('update_artwork', { stepoverPercent: 95 })).status).toBe(400);
+    expect((await h.act('update_artwork', { stepoverPercent: 99 })).status).toBe(400);
   });
 });
 

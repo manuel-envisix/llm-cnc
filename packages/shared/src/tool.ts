@@ -15,7 +15,7 @@ export const MaterialSettingSchema = z.object({
   feedRateMmPerMin: rate.nullable().optional(),
   plungeRateMmPerMin: rate.nullable().optional(),
   depthPerPassMm: z.number().positive().max(50).nullable().optional(),
-  stepoverPercent: z.number().min(5).max(95).nullable().optional(),
+  stepoverPercent: z.number().min(1).max(95).nullable().optional(),
   /** Recommended spindle speed (note only: the spindle is switched by hand). */
   spindleRpm: z.number().positive().max(100_000).nullable().optional(),
   notes: z.string().max(300).nullable().optional(),
@@ -32,7 +32,7 @@ export const ToolSchema = z
     feedRateMmPerMin: rate.nullable().optional(),
     plungeRateMmPerMin: rate.nullable().optional(),
     depthPerPassMm: z.number().positive().max(50).nullable().optional(),
-    stepoverPercent: z.number().min(5).max(95).nullable().optional(),
+    stepoverPercent: z.number().min(1).max(95).nullable().optional(),
     spindleRpm: z.number().positive().max(100_000).nullable().optional(),
     /** V-bit: included angle in degrees (adjustable bits: set it to the current setting). */
     angleDeg: z.number().min(10).max(170).nullable().optional(),
@@ -81,6 +81,7 @@ export interface CuttingData {
 }
 
 interface ToolValues {
+  diameterMm?: number | null | undefined;
   feedRateMmPerMin?: number | null | undefined;
   plungeRateMmPerMin?: number | null | undefined;
   depthPerPassMm?: number | null | undefined;
@@ -157,7 +158,7 @@ export const MaterialSchema = z.object({
   feedFactor: z.number().min(0.05).max(3).default(1),
   /** Depth per pass as a share of the tool diameter. */
   depthPerPassOfDiameter: z.number().min(0.02).max(2).default(0.33),
-  stepoverPercent: z.number().min(5).max(95).default(40),
+  stepoverPercent: z.number().min(1).max(95).default(40),
   /** Recommended spindle speed (note only: the spindle is switched by hand). */
   spindleRpm: z.number().positive().max(100_000).nullable().default(null),
   notes: z.string().max(300).nullable().default(null),

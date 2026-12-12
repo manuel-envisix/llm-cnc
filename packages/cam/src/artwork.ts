@@ -681,6 +681,8 @@ export interface ArtworkCutOptions {
   skipLines?: readonly number[];
   /** Own depth per open line (by index); missing ones use `depthMm`. */
   lineDepthMm?: Readonly<Record<number, number>>;
+  /** Spacing of the floor passes of a V-carve below its depth cap; omitted: chosen by the CAM. */
+  vcarveFloorStepMm?: number;
   /**
    * Lead-in points (Estlcam "Anfahrpunkt"), by shape index: the tool goes down there and cuts
    * straight to the start of the shape's contour nearest to the point.
@@ -909,10 +911,11 @@ export function artworkToolpaths(
       const field = regionField(withIslands(region), cellSize(region, 0.04));
       // Level spacing keeps the ridges between neighbouring passes below ~0.05 mm.
       const step = Math.min(0.25, Math.max(field.cell, 2 * k * 0.05));
-      // Beyond the depth cap the bit clears a flat bottom: there the spacing only has to keep the
-      // ridges between neighbouring grooves below ~0.15 mm.
+      // Beyond the depth cap the bit clears a flat bottom: there the spacing is the stepover of
+      // the tool (Estlcam Räumzustellung), else it keeps the ridges between neighbouring grooves
+      // below ~0.15 mm.
       const cap = tip / 2 + depthMm * k;
-      const flatStep = Math.max(step, tip + 2 * k * 0.15);
+      const flatStep = Math.max(step, options.vcarveFloorStepMm ?? tip + 2 * k * 0.15);
       const distances: number[] = [];
       for (let level = tip / 2 + step; level <= field.maxD + 1e-9;) {
         distances.push(level);

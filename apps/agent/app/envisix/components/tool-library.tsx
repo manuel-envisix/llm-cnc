@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Button } from '@/envisix/components/ui/button';
 import { Badge, Input, Label, Select } from '@/envisix/components/ui/input';
 import { api } from '@/envisix/lib/api';
+import { stepoverPercent } from '@/envisix/lib/calc';
 import type { Material, MaterialSetting, Tool } from '@/envisix/lib/types';
 import { useStore } from '@/envisix/state/store';
 
@@ -87,7 +88,7 @@ function fromDraft(d: Draft) {
     feedRateMmPerMin: num(d.feedRateMmPerMin),
     plungeRateMmPerMin: num(d.plungeRateMmPerMin),
     depthPerPassMm: num(d.depthPerPassMm),
-    stepoverPercent: num(d.stepoverPercent),
+    stepoverPercent: stepoverPercent(d.stepoverPercent, num(d.diameterMm)),
     spindleRpm: num(d.spindleRpm),
     angleDeg: vbit ? num(d.angleDeg) : null,
     tipDiameterMm: vbit ? (num(d.tipDiameterMm) ?? 0) : null,
@@ -99,7 +100,7 @@ function fromDraft(d: Draft) {
         feedRateMmPerMin: num(m.feedRateMmPerMin),
         plungeRateMmPerMin: num(m.plungeRateMmPerMin),
         depthPerPassMm: num(m.depthPerPassMm),
-        stepoverPercent: num(m.stepoverPercent),
+        stepoverPercent: stepoverPercent(m.stepoverPercent, num(d.diameterMm)),
         spindleRpm: num(m.spindleRpm),
         notes: m.notes.trim() || null,
       })),
@@ -236,7 +237,7 @@ function ToolEditor({
           'stepoverPercent',
           'Stepover',
           '%',
-          'Share of the diameter for pockets; empty = 40 %',
+          'Share of the diameter for pockets, or a distance like 0,5mm; on a V-bit it spaces the carve floor passes. Empty = 40 %',
         )}
       </div>
 

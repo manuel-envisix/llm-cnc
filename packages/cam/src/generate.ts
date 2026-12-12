@@ -351,6 +351,7 @@ function operationPaths(
         ),
         outerOnly: op.outerOnly,
         skipLines: op.skipLines,
+        ...(op.vcarveFloorStepMm !== undefined ? { vcarveFloorStepMm: op.vcarveFloorStepMm } : {}),
         lineDepthMm: Object.fromEntries(
           Object.entries(op.lineDepthMm).map(([k, v]) => [Number(k), v]),
         ),

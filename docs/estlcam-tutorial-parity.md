@@ -16,7 +16,7 @@ listed at the end; this page is about CAM.
 | Z+ depth per pass, Fxy feed, Fz plunge feed, S speed | tool fields, per material rows | same |
 | Detail view: rounded tabs ("Anbindungen verrunden") | `tabs.round` on the job | other way |
 | Detail view: V-bit with tip angle | tool type V-bit, `angleDeg` | same |
-| Räumzustellung in % or as "0,5mm" | stepover % in the tool and per job (B-41) | same for %; mm input missing |
+| Räumzustellung in % or as "0,5mm" | stepover % in the tool and per job (B-41); "0,5mm" is turned into % of the diameter | same |
 | Number fields calculate ("0,5/12,7*100") | calculating number fields | same |
 | Help on hover, F1 only as option | tooltips | other way |
 
@@ -81,7 +81,7 @@ listed at the end; this page is about CAM.
 | Carve: click letters and logo | Carve | same |
 | Side view shows the maximum carve depth (4.85 mm) | suggested depth in the job panel | other way |
 | Depth 2 mm caps the carve; the floor is cleared | V-carve depth cap | same |
-| Räumzustellung 0.5 mm for the cleared floor | floor spacing is fixed by the CAM | **missing** |
+| Räumzustellung 0.5 mm for the cleared floor | the stepover of the job or tool spaces the floor rings | same |
 | Engrave lines with the V-bit at 1 mm; the shown width follows the depth | depth per line as in the Unterteil | same for the depth; the line is drawn thin |
 | Safety height in the basic settings | from the machine profile | other way: not on the CAM page |
 | Tool lists saved with the project | one tool library for all drawings | other way |
@@ -95,7 +95,7 @@ resume from a line; the safety rules in `docs/safety.md` apply.
 
 ## Order of the remaining work
 
-1. Floor spacing of V-carves from the stepover, stepover input in mm.
+1. Done: floor spacing of V-carves from the stepover, stepover input in mm.
 2. Grid snapping for manual contours.
 3. Warning while placing a circular pocket that the tool is too big; tool click applies to the
    selection.

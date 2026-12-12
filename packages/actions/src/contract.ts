@@ -826,12 +826,12 @@ export const ACTIONS = {
         .describe('Plunge feed for this job (mm/min); null = the tool and material setting'),
       stepoverPercent: z
         .number()
-        .min(10)
-        .max(90)
+        .min(1)
+        .max(95)
         .nullable()
         .optional()
         .describe(
-          'Stepover when clearing pockets and holes, in % of the tool diameter (Estlcam "Räumzustellung"); null = the tool and material setting',
+          'Stepover when clearing pockets and holes, in % of the tool diameter (Estlcam "Räumzustellung"); with a V-bit also the spacing of the passes on the flat floor of V-carves below their depth cap (0.5 mm on a 12.7 mm bit = 3.9). null = the tool and material setting',
         ),
       origin: z
         .enum(['stock', 'front-left', 'centre', 'point'])

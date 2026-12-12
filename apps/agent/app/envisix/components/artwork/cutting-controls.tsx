@@ -2,6 +2,7 @@ import { AlertTriangle } from 'lucide-react';
 import { cuttingData } from '@envisix/shared';
 import { useState } from 'react';
 import { Input } from '@/envisix/components/ui/input';
+import { stepoverPercent } from '@/envisix/lib/calc';
 import { ALL_MODES, MODE_LABEL, type Artwork, type Shape, type Tabs } from '@/envisix/components/artwork/model';
 
 /** update_artwork returns no geometry; keep the outlines already loaded. */
@@ -68,7 +69,12 @@ export function CuttingOverrides({
             const raw = draft[key];
             if (raw === undefined) return;
             setDraft(({ [key]: _gone, ...rest }) => rest);
-            const v = raw.trim() === '' ? null : Number(raw.replace(',', '.'));
+            const v =
+              raw.trim() === ''
+                ? null
+                : key === 'stepoverPercent'
+                  ? stepoverPercent(raw, tool?.diameterMm)
+                  : Number(raw.replace(',', '.'));
             if (v !== null && !(v > range[0] && v <= range[1])) return;
             if (v !== own) onChange({ [key]: v });
           }}
@@ -100,8 +106,8 @@ export function CuttingOverrides({
         {field(
           'stepoverPercent',
           'Stepover (%)',
-          'How far apart the rings are when clearing pockets and holes, in percent of the tool diameter (Estlcam "Räumzustellung"). More stepover means a shorter job and more load on the tool. Empty = the tool setting.',
-          [9.999, 90],
+          'How far apart the rings are when clearing pockets and holes, in percent of the tool diameter, or in mm with "mm" (0,5mm). Estlcam "Räumzustellung"; on a V-bit it spaces the carve floor passes. More stepover means a shorter job and more load on the tool. Empty = the tool setting.',
+          [0.999, 95],
         )}
       </div>
       <p className="text-[11px] text-muted-foreground">

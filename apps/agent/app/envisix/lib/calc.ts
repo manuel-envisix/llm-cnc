@@ -54,3 +54,17 @@ export function evalNumber(text: string): number | null {
   if (v === null || i !== src.length || !Number.isFinite(v)) return null;
   return Math.round(v * 1e6) / 1e6;
 }
+
+/**
+ * A stepover field (Estlcam "Räumzustellung"): a percentage of the tool diameter, or a distance
+ * when it ends in "mm" ("0,5mm" on a 12.7 mm bit is 3.9 %). Calculations work in both. Rounded to
+ * 0.1 %; null when the text is no number or a distance comes without a diameter.
+ */
+export function stepoverPercent(text: string, diameterMm: number | null | undefined): number | null {
+  const mm = /mm\s*$/i.test(text);
+  const v = evalNumber(mm ? text.replace(/mm\s*$/i, '') : text.replace(/%\s*$/, ''));
+  if (v === null) return null;
+  if (!mm) return v;
+  if (!diameterMm || diameterMm <= 0) return null;
+  return Math.round((v / diameterMm) * 1000) / 10;
+}

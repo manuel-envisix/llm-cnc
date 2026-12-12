@@ -104,7 +104,7 @@ export const OperationSchema = z.discriminatedUnion('type', [
     type: z.literal('pocket'),
     shape: z.discriminatedUnion('kind', [RectSchema, CircleSchema]),
     depthMm: positiveMm,
-    stepoverPercent: z.number().min(10).max(90).default(40),
+    stepoverPercent: z.number().min(1).max(95).default(40),
   }),
   z.object({
     /** Drilled holes: the tool goes down at each point, in pecks, and retracts between them. */
@@ -191,7 +191,7 @@ export const OperationSchema = z.discriminatedUnion('type', [
     leadPoints: z.record(z.string(), z.array(z.tuple([z.number(), z.number()])).max(1)).default({}),
     /** Tab centres placed by hand, by shape index: points in drawing coordinates (mm, Y up). */
     tabPoints: z.record(z.string(), z.array(z.tuple([z.number(), z.number()])).max(50)).default({}),
-    stepoverPercent: z.number().min(10).max(90).default(40),
+    stepoverPercent: z.number().min(1).max(95).default(40),
     /** Tabs on part and cut-out contours (cutting through needs a spoilboard on the stock). */
     tabs: z
       .object({
@@ -234,6 +234,11 @@ export const OperationSchema = z.discriminatedUnion('type', [
     skipLines: z.array(z.number().int().min(0)).max(5000).default([]),
     /** Own depth per open line (by index, Estlcam "Frästiefe" of a line); missing ones use `depthMm`. */
     lineDepthMm: z.record(z.string(), z.number().positive().max(50)).default({}),
+    /**
+     * Spacing of the passes that clear the flat floor of a V-carve below its depth cap (Estlcam
+     * "Räumzustellung" of a V-bit). Omitted: chosen by the CAM for a fine floor.
+     */
+    vcarveFloorStepMm: z.number().positive().max(50).optional(),
     /** How far parts are cut into the spoilboard (capped by its cut-through allowance). */
     overcutMm: z.number().min(0).max(3).default(0.5),
     placement: PlacementSchema.default({ anchor: 'center' }),

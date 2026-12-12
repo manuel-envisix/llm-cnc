@@ -82,6 +82,25 @@ describe('artwork toolpaths', () => {
     expect(refused.diagnostics[0]?.code).toBe('VCARVE_NEEDS_VBIT');
   });
 
+  it('spaces the flat floor of a wide V-carve by the stepover (Estlcam Räumzustellung)', () => {
+    // 20 mm wide, capped at 1 mm: the floor is cleared with flat rings.
+    const geo = artworkGeometry(svg(rect(0, 0, 100, 20)), 100);
+    const levels = (vcarveFloorStepMm?: number) => {
+      const { paths } = artworkToolpaths(geo, {
+        ...base,
+        tool: vbit60,
+        depthMm: 1,
+        defaultMode: 'vcarve',
+        ...(vcarveFloorStepMm !== undefined ? { vcarveFloorStepMm } : {}),
+      });
+      return new Set(paths.filter((p) => p.depthMm > 0.999).map((p) => p.stage)).size;
+    };
+    const fine = levels(0.5);
+    const coarse = levels(2);
+    expect(fine).toBeGreaterThan(coarse * 3);
+    expect(coarse).toBeGreaterThan(2);
+  });
+
   it('applies modes per shape and skips shapes', () => {
     const geo = artworkGeometry(svg(rect(0, 0, 20, 20), rect(40, 0, 20, 20)), 60);
     const { paths } = artworkToolpaths(geo, {

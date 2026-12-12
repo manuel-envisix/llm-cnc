@@ -1217,6 +1217,11 @@ export class ArtworkService {
     group?: ToolGroup,
     /** Only the objects of this tool (a drawing with a tool per object: one job per tool). */
     forTool?: string,
+    /**
+     * The stepover was set on purpose (for the job or the tool, not a default or preset): with a V-bit
+     * it also spaces the passes on the flat floor of V-carves (Estlcam Räumzustellung).
+     */
+    ownStepover = false,
   ): MachiningSpecInput {
     const at = artworkTool(tool);
     const analyzed = this.analyze(item, stock, at);
@@ -1296,6 +1301,9 @@ export class ArtworkService {
             Object.entries(this.shapeTabs(item)).map(([k, v]) => [k, v]),
           ),
           ...(stepoverPercent ? { stepoverPercent } : {}),
+          ...(ownStepover && stepoverPercent && isVbit(at)
+            ? { vcarveFloorStepMm: (tool.diameterMm * stepoverPercent) / 100 }
+            : {}),
           overcutMm: item.overcutMm ?? DEFAULT_OVERCUT_MM,
           finishMm: item.finishMm ?? 0,
           regionFinishMm: this.shapeFinish(item),
