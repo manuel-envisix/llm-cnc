@@ -201,7 +201,18 @@ export const MODE_HINT: Record<Mode, string> = {
   island: 'Not cut: stays standing inside the pocket around it',
 };
 
-/** Text in the stroke font (update_artwork texts). */
+/** Engraving fonts of update_artwork texts (FONT_IDS of @envisix/cam), all single-stroke. */
+export const TEXT_FONTS = [
+  ['stroke', 'Stroke Sans (capitals)'],
+  ['sans', 'Sans'],
+  ['tech', 'Technical'],
+  ['script', 'Script'],
+  ['serif', 'Serif'],
+  ['gothic', 'Gothic'],
+] as const;
+export type TextFont = (typeof TEXT_FONTS)[number][0];
+
+/** Text in an engraving font (update_artwork texts). */
 export interface ArtworkText {
   text: string;
   heightMm: number;
@@ -210,4 +221,6 @@ export interface ArtworkText {
   angleDeg?: number;
   line?: number;
   offsetMm?: number;
+  font?: TextFont;
+  italic?: boolean;
 }

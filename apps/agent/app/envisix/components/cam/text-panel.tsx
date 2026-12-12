@@ -2,11 +2,16 @@ import { X } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/envisix/components/ui/button';
 import { Input } from '@/envisix/components/ui/input';
-import type { Artwork, ArtworkText } from '@/envisix/components/artwork/model';
+import {
+  TEXT_FONTS,
+  type Artwork,
+  type ArtworkText,
+  type TextFont,
+} from '@/envisix/components/artwork/model';
 import { NumberField } from '@/envisix/components/cam/number-field';
 
 /**
- * Text in the stroke font (Estlcam: Text). A click on the drawing sets where it starts; it can
+ * Text in an engraving font, upright or italic (Estlcam: Text, Schriftart, kursiv). A click on the drawing sets where it starts; it can
  * also follow an open line of the drawing. Text becomes open lines that are engraved at the job
  * depth.
  */
@@ -30,15 +35,19 @@ export function TextPanel({
   const [height, setHeight] = useState<number | null>(10);
   const [angle, setAngle] = useState<number | null>(0);
   const [line, setLine] = useState('');
+  const [font, setFont] = useState<TextFont>('sans');
+  const [italic, setItalic] = useState(false);
   // Lines of the drawing itself (text lines come after them).
   const own = (data.openLines ?? []).filter((l) => l.fromText === undefined);
   const add = () => {
     if (!text.trim() || !height) return;
+    const style = { font, ...(italic ? { italic } : {}) };
     const entry: ArtworkText = line
-      ? { text: text.trim(), heightMm: height, line: Number(line) }
+      ? { text: text.trim(), heightMm: height, line: Number(line), ...style }
       : {
           text: text.trim(),
           heightMm: height,
+          ...style,
           xMm: at?.[0] ?? 0,
           yMm: at?.[1] ?? 0,
           ...(angle ? { angleDeg: angle } : {}),
@@ -68,6 +77,31 @@ export function TextPanel({
         />
         <span>Height mm</span>
         <NumberField aria-label="Text height" value={height} onCommit={setHeight} />
+        <span>Font</span>
+        <div className="flex items-center gap-2">
+          <select
+            aria-label="Font"
+            title="Single-stroke engraving fonts: the tool follows the centre line"
+            className="h-7 flex-1 rounded border px-1 text-xs"
+            value={font}
+            onChange={(e) => setFont(e.target.value as TextFont)}
+          >
+            {TEXT_FONTS.map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <label className="flex items-center gap-1" title="Slanted by 12° (Estlcam: kursiv)">
+            <input
+              type="checkbox"
+              aria-label="Italic"
+              checked={italic}
+              onChange={(e) => setItalic(e.target.checked)}
+            />
+            <span className="italic">Italic</span>
+          </label>
+        </div>
         <span>Along</span>
         <select
           aria-label="Text along an open line"
@@ -101,7 +135,7 @@ export function TextPanel({
           {texts.map((t, i) => (
             <li key={i} className="flex items-center gap-1">
               <span className="flex-1 truncate">
-                {`"${t.text}", ${t.heightMm} mm${t.line !== undefined ? `, along line ${t.line + 1}` : ''}`}
+                {`"${t.text}", ${t.heightMm} mm, ${TEXT_FONTS.find(([id]) => id === (t.font ?? 'stroke'))?.[1] ?? t.font}${t.italic ? ' italic' : ''}${t.line !== undefined ? `, along line ${t.line + 1}` : ''}`}
               </span>
               <Button
                 size="sm"

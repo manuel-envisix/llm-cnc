@@ -1,4 +1,4 @@
-import { AddedShapeSchema, MachiningSpecSchema } from '@envisix/cam';
+import { AddedShapeSchema, FONT_IDS, MachiningSpecSchema } from '@envisix/cam';
 import {
   ProbeProfileSchema,
   JobBundleSchema,
@@ -899,12 +899,19 @@ export const ACTIONS = {
             angleDeg: z.number().min(-360).max(360).optional(),
             line: z.number().int().min(0).optional(),
             offsetMm: z.number().min(-500).max(500).optional(),
+            font: z
+              .enum(FONT_IDS)
+              .optional()
+              .describe(
+                'Engraving font (Estlcam Schriftart), all single-stroke: stroke = Envisix Stroke Sans, capitals only (default); sans, tech, script, serif, gothic have lower case and umlauts.',
+              ),
+            italic: z.boolean().optional().describe('Slanted by 12° (Estlcam kursiv).'),
           }),
         )
         .max(50)
         .optional()
         .describe(
-          'Text in the stroke font (Estlcam Text), replaces the list: starts at xMm yMm (drawing mm, baseline left) at angleDeg, or with line follows that open line of the drawing, centred on it (offsetMm moves it off the line). The strokes become open lines after the lines of the drawing and are engraved at the job depth. [] removes all.',
+          'Text in an engraving font (Estlcam Text), replaces the list: starts at xMm yMm (drawing mm, baseline left) at angleDeg, or with line follows that open line of the drawing, centred on it (offsetMm moves it off the line). The strokes become open lines after the lines of the drawing and are engraved at the job depth. [] removes all.',
         ),
       lineModes: z
         .record(z.string().regex(/^\d+$/), z.enum(['outline', 'skip']))

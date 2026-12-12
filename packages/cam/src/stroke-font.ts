@@ -1,8 +1,15 @@
 /**
  * "Envisix Stroke Sans": a minimal single-stroke (centre-line) font for engraving, drawn for this
  * project and MIT licensed like the rest of the repository. Coordinates are in cap-height units:
- * y = 0 baseline, y = 1 cap height. Lowercase input is engraved in capitals.
+ * y = 0 baseline, y = 1 cap height. Lowercase input is engraved in capitals. The other fonts
+ * (FONT_IDS) use the same units.
  */
+import { GOTHIC_GLYPHS, GOTHIC_NAME } from './fonts/gothic.ts';
+import { SANS_GLYPHS, SANS_NAME } from './fonts/sans.ts';
+import { SCRIPT_GLYPHS, SCRIPT_NAME } from './fonts/script.ts';
+import { SERIF_GLYPHS, SERIF_NAME } from './fonts/serif.ts';
+import { TECH_GLYPHS, TECH_NAME } from './fonts/tech.ts';
+
 export type Point2 = [number, number];
 export interface Glyph {
   advance: number;
@@ -360,15 +367,89 @@ export const STROKE_FONT: Readonly<Record<string, Glyph>> = {
 
 export const SUPPORTED_CHARACTERS = Object.keys(STROKE_FONT).join('');
 
-/** Characters in `text` the font cannot engrave (after upper-casing). */
-export function unsupportedCharacters(text: string): string[] {
-  return [...new Set([...text.toUpperCase()].filter((c) => !(c in STROKE_FONT)))];
+/**
+ * Engraving fonts (Estlcam: Schriftart). All are single-stroke: the tool follows the centre line.
+ * `stroke` is the project's own capitals-only font; the others are EMS and Hershey fonts with
+ * lower case and umlauts (licences in ./fonts/LICENSES.md).
+ */
+export const FONT_IDS = ['stroke', 'sans', 'tech', 'script', 'serif', 'gothic'] as const;
+export type FontId = (typeof FONT_IDS)[number];
+
+const PACKED: Record<
+  Exclude<FontId, 'stroke'>,
+  { name: string; glyphs: Readonly<Record<string, string>> }
+> = {
+  sans: { name: SANS_NAME, glyphs: SANS_GLYPHS },
+  tech: { name: TECH_NAME, glyphs: TECH_GLYPHS },
+  script: { name: SCRIPT_NAME, glyphs: SCRIPT_GLYPHS },
+  serif: { name: SERIF_NAME, glyphs: SERIF_GLYPHS },
+  gothic: { name: GOTHIC_NAME, glyphs: GOTHIC_GLYPHS },
+};
+
+/** Display names, for the page and the agent. */
+export const FONT_NAMES: Readonly<Record<FontId, string>> = {
+  stroke: 'Envisix Stroke Sans (capitals)',
+  ...(Object.fromEntries(Object.entries(PACKED).map(([id, f]) => [id, f.name])) as Record<
+    Exclude<FontId, 'stroke'>,
+    string
+  >),
+};
+
+interface Font {
+  glyph(c: string): Glyph | undefined;
+  /** The stroke font has capitals only: lower case is engraved in capitals. */
+  upper: boolean;
+  /** Gap between glyphs in cap-height units when none is given. */
+  spacing: number;
+}
+
+const decoded = new Map<FontId, Map<string, Glyph>>();
+function font(id: FontId = 'stroke'): Font {
+  if (id === 'stroke') return { glyph: (c) => STROKE_FONT[c], upper: true, spacing: 0.25 };
+  let cache = decoded.get(id);
+  if (!cache) {
+    cache = new Map();
+    decoded.set(id, cache);
+  }
+  const packed = PACKED[id].glyphs;
+  return {
+    glyph: (c) => {
+      const hit = cache.get(c);
+      if (hit) return hit;
+      const raw = packed[c];
+      if (raw === undefined) return undefined;
+      const [advance, strokes] = raw.split('|') as [string, string];
+      const glyph: Glyph = {
+        advance: Number(advance),
+        strokes: strokes
+          ? strokes
+              .split(';')
+              .map((s) => s.split(',').map((p) => p.split(' ').map(Number) as Point2))
+          : [],
+      };
+      cache.set(c, glyph);
+      return glyph;
+    },
+    upper: false,
+    spacing: 0,
+  };
+}
+
+const charsOf = (text: string, f: Font) => [...(f.upper ? text.toUpperCase() : text)];
+
+/** Characters in `text` the font cannot engrave (the stroke font after upper-casing). */
+export function unsupportedCharacters(text: string, fontId?: FontId): string[] {
+  const f = font(fontId);
+  return [...new Set(charsOf(text, f).filter((c) => !f.glyph(c)))];
 }
 
 export interface TextLayoutOptions {
   heightMm: number;
-  /** Gap between glyphs in cap-height units. Default 0.25. */
-  letterSpacing?: number;
+  /** Gap between glyphs in cap-height units. Default: 0.25 for the stroke font, 0 for the others. */
+  letterSpacing?: number | undefined;
+  font?: FontId | undefined;
+  /** Slanted by 12° (Estlcam: kursiv). */
+  italic?: boolean | undefined;
 }
 
 export interface LaidOutText {
@@ -380,30 +461,37 @@ export interface LaidOutText {
   minYMm: number;
 }
 
+/** Slant of italic text: x moves by this share of y. */
+export const ITALIC_SLANT = Math.tan(12 * DEG);
+
 /** Width of `text` in cap-height units. */
-export function textWidthUnits(text: string, letterSpacing = 0.25): number {
-  const chars = [...text.toUpperCase()];
+export function textWidthUnits(text: string, letterSpacing?: number, fontId?: FontId): number {
+  const f = font(fontId);
+  const spacing = letterSpacing ?? f.spacing;
+  const chars = charsOf(text, f);
   let width = 0;
   chars.forEach((c, i) => {
-    const glyph = STROKE_FONT[c];
+    const glyph = f.glyph(c);
     if (!glyph) return;
-    width += glyph.advance + (i < chars.length - 1 ? letterSpacing : 0);
+    width += glyph.advance + (i < chars.length - 1 ? spacing : 0);
   });
   return width;
 }
 
 export function layoutText(text: string, options: TextLayoutOptions): LaidOutText {
-  const spacing = options.letterSpacing ?? 0.25;
+  const f = font(options.font);
+  const spacing = options.letterSpacing ?? f.spacing;
+  const slant = options.italic ? ITALIC_SLANT : 0;
   const h = options.heightMm;
   const strokes: Point2[][] = [];
   let cursor = 0;
   let minY = 0;
-  const chars = [...text.toUpperCase()];
+  const chars = charsOf(text, f);
   chars.forEach((c, i) => {
-    const glyph = STROKE_FONT[c];
-    if (!glyph) throw new Error(`Character '${c}' is not in the stroke font`);
+    const glyph = f.glyph(c);
+    if (!glyph) throw new Error(`Character '${c}' is not in the font`);
     for (const stroke of glyph.strokes) {
-      strokes.push(stroke.map(([x, y]) => [(cursor + x) * h, y * h] as Point2));
+      strokes.push(stroke.map(([x, y]) => [(cursor + x + y * slant) * h, y * h] as Point2));
       for (const [, y] of stroke) minY = Math.min(minY, y * h);
     }
     cursor += glyph.advance + (i < chars.length - 1 ? spacing : 0);

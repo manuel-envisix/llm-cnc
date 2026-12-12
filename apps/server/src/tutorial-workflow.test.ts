@@ -241,6 +241,35 @@ describe('Estlcam tutorial workflow from the chat', () => {
     expect(job.json.summary.bounds.minZ).toBeCloseTo(-0.5, 3);
   }, 60_000);
 
+  it('engraves text in another font and italic, as in the video (Estlcam Geo1, kursiv)', async () => {
+    const h = harness();
+    const agent = { as: 'agent' as const };
+    await h.act('set_workpiece', { widthMm: 130, depthMm: 130, thicknessMm: 19, material: 'MDF' });
+    await h.act('stage_engraving_artwork', { name: 'Deckel', dxf: DXF }, agent);
+    // The stroke font has capitals only and no Ö; the other fonts have both.
+    const refused = await h.act(
+      'update_artwork',
+      { texts: [{ text: 'Größe', heightMm: 5 }] },
+      agent,
+    );
+    expect(refused.json.error).toBe('TEXT_UNSUPPORTED');
+    const u = await h.act(
+      'update_artwork',
+      {
+        allModes: 'skip',
+        allLines: 'skip',
+        depthMm: 1,
+        texts: [{ text: 'Tic Tac Töe', heightMm: 6, line: 0, font: 'sans', italic: true }],
+      },
+      agent,
+    );
+    expect(u.status, JSON.stringify(u.json)).toBe(200);
+    expect(u.json.texts[0]).toMatchObject({ font: 'sans', italic: true });
+    const job = await h.act('create_engraving_job', {}, agent);
+    expect(job.status, JSON.stringify(job.json)).toBe(200);
+    expect(job.json.summary.bounds.minZ).toBeCloseTo(-1, 3);
+  }, 60_000);
+
   it('engraves an open line drawn by hand (B-34)', async () => {
     const h = harness();
     const agent = { as: 'agent' as const };

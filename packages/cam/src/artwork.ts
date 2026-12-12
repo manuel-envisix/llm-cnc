@@ -1,4 +1,4 @@
-import { layoutText } from './stroke-font.ts';
+import { layoutText, type FontId } from './stroke-font.ts';
 import { isoContoursMulti, signedArea, simplifyClosed, type Pt } from './contour.ts';
 import {
   arcPositionOf,
@@ -189,7 +189,7 @@ export function drawnRegion(contour: DrawnContour, index: number): ArtworkRegion
  * left out; the server refuses those before they are stored.
  */
 /**
- * Text in the stroke font, added to a drawing as open lines (Estlcam: Text). It starts at
+ * Text in an engraving font, added to a drawing as open lines (Estlcam: Text). It starts at
  * (xMm, yMm) on its baseline and runs at angleDeg; with `line` it follows that open line of the
  * drawing instead, centred on it (Estlcam: text along a line).
  */
@@ -202,11 +202,19 @@ export interface ArtworkText {
   line?: number | undefined;
   /** Gap between the line and the baseline (mm, to the left of the line's direction). */
   offsetMm?: number | undefined;
+  /** Engraving font (Estlcam: Schriftart); default the stroke font. */
+  font?: FontId | undefined;
+  /** Slanted by 12° (Estlcam: kursiv). */
+  italic?: boolean | undefined;
 }
 
 /** The strokes of one text in drawing mm. */
 export function textStrokes(text: ArtworkText, lines: readonly Pt[][]): Pt[][] {
-  const laid = layoutText(text.text, { heightMm: text.heightMm });
+  const laid = layoutText(text.text, {
+    heightMm: text.heightMm,
+    font: text.font,
+    italic: text.italic,
+  });
   const path = text.line !== undefined ? lines[text.line] : undefined;
   if (path && path.length >= 2) {
     const seg: { a: Pt; len: number; at: number; ux: number; uy: number }[] = [];

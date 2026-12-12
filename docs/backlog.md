@@ -378,6 +378,11 @@ Comparison of five of the operator's DXF files with the G-code Estlcam made from
   over the drawing at once; a tool click in the tool table with objects selected asks whether the
   tool is for them or for the whole drawing (`apps/server/src/dxf-artwork.test.ts`,
   `e2e/cam-estlcam.spec.ts`).
+- Done: text in six single-stroke fonts (the own stroke font plus EMS and Hershey fonts with
+  lower case and umlauts, licences in `packages/cam/src/fonts/LICENSES.md`) and italic, on the
+  CAM page and in `update_artwork texts` (`packages/cam/src/fonts.test.ts`,
+  `apps/server/src/tutorial-workflow.test.ts`). Fixed on the way: text along a line was refused
+  right after the import, because the line check read a stale cache.
 - Next: the remaining steps of the Estlcam 12 tutorial video (Tic Tac Toe), compared step by
   step in [estlcam-tutorial-parity.md](estlcam-tutorial-parity.md), in the order listed there.
 - Open: a small cut-out gets a tab, so its slug stays and it is not cut as an arc.

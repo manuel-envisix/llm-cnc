@@ -1,4 +1,10 @@
-import { layoutText, textWidthUnits, unsupportedCharacters, type Point2 } from './stroke-font.ts';
+import {
+  layoutText,
+  textWidthUnits,
+  unsupportedCharacters,
+  type FontId,
+  type Point2,
+} from './stroke-font.ts';
 import { arcPositionOf, depthLevels, loopFrom, pathLength, pointAtLength } from './offset.ts';
 import {
   MachiningSpecSchema,
@@ -137,11 +143,16 @@ function shapePaths(shape: Shape, offset: number): { points: Point2[]; closed: b
   }
 }
 
-function autoTextHeight(spec: MachiningSpec, text: string, spacing: number): number {
+function autoTextHeight(
+  spec: MachiningSpec,
+  text: string,
+  spacing: number | undefined,
+  font: FontId | undefined,
+): number {
   const margin = Math.max(10, spec.stock.widthMm * 0.1);
   const maxWidth = spec.stock.widthMm - 2 * margin - spec.tool.diameterMm;
   const maxHeight = spec.stock.depthMm * 0.5;
-  const units = Math.max(textWidthUnits(text, spacing), 0.5);
+  const units = Math.max(textWidthUnits(text, spacing, font), 0.5);
   return Math.max(1, Math.floor(Math.min(maxHeight, maxWidth / units) * 2) / 2);
 }
 
@@ -163,7 +174,7 @@ function operationPaths(
 
   switch (op.type) {
     case 'engrave-text': {
-      const bad = unsupportedCharacters(op.text);
+      const bad = unsupportedCharacters(op.text, op.font);
       if (bad.length > 0) {
         diags.push({
           severity: 'error',
@@ -173,8 +184,8 @@ function operationPaths(
         });
         return [];
       }
-      const spacing = op.letterSpacing ?? 0.25;
-      const height = op.heightMm ?? autoTextHeight(spec, op.text, spacing);
+      const spacing = op.letterSpacing;
+      const height = op.heightMm ?? autoTextHeight(spec, op.text, spacing, op.font);
       if (op.heightMm === undefined) {
         diags.push({
           severity: 'info',
@@ -191,7 +202,12 @@ function operationPaths(
           operation: index,
         });
       }
-      const laid = layoutText(op.text, { heightMm: height, letterSpacing: spacing });
+      const laid = layoutText(op.text, {
+        heightMm: height,
+        letterSpacing: spacing,
+        font: op.font,
+        italic: op.italic,
+      });
       const origin = center(laid.widthMm, laid.heightMm, op.placement);
       return laid.strokes.map((s) => ({
         points: s.map(([x, y]) => [x + origin.x, y + origin.y] as Point2),

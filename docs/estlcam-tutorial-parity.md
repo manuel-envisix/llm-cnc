@@ -55,7 +55,7 @@ listed at the end; this page is about CAM.
 | Step | Envisix | Status |
 |---|---|---|
 | Circular pockets for felt pads, depth 1 | Circular pocket | same |
-| Text along a line: 18 mm, centred, italic, font Estlcam Geo1, depth 1 | text along a line, stroke font | other way: no italic, one font |
+| Text along a line: 18 mm, centred, italic, font Estlcam Geo1, depth 1 | text along a line, six single-stroke fonts (Sans is close to Geo1), italic | same |
 | QR code from a PNG | – | **missing** |
 | Drag with Move, snapping to the centre mark | Move panel with values | other way: no dragging, no snapping |
 | Zero at the crossing of the left and front edge | origin `front-left` | same |
@@ -99,7 +99,7 @@ resume from a line; the safety rules in `docs/safety.md` apply.
 2. Done: grid snapping for manual contours.
 3. Done: warning while placing a circular pocket that the tool is too big; tool click applies to the
    selection.
-4. Text in italic and more fonts (the operator does not need the QR code).
+4. Done: text in italic and more fonts (the operator does not need the QR code).
 5. Move by dragging with snap points; safety height on the CAM page.
 6. One program with a tool change (the operator wants it; needs the guided tool change of
    ADR-0005).

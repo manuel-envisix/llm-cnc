@@ -10,6 +10,7 @@ import {
   type ArtworkText,
   textStrokes,
   unsupportedCharacters,
+  FONT_NAMES,
   type ShapePlacement,
   isNeutralPlacement,
   type ArtworkAnalysis,
@@ -637,12 +638,15 @@ export class ArtworkService {
       item.drawnLines = change.drawnLines.length ? change.drawnLines : null;
     }
     if (change.texts !== undefined) {
+      // The line check reads the parsed drawing: parse this one now (the cache may hold another
+      // drawing, or none right after the import).
+      if (change.texts.some((t) => t.line !== undefined)) this.analyze(item, stock, tool);
       for (const t of change.texts) {
-        const bad = unsupportedCharacters(t.text).filter((c) => c !== ' ');
+        const bad = unsupportedCharacters(t.text, t.font).filter((c) => c !== ' ');
         if (bad.length) {
           throw new ArtworkError(
             'TEXT_UNSUPPORTED',
-            `The stroke font has no ${bad.map((c) => `"${c}"`).join(', ')}`,
+            `The font ${FONT_NAMES[t.font ?? 'stroke']} has no ${bad.map((c) => `"${c}"`).join(', ')}`,
           );
         }
         if (t.line !== undefined && !(t.line < this.drawingLines(item))) {

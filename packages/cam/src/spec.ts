@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FONT_IDS } from './stroke-font.ts';
 
 /**
  * Structured machining specification. This is what the AI assistant (or the UI) produces; CAM turns
@@ -91,6 +92,10 @@ export const OperationSchema = z.discriminatedUnion('type', [
     /** Cap height. Omit to fit the stock automatically. */
     heightMm: positiveMm.optional(),
     letterSpacing: z.number().min(0).max(2).optional(),
+    /** Engraving font (FONT_IDS); default the stroke font. */
+    font: z.enum(FONT_IDS).optional(),
+    /** Slanted by 12° (Estlcam: kursiv). */
+    italic: z.boolean().optional(),
     placement: PlacementSchema.default({ anchor: 'center' }),
   }),
   z.object({
@@ -163,6 +168,8 @@ export const OperationSchema = z.discriminatedUnion('type', [
           angleDeg: z.number().min(-360).max(360).optional(),
           line: z.number().int().min(0).optional(),
           offsetMm: z.number().min(-500).max(500).optional(),
+          font: z.enum(FONT_IDS).optional(),
+          italic: z.boolean().optional(),
         }),
       )
       .max(50)
