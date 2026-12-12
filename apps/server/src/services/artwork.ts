@@ -965,7 +965,14 @@ export class ArtworkService {
   }
 
   /** Public view of an artwork for the workspace and the agent. */
-  describe(item: StagedArtwork, stock: Workpiece, tool: ArtworkTool, includeGeometry: boolean) {
+  describe(
+    item: StagedArtwork,
+    stock: Workpiece,
+    tool: ArtworkTool,
+    includeGeometry: boolean,
+    /** Diameter of a library tool by id, for objects with their own tool. */
+    toolDiameter: (toolId: string) => number | null = () => null,
+  ) {
     const { width, geometry, placed, analysis, modes } = this.analyze(item, stock, tool);
     const depth = this.depth(item, analysis, tool);
     const suggested = this.suggested(item, analysis, tool, geometry);
@@ -979,6 +986,23 @@ export class ArtworkService {
     const missing = new Set(this.missingDepth(item, geometry, modes, depth));
     /** The depth and tabs one object gets, and where its depth comes from. */
     const bareShapes = new Set(this.outerOnly(item, geometry));
+    /**
+     * Estlcam complains at once when a circular pocket is smaller than its tool; the page and the
+     * agent show this before the job is made, where the CAM would refuse it.
+     */
+    const toolWarning = (index: number, mode: RegionMode, toolId: string | null) => {
+      if (mode !== 'circle-pocket') return {};
+      const diameter = toolId ? toolDiameter(toolId) : tool.diameterMm;
+      const outer = placed.regions[index]?.loops[0];
+      if (!diameter || !outer) return {};
+      const xs = outer.map((p) => p[0]);
+      const ys = outer.map((p) => p[1]);
+      const size = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+      if (size >= diameter - 1e-6) return {};
+      return {
+        warning: `The ${r2(diameter)} mm tool is bigger than this ${r2(size)} mm circle: choose a thinner tool for it`,
+      };
+    };
     const objectSettings = (index: number) => {
       const region = geometry.regions[index]!;
       const mode = modes[index]!;
@@ -1027,6 +1051,7 @@ export class ArtworkService {
         /** Its tool (own or the drawing's); null = the installed tool. */
         toolId: this.shapeToolId(item, region),
         ownToolId: item.shapeSettings?.[String(index)]?.toolId ?? null,
+        ...toolWarning(index, mode, this.shapeToolId(item, region)),
         ...(through ? { tabs: { ...jobTabs, ...(tabsOwn ?? {}) }, ownTabs: tabsOwn ?? null } : {}),
       };
     };

@@ -374,6 +374,10 @@ Comparison of five of the operator's DXF files with the G-code Estlcam made from
 - Done: with a grid spacing set in the edit panel, manual contour points land on the grid where
   no drawing point is in reach (Estlcam: Raster 1 × 1 mm on the Deckel)
   (`apps/agent/app/envisix/components/cam/trace.test.ts`).
+- Done: a circular pocket smaller than its tool carries a `warning` in `get_artwork` and shows it
+  over the drawing at once; a tool click in the tool table with objects selected asks whether the
+  tool is for them or for the whole drawing (`apps/server/src/dxf-artwork.test.ts`,
+  `e2e/cam-estlcam.spec.ts`).
 - Next: the remaining steps of the Estlcam 12 tutorial video (Tic Tac Toe), compared step by
   step in [estlcam-tutorial-parity.md](estlcam-tutorial-parity.md), in the order listed there.
 - Open: a small cut-out gets a tab, so its slug stays and it is not cut as an arc.

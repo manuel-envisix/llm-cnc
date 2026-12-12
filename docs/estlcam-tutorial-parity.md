@@ -66,8 +66,8 @@ listed at the end; this page is about CAM.
 |---|---|---|
 | Tool 8 mm, depth per pass 8 | Tools | same |
 | Big pocket 14 mm with the 8 mm tool | Pocket, tool per object | same |
-| Circular pocket with 8 mm on a 5 mm circle: Estlcam complains at once | error when the job is made | other way: no warning while placing |
-| Click the 3.175 mm tool: "apply to the selected circular pocket?" | Tool field of the selection | other way |
+| Circular pocket with 8 mm on a 5 mm circle: Estlcam complains at once | a warning over the drawing as soon as the mode or tool is set; the job refuses it | same |
+| Click the 3.175 mm tool: "apply to the selected circular pocket?" | a tool click with objects selected asks: selected objects or whole drawing | same |
 | Grip pockets through a helper contour beyond the edge | Cut-out, Pocket on the helper contour | same |
 | Manual contour with a 1 × 1 mm grid | manual contour snaps to the drawing, elsewhere to the grid set in the edit panel | same |
 | Drawing update keeps the objects | replace the drawing (B-32) | same |
@@ -97,7 +97,7 @@ resume from a line; the safety rules in `docs/safety.md` apply.
 
 1. Done: floor spacing of V-carves from the stepover, stepover input in mm.
 2. Done: grid snapping for manual contours.
-3. Warning while placing a circular pocket that the tool is too big; tool click applies to the
+3. Done: warning while placing a circular pocket that the tool is too big; tool click applies to the
    selection.
 4. Text in italic and more fonts (the operator does not need the QR code).
 5. Move by dragging with snap points; safety height on the CAM page.

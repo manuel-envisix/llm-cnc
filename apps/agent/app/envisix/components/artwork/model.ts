@@ -76,6 +76,8 @@ export interface Shape {
   /** Its tool (own or the drawing's; null = installed) and its own choice. */
   toolId?: string | null;
   ownToolId?: string | null;
+  /** A problem the job would refuse, shown at once (a circular pocket smaller than its tool). */
+  warning?: string;
   /** Each hole as [centre x, centre y, width, height] in drawing mm. */
   holeBoxes?: [number, number, number, number][];
 }

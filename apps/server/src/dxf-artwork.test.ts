@@ -179,6 +179,20 @@ describe('DXF artwork: defaults like Estlcam', () => {
     expect((await h.act('create_engraving_job', {})).status).not.toBe(200);
   }, 60_000);
 
+  it('warns at once when a circular pocket is smaller than its tool (Estlcam complains)', async () => {
+    const h = harness();
+    await h.act('set_workpiece', { ...STOCK, spoilboard: SPOILBOARD });
+    const dxf = file(square('OUTLINE', 0, 40), circle('BORE', 20, 20, 2));
+    await h.act('stage_engraving_artwork', { name: 'O', dxf });
+    const placed = await h.act('update_artwork', { modes: { '1': 'circle-pocket' }, depthMm: 2 });
+    expect(placed.json.shapes[1].warning).toBeUndefined();
+    // A 6 mm tool for the 4 mm circle: the warning comes with the change, before any job.
+    const big = await h.act('update_artwork', { shapeSettings: { '1': { toolId: 'em-6' } } });
+    expect(big.status, JSON.stringify(big.json)).toBe(200);
+    expect(big.json.shapes[1].warning).toMatch(/6 mm tool is bigger than this 4 mm circle/);
+    expect(big.json.shapes[0].warning).toBeUndefined();
+  }, 60_000);
+
   it('engraves lines at their own depth, without a job depth (Estlcam Frästiefe of a line)', async () => {
     const h = harness();
     await h.act('set_workpiece', { ...STOCK, spoilboard: SPOILBOARD });

@@ -354,6 +354,7 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
     }
     return { tool, stock: workspace.getWorkpiece() };
   };
+  const diameterOf = (toolId: string) => workspace.getTool(toolId)?.diameterMm ?? null;
   const artworkCall = <T>(fn: () => T): T => {
     try {
       return fn();
@@ -1252,7 +1253,7 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
         hub.publish({ type: 'artwork', artworkId: item.id });
         hub.publish({ type: 'ui', command: { tab: 'cam' } });
         const { tool, stock } = artworkSetup(item);
-        return artwork.describe(item, stock, artworkTool(tool), false);
+        return artwork.describe(item, stock, artworkTool(tool), false, diameterOf);
       }),
     stage_engraving_artwork: ({ name, image, width, height, rgba, dxf, replaceArtworkId }) => {
       const put = (
@@ -1308,7 +1309,7 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       artworkCall(() => {
         const item = artwork.get(artworkId);
         const { tool, stock } = artworkSetup(item);
-        return artwork.describe(item, stock, artworkTool(tool), includeGeometry);
+        return artwork.describe(item, stock, artworkTool(tool), includeGeometry, diameterOf);
       }),
     update_artwork: ({ artworkId, toolId, ...change }) =>
       artworkCall(() => {
@@ -1327,7 +1328,7 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
         const { tool, stock } = artworkSetup(item);
         artwork.update(item, stock, artworkTool(tool), change);
         hub.publish({ type: 'artwork', artworkId: item.id });
-        return artwork.describe(item, stock, artworkTool(tool), false);
+        return artwork.describe(item, stock, artworkTool(tool), false, diameterOf);
       }),
     create_engraving_job: ({ artworkId, widthMm, depthMm, name, group, toolId, request }, actor) =>
       artworkCall(() => {
@@ -1363,7 +1364,7 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
         artwork.save();
         hub.publish({ type: 'ui', command: { jobId: r.job.id } });
         hub.publish({ type: 'artwork', artworkId: item.id });
-        const shapes = artwork.describe(item, stock, artworkTool(setup.tool), false);
+        const shapes = artwork.describe(item, stock, artworkTool(setup.tool), false, diameterOf);
         return {
           jobId: r.job.id,
           name: r.job.name,

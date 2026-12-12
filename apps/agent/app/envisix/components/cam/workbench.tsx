@@ -69,6 +69,7 @@ export function CamWorkbench() {
   const [leadShape, setLeadShape] = useState<number | null>(null);
   useEffect(() => setLeadShape(null), [activeId]);
   const toolpath = useToolpath(model.revisionId, showPath, data);
+  const warned = data?.shapes.filter((s) => s.warning) ?? [];
   const active = toolById(activeId);
   const draw = useDrawTools({
     data,
@@ -506,6 +507,28 @@ export function CamWorkbench() {
           overlay={draw.overlay}
         />
 
+        {/* Problems the job would refuse, at once (Estlcam complains when a circular pocket is
+            placed with a tool that is too big). A click selects the object. */}
+        {warned.length > 0 && (
+          <div
+            className="absolute left-1/2 top-[4.25rem] z-10 flex max-w-[40%] -translate-x-1/2 flex-col gap-0.5 rounded border border-destructive/40 bg-panel/95 px-2 py-1 text-[11px] text-destructive shadow-sm"
+            role="alert"
+            data-testid="cam-warnings"
+          >
+            {warned.slice(0, 3).map((s) => (
+              <button
+                key={s.index}
+                type="button"
+                className="text-left hover:underline"
+                onClick={() => setSelection(new Set([s.index]))}
+              >
+                {s.label}: {s.warning}
+              </button>
+            ))}
+            {warned.length > 3 && <span>and {warned.length - 3} more</span>}
+          </div>
+        )}
+
         {/* Status line under the zoom buttons. */}
         <div
           className="pointer-events-none absolute left-1/2 top-10 z-10 flex max-w-[50%] -translate-x-1/2 items-center gap-2 rounded-full border bg-panel/95 px-3 py-0.5 text-[11px] shadow-sm"
@@ -585,7 +608,13 @@ export function CamWorkbench() {
             workpiece={model.workpiece}
             busy={busy}
             onMaterial={(material) => setWorkpiece({ material })}
+            selected={selection.size}
             onTool={(toolId) => void update({ toolId })}
+            onToolForSelection={(toolId) =>
+              void edit({
+                shapeSettings: Object.fromEntries([...selection].map((i) => [String(i), { toolId }])),
+              })
+            }
           />
         </div>
 

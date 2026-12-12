@@ -12,24 +12,38 @@ import { cn } from '@/envisix/lib/utils';
  * Tool table at the top right, like Estlcam's: every tool of the library with its cutting data
  * for the parameter set (the workpiece material). A click on a row plans the drawing with that
  * tool (red, as in Estlcam). The dot marks the installed tool: changing it is a machine step on
- * the Tools page, and the machine refuses a job until its tool is installed.
+ * the Tools page, and the machine refuses a job until its tool is installed. With objects
+ * selected, a click asks first whether the tool is for them only (Estlcam does the same).
  */
 export function ToolTable({
   artwork,
   installed,
   workpiece,
   busy,
+  selected = 0,
   onMaterial,
   onTool,
+  onToolForSelection,
 }: {
   artwork: Artwork;
   installed: Tool | null;
   workpiece: Workpiece | undefined;
   busy: boolean;
+  /** Number of selected objects. */
+  selected?: number;
   onMaterial(material: string): void;
   onTool(toolId: string): void;
+  onToolForSelection?(toolId: string): void;
 }) {
   const navigate = useNavigate();
+  /** The tool clicked while objects were selected, waiting for the answer. */
+  const [asking, setAsking] = useState<Tool | null>(null);
+  useEffect(() => setAsking(null), [selected]);
+  const click = (t: Tool, on: boolean) => {
+    if (busy) return;
+    if (selected > 0 && onToolForSelection) setAsking(t);
+    else if (!on) onTool(t.id);
+  };
   const [tools, setTools] = useState<Tool[]>([]);
   const [materials, setMaterials] = useState<string[]>([]);
   useEffect(() => {
@@ -78,6 +92,41 @@ export function ToolTable({
           </select>
         </label>
       </div>
+      {asking && (
+        <div
+          className="mb-1 flex flex-wrap items-center gap-1 rounded border border-[oklch(0.75_0.1_25)] bg-white px-1.5 py-1"
+          role="dialog"
+          aria-label="Apply tool"
+          data-testid="cam-tool-apply"
+        >
+          <span className="flex-1">
+            Use {asking.name} for the {selected === 1 ? 'selected object' : `${selected} selected objects`}?
+          </span>
+          <button
+            type="button"
+            className="rounded border bg-[oklch(0.88_0.07_25)] px-1.5"
+            onClick={() => {
+              onToolForSelection?.(asking.id);
+              setAsking(null);
+            }}
+          >
+            Selected objects
+          </button>
+          <button
+            type="button"
+            className="rounded border px-1.5"
+            onClick={() => {
+              onTool(asking.id);
+              setAsking(null);
+            }}
+          >
+            Whole drawing
+          </button>
+          <button type="button" className="px-1 text-muted-foreground" onClick={() => setAsking(null)}>
+            Cancel
+          </button>
+        </div>
+      )}
       <div className="max-h-28 overflow-auto rounded border bg-white">
         <table className="w-full font-mono text-[11px]">
           <thead className="sticky top-0 bg-[oklch(0.96_0_0)] font-sans text-muted-foreground">
@@ -123,9 +172,9 @@ export function ToolTable({
                     'cursor-pointer border-t',
                     on ? 'bg-[oklch(0.88_0.07_25)]' : 'text-muted-foreground hover:bg-muted/60',
                   )}
-                  title={`${on ? 'The drawing is planned with this tool' : 'Click: plan the drawing with this tool'}. ${isInstalled ? 'Installed in the spindle.' : 'Not installed: the machine runs the job only after you install it on the Tools page.'}`}
+                  title={`${on ? 'The drawing is planned with this tool' : selected > 0 ? 'Click: use this tool for the selected objects or the drawing' : 'Click: plan the drawing with this tool'}. ${isInstalled ? 'Installed in the spindle.' : 'Not installed: the machine runs the job only after you install it on the Tools page.'}`}
                   aria-current={on || undefined}
-                  onClick={() => !busy && !on && onTool(t.id)}
+                  onClick={() => click(t, on)}
                 >
                   <td className="px-1 font-sans" aria-label={isInstalled ? 'installed' : undefined}>
                     {isInstalled ? '●' : ''}
