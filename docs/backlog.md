@@ -267,7 +267,7 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 ### B-32 Estlcam 12 tutorial (Tic Tac Toe) from the page and the chat — done
 - CAM tool and tool per object, one job per tool with a shared zero.
 - Objects per contour, outline-only parts, start depth, negative allowance.
-- Open lines one by one; the work area centres what is cut.
+- Open lines one by one; the work area starts centred on what is cut and stays put once objects move (B-41).
 - Touch-off at the left or front edge with tool radius and paper.
 - A DXF attached in the chat opens on the CAM page.
 - Acceptance: `apps/server/src/tutorial-workflow.test.ts`,
