@@ -183,6 +183,43 @@ export interface Preview {
   };
 }
 
+/** One object in the side view: how deep its G-code cuts and what holds it. */
+export interface SideViewObject {
+  /** `s<shape>` or `l<open line>`. */
+  key: string;
+  label: string;
+  depthMm: number;
+  through: boolean;
+  tabs: number;
+  tabTopDepthMm: number | null;
+  lines?: [number, number][];
+}
+
+/** get_side_view: the drawing's G-code per tool, made now (Estlcam Seitenansicht). */
+export interface SideView {
+  stock: { widthMm: number; depthMm: number; thicknessMm: number; xMm: number; yMm: number };
+  spoilboard: { thicknessMm: number; cutThroughAllowanceMm: number } | null;
+  safeZMm: number;
+  maxDepthMm: number;
+  deepestObject: { key: string; label: string } | null;
+  throughStock: boolean;
+  tools: {
+    toolId: string;
+    name: string;
+    type: string;
+    diameterMm: number;
+    angleDeg?: number;
+    ok: boolean;
+    error?: string;
+    depthMm: number;
+    objects: SideViewObject[];
+    tabs: { x: number; y: number; topZ: number }[];
+    lines: number;
+    segmentStride?: number;
+    segments?: number[];
+  }[];
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';

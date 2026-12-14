@@ -37,7 +37,8 @@ import {
 } from './services/artwork.ts';
 import { decodeImage } from './services/image-decode.ts';
 import { JobError } from './services/jobs.ts';
-import { describeProgram } from './services/program.ts';
+import { describeProgram, programOrder } from './services/program.ts';
+import { buildSideView } from './services/side-view.ts';
 import { simulationState } from './services/simulation.ts';
 
 /**
@@ -406,6 +407,7 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
     name,
     group,
     toolId: forTool,
+    apply = true,
   }: {
     artworkId?: string | undefined;
     widthMm?: number | undefined;
@@ -413,6 +415,8 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
     name?: string | undefined;
     group?: 'vcarve' | 'through' | undefined;
     toolId?: string | undefined;
+    /** Store depth, width and name on the drawing; false for a read-only view. */
+    apply?: boolean;
   }) => {
     const item = artwork.get(artworkId);
     const setup = artworkSetup(item);
@@ -456,7 +460,7 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
         `Set the feed, plunge feed and depth per pass of the tool "${tool.name}" (Workpiece & tools)`,
       );
     }
-    artwork.update(item, stock, artworkTool(setup.tool), { depthMm, widthMm, name });
+    if (apply) artwork.update(item, stock, artworkTool(setup.tool), { depthMm, widthMm, name });
     const spec = artwork.spec(
       item,
       stock,
@@ -483,7 +487,72 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       // Set on purpose for this job or this tool; material presets do not count.
       cut.source.stepoverPercent === 'job' || cut.source.stepoverPercent === 'tool',
     );
-    return { item, setup, stock, spec, jobToolId };
+    return { item, setup, stock, spec, jobToolId, tool };
+  };
+
+  /** Side view of the drawing's G-code per tool, made now without a job (services/side-view.ts). */
+  const sideView = (artworkId: string | undefined, includeSegments: boolean) => {
+    const item = artwork.get(artworkId);
+    const { tool: drawingTool, stock } = artworkSetup(item);
+    const used = programOrder(artwork.programTools(item, stock, artworkTool(drawingTool)));
+    const described = artwork.describe(item, stock, artworkTool(drawingTool), false, diameterOf);
+    let corner: [number, number] = [0, 0];
+    let safeZMm = item.safeZMm ?? profile.safety.defaultSafeZMm;
+    const tools = (used.length ? used : [{ toolId: drawingTool.id, through: false }]).map(
+      ({ toolId }) => {
+        const info =
+          toolId === 'installed' ? workspace.getInstalledTool() : workspace.getTool(toolId);
+        const base = {
+          toolId,
+          name: info?.name ?? toolId,
+          type: info?.type ?? 'unknown',
+          diameterMm: info?.diameterMm ?? 0,
+          angleDeg: info?.angleDeg,
+          tipDiameterMm: info?.tipDiameterMm,
+        };
+        try {
+          const { spec } = engravingSpec({
+            artworkId: item.id,
+            ...(used.length > 1 ? { toolId } : {}),
+            apply: false,
+          });
+          const op = spec.operations.find((o) => o.type === 'engrave-artwork');
+          if (op?.type === 'engrave-artwork' && op.zeroOnDrawing && op.stockCornerMm) {
+            corner = [op.stockCornerMm[0], op.stockCornerMm[1]];
+          }
+          safeZMm = spec.cutting.safeZMm;
+          return { ...base, result: generateJob(spec) };
+        } catch (err) {
+          return { ...base, result: null, error: err instanceof Error ? err.message : String(err) };
+        }
+      },
+    );
+    const lineLabel = (i: number) => {
+      const line = described.openLines[i] as { fromText?: number; fromHand?: number } | undefined;
+      if (line?.fromText !== undefined) return `Text ${line.fromText + 1}, line ${i + 1}`;
+      if (line?.fromHand !== undefined) return `Drawn line ${line.fromHand + 1}`;
+      return `Line ${i + 1}`;
+    };
+    return buildSideView({
+      stock: {
+        widthMm: stock.widthMm,
+        depthMm: stock.depthMm,
+        thicknessMm: stock.thicknessMm,
+        xMm: corner[0],
+        yMm: corner[1],
+      },
+      spoilboard: stock.spoilboard ?? null,
+      safeZMm,
+      tools,
+      label: (key) =>
+        key.startsWith('s')
+          ? (described.shapes.find((x) => x.index === Number(key.slice(1)))?.label ??
+            `Shape ${key.slice(1)}`)
+          : key.startsWith('l')
+            ? lineLabel(Number(key.slice(1)))
+            : key,
+      includeSegments,
+    });
   };
 
   const resumeCall = <T>(fn: () => T): T => {
@@ -1494,6 +1563,8 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       }),
     list_jobs: () => jobs.list(),
     get_program: ({ artworkId }) => artworkCall(() => programView(artworkId)),
+    get_side_view: ({ artworkId, includeSegments }) =>
+      artworkCall(() => sideView(artworkId, includeSegments)),
     start_program: ({ artworkId }, actor) =>
       artworkCall(() => {
         const item = artwork.get(artworkId);

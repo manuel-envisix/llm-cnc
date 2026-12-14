@@ -381,6 +381,12 @@ Comparison of five of the operator's DXF files with the G-code Estlcam made from
   (`stock`), its centre (`stock-centre`) or on the drawing, and the outline check
   (`OUTSIDE_STOCK`, `CUT_OUTSIDE_STOCK`) holds for every zero (`apps/server/src/dxf-artwork.test.ts`,
   `e2e/cam-estlcam.spec.ts`).
+- Done: side view (Estlcam Seitenansicht) under the drawing on the CAM page. It shows the
+  G-code the drawing gives now, every tool, from the front (X) or the side (Y): workpiece,
+  spoilboard with its allowance, safety height, tabs and the deepest cut, with the selected
+  objects highlighted and a list of the depth per object. The toolpath preview in the drawing
+  uses the same G-code and no longer needs a job. Chat and MCP read it with `get_side_view`
+  (`apps/server/src/side-view.test.ts`, `e2e/cam-estlcam.spec.ts`).
 - Done: a circular pocket smaller than its tool carries a `warning` in `get_artwork` and shows it
   over the drawing at once; a tool click in the tool table with objects selected asks whether the
   tool is for them or for the whole drawing (`apps/server/src/dxf-artwork.test.ts`,

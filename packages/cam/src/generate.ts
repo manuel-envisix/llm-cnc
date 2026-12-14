@@ -83,6 +83,11 @@ export interface CamResult {
     bounds: { minX: number; minY: number; maxX: number; maxY: number; minZ: number } | null;
     /** Tab centres on the tool path (work coordinates) and the Z of their top. */
     tabs?: { x: number; y: number; topZ: number }[];
+    /**
+     * The G-code lines (1-based, inclusive) of each cut path and the drawing object it belongs to
+     * (`<operation>:s<shape>` or `<operation>:l<line>`), for views per object.
+     */
+    pathLines?: { object?: string; operation: number; fromLine: number; toLine: number }[];
   };
 }
 
@@ -884,7 +889,9 @@ export function generateJob(input: MachiningSpecInput): CamResult {
   let cursor: Point2 = [0, 0];
   // Which paths continue the previous one at depth (rings of one hole): no lift, no rapid.
   const linked = paths.map((p, i) => cutting.linkRings && i > 0 && canLink(paths[i - 1]!, p));
+  const pathLines: NonNullable<CamResult['summary']['pathLines']> = [];
   for (const [pathIndex, path] of paths.entries()) {
+    const fromLine = lines.length + 1;
     const step = path.drill ? (path.peckMm ?? cutting.depthPerPassMm) : cutting.depthPerPassMm;
     // A cut with a start depth (Estlcam "Starttiefe") steps down from there.
     const from = path.startDepthMm ?? 0;
@@ -1119,6 +1126,14 @@ export function generateJob(input: MachiningSpecInput): CamResult {
     // The next ring of the same hole continues from here at depth: no lift.
     if (linked[pathIndex + 1] !== true) lines.push(`G0 Z${fmt(safe)}`);
     cursor = pts[0] ?? cursor;
+    if (lines.length >= fromLine) {
+      pathLines.push({
+        ...(path.object ? { object: path.object } : {}),
+        operation: path.operation,
+        fromLine,
+        toLine: lines.length,
+      });
+    }
   }
   if (cutting.spindleRpm) lines.push('M5');
   lines.push('G0 X0 Y0');
@@ -1142,6 +1157,7 @@ export function generateJob(input: MachiningSpecInput): CamResult {
       rapidLengthMm: rapidLength,
       estimatedSeconds,
       bounds,
+      pathLines,
       tabs: paths.flatMap((p) =>
         p.tabs && p.tabTopDepthMm !== undefined
           ? p.tabs.map(([a, b]) => {

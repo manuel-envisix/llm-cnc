@@ -6,7 +6,7 @@ import { cn } from '@/envisix/lib/utils';
 import { useStore } from '@/envisix/state/store';
 import { MODE_LABEL, THROUGH, type Mode, type Shape } from '@/envisix/components/artwork/model';
 import { PlaceShapes } from '@/envisix/components/artwork/cutting-controls';
-import { useToolpath } from '@/envisix/components/artwork/toolpath-view';
+import { SideViewPanel, allSegments, useSideView } from './side-view';
 import { useImageOpen } from '@/envisix/components/artwork/use-image-open';
 import { CamCanvas } from '@/envisix/components/cam/canvas';
 import { AutoTabsPanel } from '@/envisix/components/cam/auto-tabs';
@@ -60,6 +60,9 @@ export function CamWorkbench() {
   const [lineSelection, setLineSelection] = useState<ReadonlySet<number>>(new Set());
   const [hover, setHover] = useState<number | null>(null);
   const [showPath, setShowPath] = useState(false);
+  /** Side view under the drawing (Estlcam Seitenansicht) and its height in pixels. */
+  const [showSide, setShowSide] = useState(false);
+  const [sideHeight, setSideHeight] = useState(240);
   /** The open transform panel of the Select flyout (Move, Mirror, Scale, Tile). */
   const [panel, setPanel] = useState<'arrange' | TransformTool | null>(null);
   const arrange = panel === 'arrange';
@@ -71,7 +74,9 @@ export function CamWorkbench() {
   /** Lead-in point (Estlcam two clicks): the shape whose start was clicked, waiting for the plunge point. */
   const [leadShape, setLeadShape] = useState<number | null>(null);
   useEffect(() => setLeadShape(null), [activeId]);
-  const toolpath = useToolpath(model.revisionId, showPath, data);
+  // The G-code the drawing would give now, for the toolpath overlay and the side view.
+  const side = useSideView(showPath || showSide, data);
+  const toolpath = useMemo(() => allSegments(side.view), [side.view]);
   const warned = data?.shapes.filter((s) => s.warning) ?? [];
   const active = toolById(activeId);
   const draw = useDrawTools({
@@ -128,10 +133,9 @@ export function CamWorkbench() {
     }
     if (!data.shapes.some((s) => THROUGH.includes(s.mode))) d.tabs = 'Make a part or cutout first.';
     if (selection.size === 0) d.pocket = 'Select contours first.';
-    if (!model.revisionId) d.preview = 'Create the job first.';
     if (selection.size === 0) d.stamp = 'Select objects first.';
     return d;
-  }, [data, vbit, model.revisionId, selection.size]);
+  }, [data, vbit, selection.size]);
 
   const setModes = (indexes: number[], mode: Mode) => {
     if (!data) return;
@@ -148,7 +152,7 @@ export function CamWorkbench() {
     if (t.status !== 'ready' || disabled[t.id]) return;
     switch (t.kind) {
       case 'toggle':
-        return setShowPath((v) => !v);
+        return t.id === 'side' ? setShowSide((v) => !v) : setShowPath((v) => !v);
       case 'panel':
         return setPanel((cur) =>
           cur === t.id ? null : (t.id as 'arrange' | TransformTool),
@@ -406,6 +410,7 @@ export function CamWorkbench() {
   const blocked = jobBlocked(model);
   const toggled = new Set<PaletteId>([
     ...(showPath ? (['preview'] as const) : []),
+    ...(showSide ? (['side'] as const) : []),
     ...(panel ? [panel] : []),
   ]);
   const workArea = model.workpiece
@@ -795,6 +800,49 @@ export function CamWorkbench() {
           )}
         </div>
       </div>
+
+      {showSide && (
+        <div className="relative shrink-0" style={{ height: sideHeight }}>
+          {/* Drag the top edge to make the side view taller or lower. */}
+          <div
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Side view height"
+            className="absolute inset-x-0 -top-1 z-10 h-2 cursor-row-resize"
+            onPointerDown={(e) => {
+              const startY = e.clientY;
+              const start = sideHeight;
+              const move = (ev: PointerEvent) =>
+                setSideHeight(Math.min(600, Math.max(120, start + startY - ev.clientY)));
+              const up = () => {
+                window.removeEventListener('pointermove', move);
+                window.removeEventListener('pointerup', up);
+              };
+              window.addEventListener('pointermove', move);
+              window.addEventListener('pointerup', up);
+            }}
+          />
+          <SideViewPanel
+            view={side.view}
+            error={side.error}
+            loading={side.loading}
+            selected={selection}
+            selectedLines={lineSelection}
+            hover={hover}
+            onHover={(key) => setHover(key?.startsWith('s') ? Number(key.slice(1)) : null)}
+            onSelect={(key, add) => {
+              const i = Number(key.slice(1));
+              if (key.startsWith('s')) {
+                if (!add) setLineSelection(new Set());
+                setSelection((cur) => new Set([...(add ? cur : []), i]));
+              } else if (key.startsWith('l')) {
+                if (!add) setSelection(new Set());
+                setLineSelection((cur) => new Set([...(add ? cur : []), i]));
+              }
+            }}
+          />
+        </div>
+      )}
 
       <ObjectList
         data={data}

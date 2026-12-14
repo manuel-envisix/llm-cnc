@@ -81,7 +81,7 @@ listed at the end; this page is about CAM.
 |---|---|---|
 | V-bit 12.7 mm, 90° | V-bit tool | same |
 | Carve: click letters and logo | Carve | same |
-| Side view shows the maximum carve depth (4.85 mm) | suggested depth in the job panel | other way |
+| Side view shows the maximum carve depth (4.85 mm) | Side view under the drawing: the G-code from the front or the side with workpiece, spoilboard, safety height, tabs and the deepest cut; depth per object, a click selects it (`get_side_view`) | same |
 | Depth 2 mm caps the carve; the floor is cleared | V-carve depth cap | same |
 | Räumzustellung 0.5 mm for the cleared floor | the stepover of the job or tool spaces the floor rings | same |
 | Engrave lines with the V-bit at 1 mm; the shown width follows the depth | depth per line as in the Unterteil | same for the depth; the line is drawn thin |

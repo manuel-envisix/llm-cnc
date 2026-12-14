@@ -181,3 +181,51 @@ test('a drawing with two tools runs as one program with a guided tool change', a
   const program = (await act(request, 'get_program')).json;
   expect(program.next).toMatchObject({ action: 'set_z', step: 0, toolId: big.id });
 });
+
+test('the side view shows the depth of every object and the tabs, and selects from its list', async ({
+  page,
+  request,
+}) => {
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+    spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+  });
+  // A part cut out with tabs and a 2 mm pocket beside it.
+  const dxf = file(square('0', 0, 60), square('0', 80, 40));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Side', dxf })).status).toBe(200);
+  const set = await act(request, 'update_artwork', {
+    modes: { '0': 'part', '1': 'pocket' },
+    shapeSettings: { '1': { depthMm: 2 } },
+    tabs: { count: 3, widthMm: 6, heightMm: 3 },
+  });
+  expect(set.status, JSON.stringify(set.json)).toBe(200);
+
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(2, { timeout: 90_000 });
+  await page.getByRole('button', { name: /^Side view/ }).click();
+  const side = page.getByTestId('cam-side-view');
+  await expect(side).toBeVisible();
+  await expect(page.getByTestId('cam-side-depth')).toContainText('cuts through', {
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId('cam-side-tab')).toHaveCount(3);
+  const rows = page.getByTestId('cam-side-objects').locator('button');
+  await expect(rows).toHaveCount(2);
+  const pocket = rows.filter({ hasText: '2 mm' });
+  await expect(pocket).toHaveCount(1);
+  await expect(rows.filter({ hasText: 'through' })).toHaveCount(1);
+
+  // A click in the list selects the object in the drawing; its moves are drawn in the highlight.
+  await pocket.click();
+  await expect(page.locator('[data-testid="cam-object"][data-selected]')).toHaveCount(1);
+  await expect(page.getByTestId('cam-side-marked')).not.toHaveAttribute('d', '');
+  await expect(page.getByTestId('cam-side-view')).toContainText('Max −9.5');
+  await page.screenshot({ path: process.env.SIDE_SHOT ?? 'test-results/side-view.png' });
+
+  // The toolpath preview in the drawing shows the same G-code, before any job exists.
+  await page.getByRole('button', { name: /^Preview/ }).click();
+  await expect(page.locator('g[aria-label="Toolpath"] path').nth(1)).not.toHaveAttribute('d', '');
+});

@@ -13,7 +13,6 @@ import { fmt } from '@/envisix/components/artwork/cutting-controls';
 import { ToolpathLayer } from '@/envisix/components/artwork/toolpath-view';
 import { useZoomPan } from '@/envisix/components/artwork/zoom';
 import type { PaletteTool } from '@/envisix/components/cam/operations';
-import type { Preview } from '@/envisix/lib/types';
 
 /**
  * Colour meaning as in Estlcam: a contour without operation is dark, an object whose depth is
@@ -67,7 +66,8 @@ export function CamCanvas({
   tool: PaletteTool;
   selected: ReadonlySet<number>;
   hover: number | null;
-  toolpath: Preview | null;
+  /** Moves of the G-code (stride 8, work coordinates), drawn over the drawing. */
+  toolpath: { segments: number[]; segmentStride: number } | null;
   onHover(index: number | null): void;
   onObjectClick(shape: Shape, additive: boolean): void;
   /**

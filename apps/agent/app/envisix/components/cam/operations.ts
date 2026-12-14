@@ -28,6 +28,7 @@ import {
   Type,
   Waves,
   type LucideIcon,
+  PanelBottom,
 } from 'lucide-react';
 import type { Mode } from '@/envisix/components/artwork/model';
 
@@ -67,6 +68,7 @@ export type PaletteId =
   | 'text'
   | 'zero'
   | 'preview'
+  | 'side'
   // Select flyout
   | 'select-plain'
   | 'arrange'
@@ -255,8 +257,16 @@ export const PALETTE: readonly PaletteTool[] = [
     id: 'preview',
     label: 'Preview',
     estlcam: 'Vorschau',
-    hint: 'Show the tool centre lines, cutting direction and rapids of the job.',
+    hint: 'Show the tool centre lines, cutting direction and rapids the drawing gives now.',
     icon: Search,
+    kind: 'toggle',
+  }),
+  main({
+    id: 'side',
+    label: 'Side view',
+    estlcam: 'Seitenansicht',
+    hint: 'Show the G-code from the front or the side: depths, tabs, workpiece and spoilboard.',
+    icon: PanelBottom,
     kind: 'toggle',
   }),
 

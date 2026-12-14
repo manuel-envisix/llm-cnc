@@ -1,6 +1,3 @@
-import { useEffect, useState } from 'react';
-import { api } from '@/envisix/lib/api';
-import type { Preview } from '@/envisix/lib/types';
 
 /** Spacing of the direction arrows along cutting moves, in millimetres. */
 const ARROW_EVERY_MM = 12;
@@ -59,33 +56,13 @@ export function toolpathPaths(
   return { feed: feed.join(''), rapid: rapid.join(''), arrows: arrows.join('') };
 }
 
-/** Loads the preview of a job revision; null while there is none. */
-export function useToolpath(revisionId: string | null, enabled: boolean, version: unknown) {
-  const [preview, setPreview] = useState<Preview | null>(null);
-  useEffect(() => {
-    if (!enabled || !revisionId) {
-      setPreview(null);
-      return;
-    }
-    let live = true;
-    api
-      .action<Preview>('get_job_preview', { revisionId, includeSegments: true })
-      .then((p) => live && setPreview(p))
-      .catch(() => live && setPreview(null));
-    return () => {
-      live = false;
-    };
-  }, [revisionId, enabled, version]);
-  return preview;
-}
-
 /** Toolpath overlay in drawing coordinates (Y up, inside the flipped group). */
 export function ToolpathLayer({
   preview,
   origin,
   groove,
 }: {
-  preview: Preview;
+  preview: { segments: number[]; segmentStride: number };
   origin: [number, number];
   groove: number;
 }) {
