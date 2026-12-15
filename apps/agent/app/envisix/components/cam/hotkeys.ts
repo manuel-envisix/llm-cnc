@@ -25,6 +25,12 @@ function typing(target: EventTarget | null) {
   );
 }
 
+/** True when Enter on the target already does something: follow a link, press a button. */
+function activates(target: EventTarget | null) {
+  const el = target as HTMLElement | null;
+  return Boolean(el?.closest('a[href], button, summary, [role="button"], [role="link"], [role="menuitem"], [role="tab"]'));
+}
+
 /**
  * Estlcam-style keys on the CAM page: tool letters (T, A, G, C, B, W, U, R), Escape, Ctrl+A,
  * Delete, Ctrl+Z or Backspace for undo, Ctrl+Y or Ctrl+Backspace for redo, and Z, L, H to jump to the depth and tab fields.
@@ -59,7 +65,7 @@ export function useCamHotkeys(keys: CamKeys) {
         k.onEscape();
         return;
       }
-      if (key === 'Enter' && k.onEnter) {
+      if (key === 'Enter' && k.onEnter && !activates(e.target)) {
         e.preventDefault();
         k.onEnter(e.shiftKey);
         return;
