@@ -1,4 +1,16 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type APIRequestContext } from '@playwright/test';
+
+// Simulation only. Never run against a server that may be in live mode.
+const SERVER = 'http://127.0.0.1:4100';
+
+async function act(request: APIRequestContext, name: string, body: object = {}) {
+  const r = await request.post(`${SERVER}/api/actions/${name}`, { data: body });
+  return { status: r.status(), json: await r.json().catch(() => null) };
+}
+
+async function state(request: APIRequestContext): Promise<string> {
+  return (await act(request, 'get_workspace_state')).json.machine.state;
+}
 
 test.describe('workspace shell', () => {
   test('shows simulation mode and an online server', async ({ page }) => {
@@ -8,11 +20,37 @@ test.describe('workspace shell', () => {
     await expect(page.getByTestId('machine-state')).toBeVisible();
   });
 
-  test('labels software stop distinctly from the physical emergency stop', async ({ page }) => {
+  test('labels software stop distinctly from the physical emergency stop', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(120_000);
+    const note = page.getByText(/Emergency: the physical E-stop on the machine/);
+    const noEmergencyButton = () =>
+      expect(page.getByRole('button', { name: /emergency/i })).toHaveCount(0);
+
+    // Idle, the slim bar keeps the E-stop note but has no stop buttons.
     await page.goto('/');
-    await expect(page.getByRole('button', { name: /Software stop/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /emergency/i })).toHaveCount(0);
-    await expect(page.getByText(/Physical E-stop is hardware only/)).toBeVisible();
+    await expect(note).toBeVisible({ timeout: 60_000 });
+    await noEmergencyButton();
+
+    // An alarm brings back the full bar with Software stop (simulator only).
+    await act(request, 'set_sim_speed', { speed: 'max' });
+    if ((await state(request)) === 'DISCONNECTED') await act(request, 'connect_machine');
+    await expect.poll(() => state(request), { timeout: 20_000 }).not.toBe('CONNECTING');
+    if ((await state(request)) !== 'ALARM') {
+      await act(request, 'inject_sim_failure', { kind: 'limit-switch', axis: 'X' });
+    }
+    await expect.poll(() => state(request), { timeout: 20_000 }).toBe('ALARM');
+    await expect(page.getByRole('button', { name: /Software stop/ })).toBeVisible({
+      timeout: 15_000,
+    });
+    await noEmergencyButton();
+    await expect(note).toBeVisible();
+
+    await act(request, 'unlock_machine');
+    await act(request, 'home_machine');
+    await expect.poll(() => state(request), { timeout: 30_000 }).toBe('IDLE');
   });
 
   test('renders the main workspace areas', async ({ page }) => {
