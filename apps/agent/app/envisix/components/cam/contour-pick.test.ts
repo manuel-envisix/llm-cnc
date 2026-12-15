@@ -48,6 +48,12 @@ describe('islandPlan (Estlcam Island)', () => {
   it('leaves contours without an operation and objects outside alone', () => {
     expect(islandPlan(objects, [3])).toEqual({ pockets: [3], islands: [] });
   });
+  it('takes only the selected islands when some inside are selected', () => {
+    const more = [...objects, { index: 4, mode: 'part', loops: [rect(50, 2, 55, 7)] }];
+    // Without a choice both objects inside stay standing; with 4 chosen, 1 is cleared over.
+    expect(islandPlan(more, [0])).toEqual({ pockets: [0], islands: [1, 4] });
+    expect(islandPlan(more, [0, 4])).toEqual({ pockets: [0], islands: [4] });
+  });
 });
 
 describe('onLoop (tab dot on the tool path)', () => {

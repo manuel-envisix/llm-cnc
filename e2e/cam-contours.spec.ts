@@ -411,3 +411,35 @@ test('Stamp: the copy snaps onto drawing points, red when free and blue when sna
     .poll(async () => (await act(request, 'get_artwork')).json.layout?.['2'])
     .toMatchObject({ dxMm: 90, dyMm: 30 });
 });
+
+test('an engraving greys out Start point, Lead in, Pocket and Island', async ({
+  page,
+  request,
+}) => {
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+    spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+  });
+  const dxf = file(rect(0, 0, 40, 20));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Engr', dxf })).status).toBe(200);
+  await act(request, 'update_artwork', { allModes: 'outline' });
+
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(1, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-select').click();
+  const edge = await hover(page, 20, 0.3);
+  await page.mouse.click(edge.x, edge.y);
+  for (const id of ['start', 'lead-in', 'pocket', 'island'])
+    await expect(page.getByTestId(`cam-tool-${id}`)).toBeDisabled();
+  // A part keeps them.
+  await act(request, 'update_artwork', { allModes: 'part' });
+  await page.reload();
+  await expect(page.getByTestId('cam-object')).toHaveCount(1, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-select').click();
+  const again = await hover(page, 20, 0.3);
+  await page.mouse.click(again.x, again.y);
+  await expect(page.getByTestId('cam-tool-start')).toBeEnabled();
+});

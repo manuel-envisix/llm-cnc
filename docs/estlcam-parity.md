@@ -48,8 +48,9 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 |---|---|---|---|
 | Pocket on a Hole fills it with clearing lines; the object becomes a pocket and has no tabs | the same | same | – |
 | Island: select the outer object; it becomes a pocket and the objects inside it stay standing | the same; contours inside without an operation are cleared over | same | `e2e/cam-contours.spec.ts`, `contour-pick.test.ts` |
-| Island with Shift adds or removes islands by clicking them | no Shift variant | differs | – |
-| An engraving keeps Tabs and Overcut; Start point, Lead in, Pocket and Island are greyed out | not checked yet | not replayed yet | – |
+| Islands selected with Shift as well as the outer object: only those stay standing, other objects in the area are not islands | the same | same | `contour-pick.test.ts` |
+| Island on an existing pocket breaks it back into its objects | not done: Envisix does not keep the modes the objects had before | differs | – |
+| An engraving keeps Tabs and Overcut; Start point, Lead in, Pocket and Island are greyed out | Start point, Lead in, Pocket and Island are greyed out; tabs are for parts and cut-outs only | differs: no tabs on engravings | `e2e/cam-contours.spec.ts` |
 
 ## Text
 

@@ -84,7 +84,9 @@ function inside(p: Pt, loop: readonly Pt[]): boolean {
 
 /**
  * Estlcam's Island on a selection: each selected object that lies inside no other selected
- * object becomes a pocket, and every object with an operation inside it becomes an island.
+ * object becomes a pocket. With only the outer objects selected, every object with an
+ * operation inside them becomes an island; when objects inside are selected too, only those
+ * are islands and the rest of the area is cleared over.
  */
 export function islandPlan(
   shapes: readonly { index: number; mode: string; loops: readonly (readonly Pt[])[] }[],
@@ -97,10 +99,13 @@ export function islandPlan(
     return !!inner?.length && !!outer?.length && a !== b && inner.every((p) => inside(p, outer));
   };
   const pockets = selected.filter((i) => !selected.some((j) => within(i, j)));
-  const islands = shapes
-    .filter((s) => s.mode !== 'skip' && !pockets.includes(s.index))
-    .filter((s) => pockets.some((o) => within(s.index, o)))
-    .map((s) => s.index);
+  const chosen = selected.filter((i) => !pockets.includes(i));
+  const islands = chosen.length
+    ? chosen
+    : shapes
+        .filter((s) => s.mode !== 'skip' && !pockets.includes(s.index))
+        .filter((s) => pockets.some((o) => within(s.index, o)))
+        .map((s) => s.index);
   return { pockets, islands };
 }
 

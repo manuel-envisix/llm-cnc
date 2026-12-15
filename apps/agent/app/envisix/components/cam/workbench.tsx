@@ -202,12 +202,18 @@ export function CamWorkbench() {
     }
     if (!data.shapes.some((s) => THROUGH.includes(s.mode))) d.tabs = 'Make a part or cutout first.';
     if (selection.size === 0) d.pocket = 'Select contours first.';
+    // An engraving follows its line: Estlcam greys out what needs an inside or a side.
+    const chosen = data.shapes.filter((s) => selection.has(s.index));
+    if (chosen.length && chosen.every((s) => s.mode === 'outline')) {
+      for (const id of ['start', 'lead-in', 'pocket', 'island'] as const)
+        d[id] = 'Not for engravings: the tool follows the line itself.';
+    }
     if (selection.size === 0) {
       for (const id of ['stamp', 'stamp-auto', 'stamp-intersect', 'stamp-circle'] as const)
         d[id] = 'Select objects first.';
     }
     return d;
-  }, [data, vbit, selection.size]);
+  }, [data, vbit, selection]);
 
   const setModes = (indexes: number[], mode: Mode) => {
     if (!data) return;
