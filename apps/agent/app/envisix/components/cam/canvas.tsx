@@ -13,7 +13,13 @@ import { fmt } from '@/envisix/components/artwork/cutting-controls';
 import { ToolpathLayer } from '@/envisix/components/artwork/toolpath-view';
 import { useZoomPan } from '@/envisix/components/artwork/zoom';
 import type { PaletteTool } from '@/envisix/components/cam/operations';
-import { contourAt, onLoop, type ContourHit } from '@/envisix/components/cam/contour-pick';
+import {
+  DRILL_PICK_PX,
+  contourAt,
+  onLoop,
+  type ContourHit,
+} from '@/envisix/components/cam/contour-pick';
+import { circleOf } from '@/envisix/components/cam/zero-pick';
 
 /**
  * Colour meaning as in Estlcam: a contour without operation is dark, an object whose depth is
@@ -39,10 +45,12 @@ export function objectState(s: Shape): ObjectState {
 /** Pick distance of a contour line, in screen pixels. */
 const PICK_PX = 8;
 /** Drill and circular pocket reach further: Estlcam takes the nearest circle well away from it. */
-const DRILL_PICK_PX = 30;
 /** Reach of the tab dot around a selected part's path, in screen pixels. */
 const TAB_PICK_PX = 20;
 const drills = (tool: PaletteTool) => tool.mode === 'drill' || tool.mode === 'circle-pocket';
+/** Drill takes only circles from a distance (Estlcam); other lines give their points. */
+const drillable = (tool: PaletteTool) =>
+  drills(tool) ? (loop: readonly [number, number][]) => circleOf(loop) !== null : undefined;
 
 const loopPath = (loop: [number, number][]) => `M${loop.map(([x, y]) => `${x},${y}`).join('L')}Z`;
 
@@ -162,7 +170,10 @@ export function CamCanvas({
     setTabAt(best && best.dist <= TAB_PICK_PX * mmPx ? best.at : null);
   };
   const pickContour = (at: [number, number] | null, mmPx: number) => {
-    const next = picksContours && at ? contourAt(data.shapes, at, (drills(tool) ? DRILL_PICK_PX : PICK_PX) * mmPx) : null;
+    const next =
+      picksContours && at
+        ? contourAt(data.shapes, at, (drills(tool) ? DRILL_PICK_PX : PICK_PX) * mmPx, drillable(tool))
+        : null;
     setContour((cur) =>
       cur?.shape === next?.shape && cur?.loop === next?.loop ? cur : next,
     );
@@ -305,9 +316,12 @@ export function CamCanvas({
         data.shapes,
         at,
         (drills(tool) ? DRILL_PICK_PX : PICK_PX) * mmPerPx(e.currentTarget),
+        drillable(tool),
       );
       const shape = hit && data.shapes.find((s) => s.index === hit.shape);
       if (hit && shape) onContourClick!(shape, hit.loop, e.shiftKey || e.ctrlKey || e.metaKey);
+      // Drill away from any circle: a hole at the picked point.
+      else if (tool.mode === 'drill') onPoint(at[0], at[1]);
       else onBackgroundClick();
       return;
     }

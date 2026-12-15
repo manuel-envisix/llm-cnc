@@ -27,8 +27,9 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | Part on the hole of an O cuts outside that hole, like a part of its own | a click on a hole makes it an object of its own with that operation | same | `e2e/cam-contours.spec.ts` |
 | Hole cuts inside the clicked contour, shown as a band, nothing hatched | the same | same | – |
 | Part and Hole get no tabs until the operator places them | the same (tab count 0 by default) | same | `apps/server/src/dxf-artwork.test.ts` |
-| Drill takes the nearest circle from well away from its line and marks its centre with a dot; the click drills there | the same for any contour: its centre | same | `e2e/cam-contours.spec.ts` |
-| Drill has point functions like Zero: Automatic, crossing of two lines, circle through three points | Drill works on contours only | differs | – |
+| Drill takes the nearest circle from well away from its line and marks its centre with a dot; the click drills there | the same; only circles are taken this way | same | `e2e/cam-contours.spec.ts` |
+| Away from circles Drill snaps to corners and line ends and drills there as an object of its own; the dot is red when free, blue when snapped | the same; the hole is a small ring of the tool's size, drilled at its centre | same | `e2e/cam-contours.spec.ts` |
+| Drill has point functions like Zero: Automatic, crossing of two lines, circle through three points | the same | same | `e2e/cam-contours.spec.ts` |
 | Drill flyout: Drill, Helical drill, Thread | Drill, Circular pocket, Thread (planned) | differs: Thread missing | – |
 | A box dragged with an operation tool gives it to every contour inside | the same | not replayed yet: the lab cannot drag | – |
 | Carve on letters and logos | Carve with a V-bit | not replayed yet: the lab has no V-bit | – |

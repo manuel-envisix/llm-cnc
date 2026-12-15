@@ -16,12 +16,13 @@ const SNAP_PX = 10;
 const STROKE = { vectorEffect: 'non-scaling-stroke' as const, fill: 'none', pointerEvents: 'none' as const };
 const GREEN = 'oklch(0.62 0.19 145)';
 const BLUE = 'oklch(0.6 0.15 255)';
+const RED = 'oklch(0.58 0.22 27)';
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
 type ZeroMode = 'auto' | 'intersect' | 'circle';
 
-/** Tools with Estlcam's point column (Zero, Text, Stamp). */
-export type PointBase = 'zero' | 'text' | 'stamp';
+/** Tools with Estlcam's point column (Zero, Text, Stamp, Drill). */
+export type PointBase = 'zero' | 'text' | 'stamp' | 'drill';
 
 /** The point function of a tool with the point column: `<base>-auto` and so on. */
 const modeOf = (id: PaletteId, base: PointBase): ZeroMode | null =>
@@ -131,8 +132,9 @@ export function useZeroPick({
     return true;
   };
 
-  const dot = (at: Pt, color: string, r: number, id?: string) => (
+  const dot = (at: Pt, color: string, r: number, id?: string, snapped?: boolean) => (
     <circle
+      data-snapped={snapped === undefined ? undefined : String(snapped)}
       cx={at[0]}
       cy={at[1]}
       r={r * mmPerPx}
@@ -164,7 +166,12 @@ export function useZeroPick({
           />
         ))}
       {/* Stamp draws its own reference dot with the preview. */}
-      {target && base !== 'stamp' && dot(target.at, BLUE, 5, 'cam-zero-target')}
+      {target &&
+        base !== 'stamp' &&
+        (base === 'drill'
+          ? // Drill: red at a free point, blue where it snapped (Estlcam).
+            dot(target.at, target.kind === 'free' ? RED : BLUE, 5, 'cam-drill-point', target.kind !== 'free')
+          : dot(target.at, BLUE, 5, 'cam-zero-target'))}
       {lines.map((l, i) => line(l, `picked-${i}`))}
       {hoverLine && line(hoverLine, 'hover')}
       {crossing && dot(crossing, BLUE, 5, 'cam-zero-target')}

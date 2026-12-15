@@ -31,7 +31,8 @@ import { TextPanel } from '@/envisix/components/cam/text-panel';
 import { TransformPanel, type TransformTool } from '@/envisix/components/cam/transform-panel';
 import { useArtwork } from '@/envisix/components/cam/use-artwork';
 import { useZeroPick } from '@/envisix/components/cam/use-zero-pick';
-import { islandPlan } from '@/envisix/components/cam/contour-pick';
+import { DRILL_PICK_PX, contourAt, islandPlan } from '@/envisix/components/cam/contour-pick';
+import { circleOf } from '@/envisix/components/cam/zero-pick';
 import { mirrorLayout } from '@/envisix/components/cam/transform';
 import { ZeroControls } from '@/envisix/components/cam/zero-controls';
 import {
@@ -93,6 +94,28 @@ export function CamWorkbench() {
   const toolpath = useMemo(() => allSegments(side.view), [side.view]);
   const warned = data?.shapes.filter((s) => s.warning) ?? [];
   const active = toolById(activeId);
+  // Drill's point function (Estlcam: next to Drill), and whether a circle is in its reach.
+  const [drillPoint, setDrillPoint] = useState<PaletteId>('drill-auto');
+  const [drillCircle, setDrillCircle] = useState(false);
+  const drillPick = useZeroPick({
+    data,
+    activeId: activeId === 'drill-plain' ? drillPoint : activeId,
+    gridMm: grid,
+    base: 'drill',
+    onSet: (at) => void drillAt(at),
+  });
+  /** A hole at a point: a small contour of the tool's size, drilled at its centre. */
+  const drillAt = async (at: Pt) => {
+    if (!data) return;
+    const r = Math.max(groove / 2, 0.5);
+    const points = Array.from({ length: 24 }, (_, i): Pt => {
+      const a = (i / 24) * 2 * Math.PI;
+      return [Math.round((at[0] + r * Math.cos(a)) * 1000) / 1000, Math.round((at[1] + r * Math.sin(a)) * 1000) / 1000];
+    });
+    const index = data.shapes.length;
+    await edit({ copies: [...data.copies, { points }], modes: { [String(index)]: 'drill' } });
+    setSelection(new Set([index]));
+  };
   // Where a stamp lands is picked with the same point functions as the zero (Estlcam).
   const stampPick = useZeroPick({
     data,
@@ -269,6 +292,10 @@ export function CamWorkbench() {
         );
       case 'filter':
         return setFilter(t.id);
+      case 'point':
+        setDrillPoint(t.id);
+        setActiveId('drill-plain');
+        return;
       case 'apply':
         if (t.id === 'island') return island();
         if (t.mode) setModes([...selection], t.mode);
@@ -375,6 +402,7 @@ export function CamWorkbench() {
   const placeAt = (x: number, y: number, right = false) => {
     if (!data) return;
     if (!right && selection.size > 0 && stampPick.click(x, y)) return;
+    if (!right && drillPick.click(x, y)) return;
     if (draw.point(x, y, right)) return;
     if (right) return;
     if (textPick.click(x, y)) return;
@@ -456,6 +484,7 @@ export function CamWorkbench() {
     if (zero.mode) zero.reset();
     if (textPick.mode) textPick.reset();
     if (stampPick.mode) stampPick.reset();
+    if (drillPick.mode) drillPick.reset();
     if (activeId !== 'select') {
       setActiveId('select');
       setMainId('select');
@@ -532,6 +561,7 @@ export function CamWorkbench() {
     ...(showPath ? (['preview'] as const) : []),
     ...(showSide ? (['side'] as const) : []),
     ...(panel ? [panel] : []),
+    ...(activeId === 'drill-plain' ? [drillPoint] : []),
   ]);
   const workArea = model.workpiece
     ? { widthMm: model.workpiece.widthMm, depthMm: model.workpiece.depthMm }
@@ -776,7 +806,8 @@ export function CamWorkbench() {
         <CamCanvas
           data={data}
           groove={groove}
-          tool={active}
+          // Crossing and Circle centre take points, not circles.
+          tool={activeId === 'drill-plain' && drillPoint !== 'drill-auto' ? { ...active, kind: 'place' } : active}
           selected={selection}
           selectedLines={lineSelection}
           hover={hover}
@@ -801,6 +832,13 @@ export function CamWorkbench() {
             draw.cursor(at, mmPerPx);
             zero.cursor(at, mmPerPx);
             stampPick.cursor(at, mmPerPx);
+            drillPick.cursor(at, mmPerPx);
+            if (activeId === 'drill-plain' && drillPoint === 'drill-auto') {
+              const near =
+                !!at &&
+                !!contourAt(data.shapes, at, DRILL_PICK_PX * mmPerPx, (l) => circleOf(l) !== null);
+              if (near !== drillCircle) setDrillCircle(near);
+            }
             textPick.cursor(at, mmPerPx);
           }}
           onDrag={onDrag}
@@ -810,6 +848,7 @@ export function CamWorkbench() {
               {zero.overlay}
               {textPick.overlay}
               {stampPick.overlay}
+              {!(drillPoint === 'drill-auto' && drillCircle) && drillPick.overlay}
               {panel === 'mirror' && mirrorAxes}
               {tilePreview && panel === 'tile' && (
                 <g data-testid="cam-tile-preview" pointerEvents="none">

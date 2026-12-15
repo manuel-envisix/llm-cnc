@@ -30,16 +30,22 @@ export function distToLoop(p: Pt, loop: readonly Pt[]): number {
   return best;
 }
 
+/** Reach of Drill: circles are taken from this far away, in screen pixels (Estlcam). */
+export const DRILL_PICK_PX = 30;
+
 /** The contour whose line is nearest `p`, within `tolMm`; null when none is that close. */
 export function contourAt(
   shapes: readonly { index: number; loops: readonly (readonly Pt[])[] }[],
   p: Pt,
   tolMm: number,
+  /** Only loops it accepts are taken (Drill: circles). */
+  accept?: (loop: readonly Pt[]) => boolean,
 ): ContourHit | null {
   let hit: ContourHit | null = null;
   let best = tolMm;
   for (const s of shapes) {
     s.loops.forEach((loop, l) => {
+      if (accept && !accept(loop)) return;
       const [x0, y0, x1, y1] = bounds(loop);
       if (p[0] < x0 - best || p[0] > x1 + best || p[1] < y0 - best || p[1] > y1 + best) return;
       const d = distToLoop(p, loop);

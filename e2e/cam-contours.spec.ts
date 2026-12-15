@@ -93,7 +93,10 @@ test('Part gives the operation to the clicked contour only', async ({ page, requ
   expect((await shapes())[1]).toMatchObject({ mode: 'skip' });
 });
 
-test('Drill takes the nearest contour and marks the point it drills', async ({ page, request }) => {
+test('Drill takes circles from a distance, elsewhere the point under the pointer', async ({
+  page,
+  request,
+}) => {
   await act(request, 'set_workpiece', {
     widthMm: 200,
     depthMm: 150,
@@ -101,26 +104,56 @@ test('Drill takes the nearest contour and marks the point it drills', async ({ p
     material: 'MDF',
     spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
   });
-  const dxf = file(rect(0, 0, 60, 40), rect(25, 15, 35, 25));
+  const circle = ['0', 'CIRCLE', '8', '0', '10', '30', '20', '20', '40', '5'].join('\n');
+  const dxf = file(rect(0, 0, 60, 40), circle);
   expect((await act(request, 'stage_engraving_artwork', { name: 'Drill', dxf })).status).toBe(200);
   await act(request, 'update_artwork', { allModes: 'skip' });
+  const shapes = async () => (await act(request, 'get_artwork')).json.shapes as ArtworkShape[];
+  // Centre of the k-th added contour (a drill point is a small ring of the tool's size).
+  const pointAt = async (k: number) => {
+    const c = (await act(request, 'get_artwork')).json.copies[k] as { points: [number, number][] };
+    const n = c.points.length;
+    const r = (v: number) => Math.round((v / n) * 100) / 100 + 0;
+    return [r(c.points.reduce((a, q) => a + q[0], 0)), r(c.points.reduce((a, q) => a + q[1], 0))];
+  };
 
   await page.goto('/cam');
   await expect(page.getByTestId('cam-object')).toHaveCount(1, { timeout: 90_000 });
   await page.getByTestId('cam-tool-drill').click();
-  // 3 mm inside the hole, well away from its line: the hole is still taken, its centre marked.
+  // 3 mm inside the circle, well away from its line: the circle is taken, its centre marked.
   const p = await hover(page, 30, 18);
   await expect(page.getByTestId('cam-contour-pick')).toHaveAttribute('data-loop', '1');
   const dot = page.getByTestId('cam-drill-at');
   await expect(dot).toHaveAttribute('cx', '30');
   await expect(dot).toHaveAttribute('cy', '20');
   await page.mouse.click(p.x, p.y);
-  await expect
-    .poll(async () => ((await act(request, 'get_artwork')).json.shapes as ArtworkShape[]).length)
-    .toBe(2);
-  const shapes = (await act(request, 'get_artwork')).json.shapes as ArtworkShape[];
-  expect(shapes[1]).toMatchObject({ mode: 'drill' });
-  expect(shapes[0]).toMatchObject({ mode: 'skip' });
+  await expect.poll(async () => (await shapes()).length).toBe(2);
+  expect((await shapes())[1]).toMatchObject({ mode: 'drill' });
+  expect((await shapes())[0]).toMatchObject({ mode: 'skip' });
+
+  // Near a corner of the rectangle no circle is in reach: the hole snaps onto the corner.
+  await hover(page, 10, 45);
+  await expect(page.getByTestId('cam-contour-pick')).toHaveCount(0);
+  await expect(page.getByTestId('cam-drill-point')).toHaveAttribute('data-snapped', 'false');
+  const corner = await hover(page, 59.5, 40.5);
+  await expect(page.getByTestId('cam-drill-point')).toHaveAttribute('data-snapped', 'true');
+  await page.mouse.click(corner.x, corner.y);
+  await expect.poll(async () => (await shapes()).length).toBe(3);
+  expect((await shapes())[2]).toMatchObject({ mode: 'drill' });
+  // The first added contour is the circle, the second this drill point.
+  expect(await pointAt(1)).toEqual([60, 40]);
+
+  // Crossing: two lines, the hole where they meet.
+  await page.getByTestId('cam-tool-drill-intersect').click();
+  for (const [x, y] of [
+    [20, 0],
+    [0, 30],
+  ] as const) {
+    const q = await hover(page, x, y);
+    await page.mouse.click(q.x, q.y);
+  }
+  await expect.poll(async () => (await shapes()).length).toBe(4);
+  expect(await pointAt(2)).toEqual([0, 0]);
 });
 
 test('Island: the selected outer object becomes a pocket, the objects inside stay standing', async ({

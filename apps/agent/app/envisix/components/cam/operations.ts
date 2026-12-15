@@ -56,7 +56,9 @@ export type PaletteKind =
   | 'filter'
   | 'apply'
   | 'trace'
-  | 'stamp';
+  | 'stamp'
+  /** A point function of Drill (Automatic, Crossing, Circle centre). */
+  | 'point';
 
 export type PaletteId =
   // main column
@@ -94,6 +96,9 @@ export type PaletteId =
   | 'drill-plain'
   | 'drill-helix'
   | 'drill-thread'
+  | 'drill-auto'
+  | 'drill-intersect'
+  | 'drill-circle'
   // Zero flyout
   | 'zero-auto'
   | 'zero-intersect'
@@ -351,7 +356,7 @@ export const PALETTE: readonly PaletteTool[] = [
     id: 'drill-plain',
     label: 'Drill',
     estlcam: 'Bohren',
-    hint: 'Click contours to drill a hole at their centre.',
+    hint: 'Click a circle to drill its centre; elsewhere the hole goes to the point picked with the point functions next to it.',
     icon: CircleDot,
     kind: 'assign',
     mode: 'drill',
@@ -441,6 +446,34 @@ export const PALETTE: readonly PaletteTool[] = [
     hint: 'Click three points along a circle: a copy goes to its centre.',
     icon: CircleDot,
     kind: 'stamp',
+    column: 2,
+  }),
+  // Drill: where a hole goes when no circle is in reach, picked like the zero point (Estlcam).
+  fly('drill', {
+    id: 'drill-auto',
+    label: 'Automatic',
+    estlcam: 'Automatisch',
+    hint: 'A circle near the pointer is drilled at its centre; elsewhere the hole snaps to corners, line ends and the grid. Hold Ctrl to place it freely.',
+    icon: Magnet,
+    kind: 'point',
+    column: 2,
+  }),
+  fly('drill', {
+    id: 'drill-intersect',
+    label: 'Crossing',
+    estlcam: 'Schnittpunkt von 2 Linien',
+    hint: 'Click two straight lines: a hole is drilled where they cross, both extended.',
+    icon: X,
+    kind: 'point',
+    column: 2,
+  }),
+  fly('drill', {
+    id: 'drill-circle',
+    label: 'Circle centre',
+    estlcam: 'Kreismittelpunkt',
+    hint: 'Click three points along a circle: a hole is drilled at its centre.',
+    icon: CircleDot,
+    kind: 'point',
     column: 2,
   }),
   fly('drill', {
