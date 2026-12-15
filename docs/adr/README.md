@@ -17,5 +17,6 @@ records. Status is one of `proposed`, `accepted`, `superseded by ADR-xxxx`.
 | [0010](0010-probe-library-and-probing-engine.md) | Probe library and one probing engine for all probe types | proposed |
 | [0011](0011-workspace-inside-the-agent-native-app.md) | Workspace inside the Agent-Native app, machine server stays separate | proposed (after spike UI-00) |
 | [0012](0012-cam-objects-per-shape.md) | CAM page as an object workbench with per-object depth and tabs | accepted |
+| [0013](0013-estlcam-parity-by-replay.md) | Estlcam parity is checked by replaying Estlcam, and each row needs a test | accepted |
 
 New ADR: copy the structure of an existing one, use the next number, add it to this table.

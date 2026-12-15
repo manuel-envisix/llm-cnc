@@ -170,7 +170,8 @@ export interface ZeroMargin {
   centreLine?: boolean | undefined;
 }
 
-export const DEFAULT_TABS: TabSettings = { count: 3, widthMm: 6, heightMm: 3 };
+// No tabs until the operator places them, as in Estlcam (its tab length default is 3 mm).
+export const DEFAULT_TABS: TabSettings = { count: 0, widthMm: 6, heightMm: 3 };
 export const DEFAULT_OVERCUT_MM = 0.5;
 
 export type ToolGroup = 'vcarve' | 'through';

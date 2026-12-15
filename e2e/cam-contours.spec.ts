@@ -92,3 +92,92 @@ test('Part gives the operation to the clicked contour only', async ({ page, requ
   // The square beside it was not touched.
   expect((await shapes())[1]).toMatchObject({ mode: 'skip' });
 });
+
+test('Drill takes the nearest contour and marks the point it drills', async ({ page, request }) => {
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+    spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+  });
+  const dxf = file(rect(0, 0, 60, 40), rect(25, 15, 35, 25));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Drill', dxf })).status).toBe(200);
+  await act(request, 'update_artwork', { allModes: 'skip' });
+
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(1, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-drill').click();
+  // 3 mm inside the hole, well away from its line: the hole is still taken, its centre marked.
+  const p = await hover(page, 30, 18);
+  await expect(page.getByTestId('cam-contour-pick')).toHaveAttribute('data-loop', '1');
+  const dot = page.getByTestId('cam-drill-at');
+  await expect(dot).toHaveAttribute('cx', '30');
+  await expect(dot).toHaveAttribute('cy', '20');
+  await page.mouse.click(p.x, p.y);
+  await expect
+    .poll(async () => ((await act(request, 'get_artwork')).json.shapes as ArtworkShape[]).length)
+    .toBe(2);
+  const shapes = (await act(request, 'get_artwork')).json.shapes as ArtworkShape[];
+  expect(shapes[1]).toMatchObject({ mode: 'drill' });
+  expect(shapes[0]).toMatchObject({ mode: 'skip' });
+});
+
+test('Island: the selected outer object becomes a pocket, the objects inside stay standing', async ({
+  page,
+  request,
+}) => {
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+    spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+  });
+  const dxf = file(rect(0, 0, 60, 40), rect(15, 10, 45, 30));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Island', dxf })).status).toBe(200);
+  await act(request, 'update_artwork', { allModes: 'skip' });
+  const shapes = async () => (await act(request, 'get_artwork')).json.shapes as ArtworkShape[];
+
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(1, { timeout: 90_000 });
+  // Part on the outline, Cutout on the hole, as in the tutorial.
+  await page.getByTestId('cam-tool-part').click();
+  const outer = await hover(page, 30, 0.3);
+  await page.mouse.click(outer.x, outer.y);
+  await page.getByTestId('cam-tool-cutout').click();
+  const hole = await hover(page, 30, 10.3);
+  await page.mouse.click(hole.x, hole.y);
+  await expect.poll(async () => (await shapes()).length).toBe(2);
+
+  // Select only the outer object and press Island.
+  await page.getByTestId('cam-tool-select').click();
+  await hover(page, 30, 0.3);
+  await page.mouse.click(outer.x, outer.y);
+  await expect(page.locator('[data-testid="cam-object"][data-selected]')).toHaveCount(1);
+  await page.getByTestId('cam-tool-island').click();
+  await expect.poll(async () => (await shapes()).map((s) => s.mode)).toEqual(['pocket', 'island']);
+});
+
+test('Text: the start point snaps like the zero point', async ({ page, request }) => {
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+    spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+  });
+  const dxf = file(rect(0, 0, 60, 40));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Text', dxf })).status).toBe(200);
+
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(1, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-text').click();
+  await expect(page.getByTestId('cam-tool-text-auto')).toHaveAttribute('aria-pressed', 'true');
+  // Near the top right corner the start snaps onto it.
+  const p = await hover(page, 60.6, 39.4);
+  await expect(page.getByTestId('cam-zero-target')).toHaveAttribute('cx', '60');
+  await page.mouse.click(p.x, p.y);
+  // The text panel starts the text there.
+  await expect(page.getByText('X 60.0 Y 40.0')).toBeVisible();
+});

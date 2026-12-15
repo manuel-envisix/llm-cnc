@@ -65,3 +65,35 @@ function bounds(loop: readonly Pt[]): [number, number, number, number] {
   }
   return [x0, y0, x1, y1];
 }
+
+function inside(p: Pt, loop: readonly Pt[]): boolean {
+  let c = false;
+  for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+    const [xi, yi] = loop[i]!;
+    const [xj, yj] = loop[j]!;
+    if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+
+/**
+ * Estlcam's Island on a selection: each selected object that lies inside no other selected
+ * object becomes a pocket, and every object with an operation inside it becomes an island.
+ */
+export function islandPlan(
+  shapes: readonly { index: number; mode: string; loops: readonly (readonly Pt[])[] }[],
+  selected: readonly number[],
+): { pockets: number[]; islands: number[] } {
+  const byIndex = new Map(shapes.map((s) => [s.index, s]));
+  const within = (a: number, b: number) => {
+    const inner = byIndex.get(a)?.loops[0];
+    const outer = byIndex.get(b)?.loops[0];
+    return !!inner?.length && !!outer?.length && a !== b && inner.every((p) => inside(p, outer));
+  };
+  const pockets = selected.filter((i) => !selected.some((j) => within(i, j)));
+  const islands = shapes
+    .filter((s) => s.mode !== 'skip' && !pockets.includes(s.index))
+    .filter((s) => pockets.some((o) => within(s.index, o)))
+    .map((s) => s.index);
+  return { pockets, islands };
+}

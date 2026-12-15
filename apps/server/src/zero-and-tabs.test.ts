@@ -46,6 +46,8 @@ async function staged() {
 describe('tabs and the zero point of an artwork job', () => {
   it('reports every tab, evenly spaced, on the tool path around the part', async () => {
     const h = await staged();
+    expect((await h.act('get_artwork', {})).json.tabMarks ?? []).toHaveLength(0);
+    await h.act('update_artwork', { tabs: { count: 3 } });
     const art = (await h.act('get_artwork', { includeGeometry: true })).json;
     expect(art.shapes[0].mode).toBe('part');
     expect(art.tabMarks).toHaveLength(3);

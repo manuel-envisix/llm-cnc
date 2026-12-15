@@ -34,7 +34,8 @@ describe('DXF artwork: cutting parts out (Estlcam-style)', () => {
     expect(art.shapes).toHaveLength(9);
     expect(art.shapes.every((s: { mode: string }) => s.mode === 'part')).toBe(true);
     expect(art.depthRequired).toBe(false);
-    expect(art.tabs).toEqual({ count: 3, widthMm: 6, heightMm: 3 });
+    // No tabs until the operator places them, as in Estlcam.
+    expect(art.tabs).toEqual({ count: 0, widthMm: 6, heightMm: 3 });
 
     // No engraving depth needed: parts go through the stock (0.5 mm into the spoilboard).
     const job = await h.act('create_engraving_job', {});

@@ -39,6 +39,7 @@ describe('side view (Estlcam Seitenansicht)', () => {
     await h.act('update_artwork', {
       modes: { '0': 'pocket' },
       shapeSettings: { '0': { depthMm: 2 } },
+      tabs: { count: 3 },
     });
     const jobsBefore = (await h.act('list_jobs', {})).json;
 

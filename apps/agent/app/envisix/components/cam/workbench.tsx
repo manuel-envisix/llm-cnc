@@ -32,6 +32,7 @@ import { TextPanel } from '@/envisix/components/cam/text-panel';
 import { TransformPanel, type TransformTool } from '@/envisix/components/cam/transform-panel';
 import { useArtwork } from '@/envisix/components/cam/use-artwork';
 import { useZeroPick } from '@/envisix/components/cam/use-zero-pick';
+import { islandPlan } from '@/envisix/components/cam/contour-pick';
 import { ZeroControls } from '@/envisix/components/cam/zero-controls';
 import { movedLayout, snapDrag, snapPointsOf } from '@/envisix/components/cam/transform';
 
@@ -99,6 +100,14 @@ export function CamWorkbench() {
     gridMm: grid,
     onSet: (at) => void update({ origin: 'stock', stockAtMm: at }),
   });
+  // The start of a new text is picked with the same point functions (Estlcam).
+  const textPick = useZeroPick({
+    data,
+    activeId,
+    gridMm: grid,
+    base: 'text',
+    onSet: (at) => setTextAt(at),
+  });
   const zeroControls = (
     <ZeroControls
       busy={busy}
@@ -160,6 +169,20 @@ export function CamWorkbench() {
     if (change.length) void edit({ modes: Object.fromEntries(change.map((i) => [String(i), mode])) });
   };
 
+  /**
+   * Island as in Estlcam: the selected outer object becomes a pocket and every object inside it
+   * stays standing as an island.
+   */
+  const island = () => {
+    if (!data) return;
+    const { pockets, islands } = islandPlan(data.shapes, [...selection]);
+    const modes = {
+      ...Object.fromEntries(pockets.map((i) => [String(i), 'pocket' as Mode])),
+      ...Object.fromEntries(islands.map((i) => [String(i), 'island' as Mode])),
+    };
+    if (Object.keys(modes).length) void edit({ modes });
+  };
+
   const choose = (t: PaletteTool) => {
     setActiveId((cur) => (cur === t.id && t.kind === 'place' ? 'select' : t.id));
     if (t.place !== 'path') setMainId(mainOf(t));
@@ -177,6 +200,7 @@ export function CamWorkbench() {
       case 'filter':
         return setFilter(t.id);
       case 'apply':
+        if (t.id === 'island') return island();
         if (t.mode) setModes([...selection], t.mode);
         return;
     }
@@ -281,10 +305,7 @@ export function CamWorkbench() {
   const placeAt = (x: number, y: number, right = false) => {
     if (!data || draw.point(x, y, right)) return;
     if (right) return;
-    if (activeId === 'text') {
-      setTextAt([x, y]);
-      return;
-    }
+    if (textPick.click(x, y)) return;
     if (zero.click(x, y)) return;
     if (activeId === 'lead-in' && leadShape !== null) {
       // Second click: where the tool goes down.
@@ -361,6 +382,7 @@ export function CamWorkbench() {
     if (leadShape !== null) return setLeadShape(null);
     if (draw.cancel()) return;
     if (zero.mode) zero.reset();
+    if (textPick.mode) textPick.reset();
     if (activeId !== 'select') {
       setActiveId('select');
       setMainId('select');
@@ -604,12 +626,14 @@ export function CamWorkbench() {
           onCursor={(at, mmPerPx) => {
             draw.cursor(at, mmPerPx);
             zero.cursor(at, mmPerPx);
+            textPick.cursor(at, mmPerPx);
           }}
           onDrag={onDrag}
           overlay={
             <>
               {draw.overlay}
               {zero.overlay}
+              {textPick.overlay}
               {dragOverlay}
             </>
           }
@@ -761,7 +785,7 @@ export function CamWorkbench() {
               <PlaceShapes artwork={data} busy={busy} onChange={(c) => void update(c)} />
             </section>
           )}
-          {activeId === 'text' && data && (
+          {mainId === 'text' && data && (
             <TextPanel
               data={data}
               at={textAt}

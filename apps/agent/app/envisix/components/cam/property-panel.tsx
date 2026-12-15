@@ -348,7 +348,7 @@ function FieldRow({
 /** What the contour colours mean. */
 export function Legend() {
   const rows: [string, string, boolean?][] = [
-    [STATE_COLOUR.none, 'No operation', true],
+    [STATE_COLOUR.none, 'No operation', false],
     [STATE_COLOUR.missing, 'Depth missing'],
     [STATE_COLOUR.engrave, 'Engrave, pocket, carve, drill'],
     [STATE_COLOUR.through, 'Cut through'],

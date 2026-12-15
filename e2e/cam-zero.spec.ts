@@ -116,12 +116,15 @@ test('Zero tool: picked points move X0 Y0 and the work area; Center and Margin',
   // The tool stays active for the next pick, as in Estlcam.
   await expect(page.getByTestId('cam-tool-zero-auto')).toHaveAttribute('aria-pressed', 'true');
 
-  // Center: the toolpaths (3 mm tool, 3 mm outside the parts: -3..93 × -3..43) sit centred.
+  // Center: the toolpaths sit centred. A part's path runs one tool diameter outside its
+  // contour (the groove is a diameter wide), so the paths span -d..90+d × -d..40+d.
+  const d = (await act(request, 'get_artwork')).json.tool.diameterMm as number;
   await page.getByTestId('cam-zero-centre').click();
   await expect.poll(() => zeroOf(request)).toEqual([-55, -55]);
   // Margin "R5 F10": 5 mm to the right edge, 10 mm to the front edge.
   await page.getByTestId('cam-zero-margin').fill('R5 F10');
   await page.getByTestId('cam-zero-margin').press('Enter');
-  await expect.poll(() => zeroOf(request)).toEqual([93 + 5 - 200, -13]);
-  await expect.poll(() => areaCorner(page)).toEqual([-102, -13]);
+  const corner = [90 + d + 5 - 200, -d - 10];
+  await expect.poll(() => zeroOf(request)).toEqual(corner);
+  await expect.poll(() => areaCorner(page)).toEqual(corner);
 });

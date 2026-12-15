@@ -20,7 +20,7 @@ import { contourAt, type ContourHit } from '@/envisix/components/cam/contour-pic
  * still missing is yellow, engraving objects are blue, through cuts green, the selection red.
  */
 export const STATE_COLOUR = {
-  none: 'oklch(0.4 0.01 250)',
+  none: 'oklch(0.15 0 0)',
   missing: 'oklch(0.76 0.16 85)',
   engrave: 'oklch(0.52 0.17 255)',
   through: 'oklch(0.55 0.15 150)',
@@ -38,6 +38,9 @@ export function objectState(s: Shape): ObjectState {
 
 /** Pick distance of a contour line, in screen pixels. */
 const PICK_PX = 8;
+/** Drill and circular pocket reach further: Estlcam takes the nearest circle well away from it. */
+const DRILL_PICK_PX = 30;
+const drills = (tool: PaletteTool) => tool.mode === 'drill' || tool.mode === 'circle-pocket';
 
 const loopPath = (loop: [number, number][]) => `M${loop.map(([x, y]) => `${x},${y}`).join('L')}Z`;
 
@@ -138,7 +141,7 @@ export function CamCanvas({
   const picksContours = tool.kind === 'assign' && !!onContourClick && !placing;
   const [contour, setContour] = useState<ContourHit | null>(null);
   const pickContour = (at: [number, number] | null, mmPx: number) => {
-    const next = picksContours && at ? contourAt(data.shapes, at, PICK_PX * mmPx) : null;
+    const next = picksContours && at ? contourAt(data.shapes, at, (drills(tool) ? DRILL_PICK_PX : PICK_PX) * mmPx) : null;
     setContour((cur) =>
       cur?.shape === next?.shape && cur?.loop === next?.loop ? cur : next,
     );
@@ -268,7 +271,11 @@ export function CamCanvas({
   const click = (e: ReactMouseEvent<SVGSVGElement>) => {
     if (picksContours) {
       const at = toDrawing(e.currentTarget, e.clientX, e.clientY);
-      const hit = contourAt(data.shapes, at, PICK_PX * mmPerPx(e.currentTarget));
+      const hit = contourAt(
+        data.shapes,
+        at,
+        (drills(tool) ? DRILL_PICK_PX : PICK_PX) * mmPerPx(e.currentTarget),
+      );
       const shape = hit && data.shapes.find((s) => s.index === hit.shape);
       if (hit && shape) onContourClick!(shape, hit.loop, e.shiftKey || e.ctrlKey || e.metaKey);
       else onBackgroundClick();
@@ -387,7 +394,6 @@ export function CamCanvas({
                             ? STATE_COLOUR.missing
                             : STATE_COLOUR.engrave
                     }
-                    strokeDasharray={engraved ? undefined : '4 3'}
                     strokeWidth={engraved ? 1.5 : 1}
                     vectorEffect="non-scaling-stroke"
                   />
@@ -412,7 +418,15 @@ export function CamCanvas({
             contour &&
             (() => {
               const loop = data.shapes.find((sh) => sh.index === contour.shape)?.loops[contour.loop];
-              return loop ? (
+              if (!loop) return null;
+              const xs = loop.map((q) => q[0]);
+              const ys = loop.map((q) => q[1]);
+              const centre = [
+                (Math.min(...xs) + Math.max(...xs)) / 2,
+                (Math.min(...ys) + Math.max(...ys)) / 2,
+              ];
+              return (
+                <g pointerEvents="none">
                 <path
                   data-testid="cam-contour-pick"
                   data-shape={contour.shape}
@@ -423,9 +437,18 @@ export function CamCanvas({
                   strokeOpacity={0.8}
                   strokeWidth={4}
                   vectorEffect="non-scaling-stroke"
-                  pointerEvents="none"
                 />
-              ) : null;
+                {drills(tool) && (
+                  <circle
+                    data-testid="cam-drill-at"
+                    cx={centre[0]}
+                    cy={centre[1]}
+                    r={Math.max(groove / 2, 0.8)}
+                    fill="oklch(0.62 0.15 255)"
+                  />
+                )}
+                </g>
+              );
             })()}
           {/* Open lines take clicks above the shapes: engrave or leave out a line. */}
           {onLineClick &&
@@ -594,9 +617,6 @@ function ObjectPath({
         shape.loops.slice(1).map((loop, i) => (
           <path key={i} d={loopPath(loop)} fill={`url(#cam-hatch-${band})`} pointerEvents="none" />
         ))}
-      {band && shape.mode === 'cutout' && (
-        <path d={outer} fill={`url(#cam-hatch-${band})`} pointerEvents="none" />
-      )}
       {/* The groove the tool leaves, at its real width. */}
       {band && (shape.mode === 'outline' || through) && (
         <path
@@ -637,7 +657,6 @@ function ObjectPath({
         fill="none"
         stroke={colour}
         strokeWidth={selected ? 2.5 : state === 'none' ? 1 : 1.6}
-        strokeDasharray={state === 'none' && !selected ? '4 3' : undefined}
         vectorEffect="non-scaling-stroke"
         pointerEvents="none"
       />

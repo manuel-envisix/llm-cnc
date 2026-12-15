@@ -1,6 +1,5 @@
 import {
   Anchor,
-  Circle,
   CircleDot,
   Cog,
   Crosshair,
@@ -86,7 +85,6 @@ export type PaletteId =
   // operation flyouts
   | 'part-auto'
   | 'part-manual'
-  | 'part-open'
   | 'cutout-auto'
   | 'cutout-manual'
   | 'engrave-auto'
@@ -100,6 +98,9 @@ export type PaletteId =
   | 'zero-auto'
   | 'zero-intersect'
   | 'zero-circle'
+  | 'text-auto'
+  | 'text-intersect'
+  | 'text-circle'
   // path edits (selection panel)
   | 'tabs'
   | 'start'
@@ -340,15 +341,6 @@ export const PALETTE: readonly PaletteTool[] = [
   ),
 
   ...autoManual('part', 'part', 'parts'),
-  fly('part', {
-    id: 'part-open',
-    label: 'Open holes',
-    estlcam: 'Teil',
-    hint: 'Click contours: parts whose holes are only cut along their edge, the waste falls out.',
-    icon: Circle,
-    kind: 'assign',
-    mode: 'part-open',
-  }),
   ...autoManual('cutout', 'cutout', 'cutouts'),
   ...autoManual('engrave', 'outline', 'engravings'),
   ...autoManual('carve', 'vcarve', 'V-carvings'),
@@ -391,6 +383,31 @@ export const PALETTE: readonly PaletteTool[] = [
     label: 'Circle centre',
     estlcam: 'Kreismittelpunkt',
     hint: 'Click three points along a circle: X0 Y0 goes to its centre.',
+    icon: CircleDot,
+    kind: 'place',
+  }),
+  // Text: where it starts, picked like the zero point (Estlcam).
+  fly('text', {
+    id: 'text-auto',
+    label: 'Automatic',
+    estlcam: 'Automatisch',
+    hint: 'Click where the text starts. It snaps to corners, line ends, circle centres and the grid; hold Ctrl to place it freely. An open line can carry the text instead.',
+    icon: Magnet,
+    kind: 'place',
+  }),
+  fly('text', {
+    id: 'text-intersect',
+    label: 'Crossing',
+    estlcam: 'Schnittpunkt von 2 Linien',
+    hint: 'Click two straight lines: the text starts where they cross, both extended.',
+    icon: X,
+    kind: 'place',
+  }),
+  fly('text', {
+    id: 'text-circle',
+    label: 'Circle centre',
+    estlcam: 'Kreismittelpunkt',
+    hint: 'Click three points along a circle: the text starts at its centre.',
     icon: CircleDot,
     kind: 'place',
   }),
@@ -453,7 +470,7 @@ export const PALETTE: readonly PaletteTool[] = [
     id: 'island',
     label: 'Island',
     estlcam: 'Insel',
-    hint: 'The selected contours stay standing inside the pocket around them; they are not cut.',
+    hint: 'Select the outer object: it becomes a pocket, and the objects inside it stay standing as islands.',
     icon: Layers,
     hotkey: 'I',
     kind: 'apply',

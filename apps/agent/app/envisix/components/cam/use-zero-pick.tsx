@@ -20,12 +20,13 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 
 type ZeroMode = 'auto' | 'intersect' | 'circle';
 
-const modeOf = (id: PaletteId): ZeroMode | null =>
-  id === 'zero-intersect'
+/** The point function of a tool with Estlcam's point column (Zero, Text): `<base>-auto` and so on. */
+const modeOf = (id: PaletteId, base: 'zero' | 'text'): ZeroMode | null =>
+  id === `${base}-intersect`
     ? 'intersect'
-    : id === 'zero-circle'
+    : id === `${base}-circle`
       ? 'circle'
-      : id === 'zero-auto' || id === 'zero'
+      : id === `${base}-auto` || id === base
         ? 'auto'
         : null;
 
@@ -39,13 +40,16 @@ export function useZeroPick({
   activeId,
   gridMm,
   onSet,
+  base = 'zero',
 }: {
   data: Artwork | null;
   activeId: PaletteId;
   gridMm: number;
   onSet(at: Pt): void;
+  /** Which tool's point column this serves; Text picks its start point the same way. */
+  base?: 'zero' | 'text';
 }) {
-  const mode = modeOf(activeId);
+  const mode = modeOf(activeId, base);
   const [cursor, setCursor] = useState<Pt | null>(null);
   const [mmPerPx, setMmPerPx] = useState(0.1);
   const [free, setFree] = useState(false);

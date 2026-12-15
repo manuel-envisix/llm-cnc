@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { contourAt, type Pt } from './contour-pick';
+import { contourAt, islandPlan, type Pt } from './contour-pick';
 
 const rect = (x0: number, y0: number, x1: number, y1: number): Pt[] => [
   [x0, y0],
@@ -29,5 +29,23 @@ describe('contourAt (Estlcam Auto picking)', () => {
     const close = [{ index: 0, loops: [rect(0, 0, 10, 10), rect(1, 1, 9, 9)] }];
     expect(contourAt(close, [0.7, 5], 1)).toEqual({ shape: 0, loop: 1 });
     expect(contourAt(close, [0.3, 5], 1)).toEqual({ shape: 0, loop: 0 });
+  });
+});
+
+describe('islandPlan (Estlcam Island)', () => {
+  const objects = [
+    { index: 0, mode: 'part', loops: [rect(0, 0, 60, 40)] },
+    { index: 1, mode: 'cutout', loops: [rect(15, 10, 45, 30)] },
+    { index: 2, mode: 'skip', loops: [rect(2, 2, 6, 6)] },
+    { index: 3, mode: 'part', loops: [rect(80, 0, 110, 30)] },
+  ];
+  it('makes the selected outer object a pocket and the objects inside it islands', () => {
+    expect(islandPlan(objects, [0])).toEqual({ pockets: [0], islands: [1] });
+  });
+  it('gives the same result with the inner object selected as well', () => {
+    expect(islandPlan(objects, [0, 1])).toEqual({ pockets: [0], islands: [1] });
+  });
+  it('leaves contours without an operation and objects outside alone', () => {
+    expect(islandPlan(objects, [3])).toEqual({ pockets: [3], islands: [] });
   });
 });
