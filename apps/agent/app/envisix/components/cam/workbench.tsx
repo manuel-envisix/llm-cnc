@@ -71,6 +71,8 @@ export function CamWorkbench() {
   const arrange = panel === 'arrange';
   const [jobOpen, setJobOpen] = useState(false);
   const [textAt, setTextAt] = useState<[number, number] | null>(null);
+  /** Tile panel: moves of the copies, drawn in blue until they are made (Estlcam). */
+  const [tilePreview, setTilePreview] = useState<[number, number][] | null>(null);
   const [grid, setGrid] = useState(0);
   /** The selection being dragged with Move open (Estlcam Schieben): move so far and snap target. */
   const [drag, setDrag] = useState<{ delta: Pt; at: Pt | null } | null>(null);
@@ -634,6 +636,27 @@ export function CamWorkbench() {
               {draw.overlay}
               {zero.overlay}
               {textPick.overlay}
+              {tilePreview && panel === 'tile' && (
+                <g data-testid="cam-tile-preview" pointerEvents="none">
+                  {tilePreview.flatMap(([dx, dy], c) =>
+                    data.shapes
+                      .filter((sh) => selection.has(sh.index))
+                      .map((sh) => (
+                        <path
+                          key={`${c}-${sh.index}`}
+                          d={sh.loops
+                            .map((l) => `M${l.map(([x, y]) => `${x + dx},${y + dy}`).join('L')}Z`)
+                            .join('')}
+                          fill="none"
+                          stroke="oklch(0.6 0.15 255)"
+                          strokeWidth={Math.max(groove, 0.5)}
+                          strokeOpacity={0.6}
+                          strokeLinejoin="round"
+                        />
+                      )),
+                  )}
+                </g>
+              )}
               {dragOverlay}
             </>
           }
@@ -808,6 +831,8 @@ export function CamWorkbench() {
               onChange={edit}
               onSelect={(indexes) => setSelection(new Set(indexes))}
               onClose={() => setPanel(null)}
+              groove={groove}
+              onPreview={setTilePreview}
             />
           )}
           {selected.length > 0 ? (

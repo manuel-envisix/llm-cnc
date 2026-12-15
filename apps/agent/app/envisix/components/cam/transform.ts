@@ -151,11 +151,9 @@ export function tileCopies(
   shapeCount: number,
   columns: number,
   rows: number,
-  gapMm: number,
+  stepX: number,
+  stepY: number,
 ): { copies: AddedShape[]; layout: Record<string, Placement>; added: number[] } | null {
-  const b = boundsOf(shapes);
-  const stepX = b[2] - b[0] + gapMm;
-  const stepY = b[3] - b[1] + gapMm;
   const cells = columns * rows - 1;
   if (cells <= 0 || copies.length + cells * shapes.length > MAX_COPIES) return null;
   const originals = shapeCount - copies.length;
@@ -180,6 +178,25 @@ export function tileCopies(
     }
   }
   return { copies: nextCopies, layout: nextLayout, added };
+}
+
+/**
+ * Estlcam's default tile spacing: the drawing plus one tool diameter on each side plus 1 mm, so
+ * neighbouring copies share no groove. Measured in the Estlcam lab with a 3 mm tool: 33 mm became
+ * 40 mm.
+ */
+export function tilePitch(shapes: readonly Placed[], grooveMm: number): [number, number] {
+  const b = boundsOf(shapes);
+  return [r2(b[2] - b[0] + 2 * grooveMm + 1), r2(b[3] - b[1] + 2 * grooveMm + 1)];
+}
+
+/** Moves of every cell but the first, for the preview of a tile. */
+export function tileCells(columns: number, rows: number, stepX: number, stepY: number): Pt[] {
+  const out: Pt[] = [];
+  for (let row = 0; row < rows; row++)
+    for (let col = 0; col < columns; col++)
+      if (row || col) out.push([r2(col * stepX), r2(row * stepY)]);
+  return out;
 }
 
 /** Centre and corners of a box: the points of a dragged selection that snap. */

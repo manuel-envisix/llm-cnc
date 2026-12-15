@@ -58,6 +58,21 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | Text styles: outer shape, inner shape, pocket outside or inside, engraving, carve outside or inside, frame | engraving only | differs | – |
 | Bold, italic, left, centre, right, justified | italic and alignment | not replayed yet | – |
 
+## Select flyout: Tile
+
+| Behaviour in Estlcam | Envisix | Status | Test |
+|---|---|---|---|
+| Count and spacing to the right and upwards; the spacing starts at the drawing plus a tool diameter on each side plus 1 mm (33 mm became 40 mm with a 3 mm tool) | the same | same | `e2e/cam-contours.spec.ts`, `transform.test.ts` |
+| The copies show in blue before OK | the same | same | `e2e/cam-contours.spec.ts` |
+| A circular tile mode, "Machine one by one" and "Group" | grid only | differs | – |
+
+## Defaults of a new object
+
+| Behaviour in Estlcam | Envisix | Status | Test |
+|---|---|---|---|
+| Cutting depth "Ask": the depth is asked for when the program is saved | parts go through the stock; other objects need a depth before a job | differs on purpose: a through cut is known from the workpiece, so Envisix does not ask | – |
+| Tab length 3 mm, tab height "Full" (as high as the material) | 6 mm long, 3 mm high | differs: the CAM cannot leave a tab of full height yet | – |
+
 ## Zero
 
 | Behaviour in Estlcam | Envisix | Status | Test |
@@ -71,7 +86,7 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 
 ## Not replayed yet
 
-Select and its filters, Move, Mirror, Scale, Tile, Stamp, Preview, Start point, Lead-in point,
+Select and its filters, Move, Mirror, Scale, Stamp, Preview, Start point, Lead-in point,
 the property panel fields, the tool table, the edit panel (grid, work
 area, copy, paste, delete, group) and undo. Estlcam's Part flyout holds only Auto and Manual;
 the Envisix entry "Open holes" was removed from the palette, since Part on the outline and Hole

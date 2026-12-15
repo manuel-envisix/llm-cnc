@@ -214,3 +214,39 @@ test('Tabs: a dot follows the path of the selected part and a click leaves a tab
   await page.mouse.click(p.x, p.y);
   await expect(page.getByTestId('tab-mark')).toHaveCount(1);
 });
+
+test('Tile: spaced by the toolpath width plus 1 mm, previewed before the copies are made', async ({
+  page,
+  request,
+}) => {
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+    spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+  });
+  const dxf = file(rect(0, 0, 40, 20));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Tile', dxf })).status).toBe(200);
+  await act(request, 'update_artwork', { allModes: 'part' });
+  const d = (await act(request, 'get_artwork')).json.tool.diameterMm as number;
+
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(1, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-select').click();
+  const edge = await hover(page, 20, 0.3);
+  await page.mouse.click(edge.x, edge.y);
+  await page.getByTestId('cam-tool-tile').click();
+  // Estlcam: the drawing plus a tool diameter on each side plus 1 mm.
+  await expect(page.getByLabel('Spacing in X (mm)')).toHaveValue(String(40 + 2 * d + 1));
+  await expect(page.getByLabel('Spacing in Y (mm)')).toHaveValue(String(20 + 2 * d + 1));
+  await expect(page.getByTestId('cam-tile-preview').locator('path')).toHaveCount(1);
+  await page.getByLabel('Copies in Y').fill('2');
+  await page.getByLabel('Copies in Y').press('Enter');
+  await expect(page.getByTestId('cam-tile-preview').locator('path')).toHaveCount(3);
+  await page
+    .getByRole('region', { name: 'Tile (Kacheln)' })
+    .getByRole('button', { name: 'Tile' })
+    .click();
+  await expect(page.getByTestId('cam-object')).toHaveCount(4);
+});

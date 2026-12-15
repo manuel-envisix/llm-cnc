@@ -5,7 +5,9 @@ import {
   snapDrag,
   scaleLayout,
   stampPlacement,
+  tileCells,
   tileCopies,
+  tilePitch,
   type Placed,
   type Placement,
   type Pt,
@@ -84,12 +86,19 @@ describe('transforms of the selection', () => {
 
   it('tiles the selection in columns and rows', () => {
     const s: Placed = { index: 0, bounds: [0, 0, 10, 20] };
-    const t = tileCopies([s], {}, [], 1, 3, 2, 5)!;
+    const t = tileCopies([s], {}, [], 1, 3, 2, 15, 25)!;
     expect(t.copies).toEqual([0, 0, 0, 0, 0]);
     expect(t.added).toEqual([1, 2, 3, 4, 5]);
     expect(t.layout['2']).toMatchObject({ dxMm: 30, dyMm: 0 });
     expect(t.layout['5']).toMatchObject({ dxMm: 30, dyMm: 25 });
-    expect(tileCopies([s], {}, [], 1, 11, 10, 5)).toBeNull();
+    expect(tileCopies([s], {}, [], 1, 11, 10, 15, 25)).toBeNull();
+    // Estlcam's default spacing: the drawing plus a tool diameter on each side plus 1 mm.
+    expect(tilePitch([s], 3)).toEqual([17, 27]);
+    expect(tileCells(2, 2, 16, 26)).toEqual([
+      [16, 0],
+      [0, 26],
+      [16, 26],
+    ]);
   });
 });
 

@@ -1,9 +1,17 @@
 import { FlipHorizontal2, FlipVertical2, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Artwork } from '@/envisix/components/artwork/model';
 import { Button } from '@/envisix/components/ui/button';
 import { NumberField } from '@/envisix/components/cam/number-field';
-import { mirrorLayout, scaleLayout, tileCopies, MAX_COPIES } from '@/envisix/components/cam/transform';
+import {
+  mirrorLayout,
+  scaleLayout,
+  tileCells,
+  tileCopies,
+  tilePitch,
+  MAX_COPIES,
+  type Pt,
+} from '@/envisix/components/cam/transform';
 import { cn } from '@/envisix/lib/utils';
 
 export type TransformTool = 'mirror' | 'scale' | 'tile';
@@ -24,6 +32,8 @@ export function TransformPanel({
   onChange,
   onSelect,
   onClose,
+  groove = 0,
+  onPreview,
 }: {
   tool: TransformTool;
   data: Artwork;
@@ -33,18 +43,33 @@ export function TransformPanel({
   onChange(change: Record<string, unknown>): Promise<void>;
   onSelect(indexes: number[]): void;
   onClose(): void;
+  /** Tool diameter in mm: Tile spaces copies by the width of their toolpaths (Estlcam). */
+  groove?: number;
+  /** Tile: the moves of the copies while the panel is open, drawn as a preview; null = none. */
+  onPreview?(cells: Pt[] | null): void;
 }) {
   const [percent, setPercent] = useState(100);
   const [columns, setColumns] = useState(2);
   const [rows, setRows] = useState(1);
-  const [gap, setGap] = useState(5);
+  /** Spacing between copies in X and Y; null = the width of the toolpaths (Estlcam). */
+  const [pitch, setPitch] = useState<[number | null, number | null]>([null, null]);
   // New copies have no geometry until the page fetches it again after the update.
   const shapes = data.shapes.filter((s) => selection.has(s.index) && s.bounds);
   const loading = shapes.length < [...selection].filter((i) => data.shapes[i]).length;
   const none = shapes.length === 0;
+  const auto = none ? ([0, 0] as const) : tilePitch(shapes, groove);
+  const stepX = pitch[0] ?? auto[0];
+  const stepY = pitch[1] ?? auto[1];
   const tile = none
     ? null
-    : tileCopies(shapes, data.layout, data.copies, data.shapes.length, columns, rows, gap);
+    : tileCopies(shapes, data.layout, data.copies, data.shapes.length, columns, rows, stepX, stepY);
+  const preview = tool === 'tile' && !none ? tileCells(columns, rows, stepX, stepY) : null;
+  const previewKey = JSON.stringify(preview);
+  useEffect(() => {
+    onPreview?.(preview);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewKey]);
+  useEffect(() => () => onPreview?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const wait = busy || loading;
   return (
@@ -102,31 +127,41 @@ export function TransformPanel({
       )}
       {tool === 'tile' && (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-muted-foreground">Columns</span>
+          <span className="text-muted-foreground" title="Copies to the right">
+            → X
+          </span>
           <NumberField
-            aria-label="Columns"
+            aria-label="Copies in X"
             value={columns}
             integer
             min={1}
             onCommit={(v) => setColumns(Math.max(1, Math.round(v ?? 1)))}
             className="h-6 w-12 bg-white"
           />
-          <span className="text-muted-foreground">Rows</span>
           <NumberField
-            aria-label="Rows"
+            aria-label="Spacing in X (mm)"
+            value={stepX}
+            min={0}
+            onCommit={(v) => setPitch(([, y]) => [v ?? null, y])}
+            className="h-6 w-16 bg-white"
+          />
+          <span className="text-muted-foreground" title="Copies upwards">
+            ↑ Y
+          </span>
+          <NumberField
+            aria-label="Copies in Y"
             value={rows}
             integer
             min={1}
             onCommit={(v) => setRows(Math.max(1, Math.round(v ?? 1)))}
             className="h-6 w-12 bg-white"
           />
-          <span className="text-muted-foreground">Gap</span>
           <NumberField
-            aria-label="Gap (mm)"
-            value={gap}
+            aria-label="Spacing in Y (mm)"
+            value={stepY}
             min={0}
-            onCommit={(v) => setGap(v ?? 0)}
-            className="h-6 w-14 bg-white"
+            onCommit={(v) => setPitch(([x]) => [x, v ?? null])}
+            className="h-6 w-16 bg-white"
           />
           <span className="text-muted-foreground">mm</span>
           <Button
