@@ -200,11 +200,6 @@ export function CamWorkbench() {
   const clickObject = (shape: Shape, additive: boolean) => {
     if (!data) return;
     if (!additive) setLineSelection(new Set());
-    if (active.kind === 'assign' && active.mode) {
-      setModes([shape.index], active.mode);
-      selectOne(shape.index, additive);
-      return;
-    }
     if (filter === 'filter-layer' && shape.layer !== null) {
       const layer = data.shapes.filter((s) => s.layer === shape.layer).map((s) => s.index);
       setSelection((cur) => new Set([...(additive ? cur : []), ...layer]));
@@ -213,24 +208,41 @@ export function CamWorkbench() {
     selectOne(shape.index, additive);
   };
 
-  /** A hole clicked with an operation: that contour becomes an object of its own. */
-  const clickHole = (shape: Shape, loop: number) => {
+  /**
+   * A contour clicked with an operation tool. Estlcam gives the operation to that one contour:
+   * the outer outline alone (its holes stay as they are) or one hole, which becomes an object of
+   * its own. A V-carve takes the whole area of the shape, holes included.
+   */
+  const clickContour = (shape: Shape, loop: number, additive: boolean) => {
     if (!data || active.kind !== 'assign' || !active.mode) return;
+    const mode = active.mode;
+    if (!additive) setLineSelection(new Set());
+    if (loop === 0) {
+      const outerOnly = mode !== 'vcarve' && shape.loops.length > 1 && shape.cutsHoles !== false;
+      if (shape.mode !== mode || outerOnly) {
+        void edit({
+          modes: { [String(shape.index)]: mode },
+          ...(outerOnly ? { shapeSettings: { [String(shape.index)]: { holes: false } } } : {}),
+        });
+      }
+      selectOne(shape.index, additive);
+      return;
+    }
     const originals = data.shapes.length - data.copies.length;
     const k = data.copies.findIndex(
       (c) => typeof c === 'object' && 'shape' in c && c.shape === shape.index && c.loop === loop,
     );
     if (k >= 0) {
-      setModes([originals + k], active.mode);
-      selectOne(originals + k, false);
+      setModes([originals + k], mode);
+      selectOne(originals + k, additive);
       return;
     }
     const index = data.shapes.length;
     void edit({
       copies: [...data.copies, { shape: shape.index, loop }],
-      modes: { [String(index)]: active.mode },
+      modes: { [String(index)]: mode },
     });
-    selectOne(index, false);
+    selectOne(index, additive);
   };
 
   /** The tabs of a part as points: placed ones, else the calculated ones (first edit). */
@@ -577,7 +589,7 @@ export function CamWorkbench() {
           editTabs={activeId === 'tabs'}
           onHover={setHover}
           onObjectClick={clickObject}
-          onHoleClick={clickHole}
+          onContourClick={clickContour}
           onLineClick={clickLine}
           onBackgroundClick={() => {
             if (active.kind !== 'select') return;

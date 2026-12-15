@@ -1,0 +1,94 @@
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+
+// Operation tools work per contour, replayed from Estlcam 12 in the Estlcam lab
+// (scripts/estlcam-lab): the line nearest the pointer lights up alone, the pointer inside the
+// material picks nothing, and a click gives the operation to that one contour. The outer outline
+// of an O keeps its hole uncut; a click on the hole makes the hole an object of its own.
+const SERVER = 'http://127.0.0.1:4100';
+
+async function act(request: APIRequestContext, name: string, body: object = {}) {
+  const r = await request.post(`${SERVER}/api/actions/${name}`, { data: body });
+  return { status: r.status(), json: await r.json() };
+}
+
+const rect = (x0: number, y0: number, x1: number, y1: number) =>
+  ['0', 'LWPOLYLINE', '8', '0', '90', '4', '70', '1']
+    .concat(
+      [
+        [x0, y0],
+        [x1, y0],
+        [x1, y1],
+        [x0, y1],
+      ].flatMap(([px, py]) => ['10', String(px), '20', String(py)]),
+    )
+    .join('\n');
+const file = (...entities: string[]) =>
+  ['0', 'SECTION', '2', 'ENTITIES', ...entities, '0', 'ENDSEC', '0', 'EOF'].join('\n');
+
+const toScreen = (page: Page, x: number, y: number) =>
+  page.getByTestId('cam-work-area').evaluate(
+    (el, [px, py]) => {
+      const p = new DOMPoint(px, py).matrixTransform((el as SVGGElement).getScreenCTM()!);
+      return { x: p.x, y: p.y };
+    },
+    [x, y] as const,
+  );
+
+async function hover(page: Page, x: number, y: number) {
+  const p = await toScreen(page, x, y);
+  await page.mouse.move(p.x + 5, p.y + 5);
+  await page.mouse.move(p.x, p.y, { steps: 3 });
+  return p;
+}
+
+interface ArtworkShape {
+  index: number;
+  mode: string;
+  cutsHoles?: boolean;
+}
+
+test('Part gives the operation to the clicked contour only', async ({ page, request }) => {
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+    spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+  });
+  // An O (60 × 40 with a 30 × 20 hole) and a square beside it.
+  const dxf = file(rect(0, 0, 60, 40), rect(15, 10, 45, 30), rect(80, 0, 110, 30));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Contours', dxf })).status).toBe(
+    200,
+  );
+  await act(request, 'update_artwork', { allModes: 'skip' });
+  const shapes = async () => (await act(request, 'get_artwork')).json.shapes as ArtworkShape[];
+
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(2, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-part').click();
+  const pick = page.getByTestId('cam-contour-pick');
+
+  // Inside the material nothing lights up; near a line only that contour does.
+  await hover(page, 5, 5);
+  await expect(pick).toHaveCount(0);
+  await hover(page, 30, 10.3);
+  await expect(pick).toHaveAttribute('data-loop', '1');
+  const outer = await hover(page, 30, 0.3);
+  await expect(pick).toHaveAttribute('data-shape', '0');
+  await expect(pick).toHaveAttribute('data-loop', '0');
+
+  // The outer outline gets Part; its hole stays uncut.
+  await page.mouse.click(outer.x, outer.y);
+  await expect
+    .poll(async () => (await shapes()).find((s) => s.index === 0))
+    .toMatchObject({ mode: 'part', cutsHoles: false });
+
+  // A click on the hole makes it an object of its own with Part, cut along its outside as in
+  // Estlcam.
+  const hole = await hover(page, 30, 10.3);
+  await page.mouse.click(hole.x, hole.y);
+  await expect.poll(async () => (await shapes()).length).toBe(3);
+  expect((await shapes())[2]).toMatchObject({ mode: 'part' });
+  // The square beside it was not touched.
+  expect((await shapes())[1]).toMatchObject({ mode: 'skip' });
+});

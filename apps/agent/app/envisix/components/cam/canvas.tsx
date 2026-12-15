@@ -13,6 +13,7 @@ import { fmt } from '@/envisix/components/artwork/cutting-controls';
 import { ToolpathLayer } from '@/envisix/components/artwork/toolpath-view';
 import { useZoomPan } from '@/envisix/components/artwork/zoom';
 import type { PaletteTool } from '@/envisix/components/cam/operations';
+import { contourAt, type ContourHit } from '@/envisix/components/cam/contour-pick';
 
 /**
  * Colour meaning as in Estlcam: a contour without operation is dark, an object whose depth is
@@ -35,6 +36,9 @@ export function objectState(s: Shape): ObjectState {
   return THROUGH.includes(s.mode) ? 'through' : 'engrave';
 }
 
+/** Pick distance of a contour line, in screen pixels. */
+const PICK_PX = 8;
+
 const loopPath = (loop: [number, number][]) => `M${loop.map(([x, y]) => `${x},${y}`).join('L')}Z`;
 
 export function CamCanvas({
@@ -47,7 +51,7 @@ export function CamCanvas({
   toolpath,
   onHover,
   onObjectClick,
-  onHoleClick,
+  onContourClick,
   onLineClick,
   onBackgroundClick,
   onPoint,
@@ -71,10 +75,11 @@ export function CamCanvas({
   onHover(index: number | null): void;
   onObjectClick(shape: Shape, additive: boolean): void;
   /**
-   * Click inside a hole of a shape with an operation tool: Estlcam works per contour, so the hole
-   * becomes an object of its own (`loop` 1 and up).
+   * Click on a contour line with an operation tool. Estlcam works per contour: `loop` 0 is the
+   * outer outline of the shape, 1 and up its holes. The pointer must be near the line; a click
+   * inside the material picks nothing.
    */
-  onHoleClick?(shape: Shape, loop: number): void;
+  onContourClick?(shape: Shape, loop: number, additive: boolean): void;
   /** Click on an open line (Select: engrave or leave it out; Engrave: engrave it). */
   /** A click on an open line; `additive` with Shift or Ctrl. */
   onLineClick?(line: number, additive: boolean): void;
@@ -129,7 +134,15 @@ export function CamCanvas({
 
   /** The selection box: start and current point, in SVG user units. */
   const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
-  const [holeHover, setHoleHover] = useState<string | null>(null);
+  /** Operation tools pick single contours by their line (Estlcam Auto). */
+  const picksContours = tool.kind === 'assign' && !!onContourClick && !placing;
+  const [contour, setContour] = useState<ContourHit | null>(null);
+  const pickContour = (at: [number, number] | null, mmPx: number) => {
+    const next = picksContours && at ? contourAt(data.shapes, at, PICK_PX * mmPx) : null;
+    setContour((cur) =>
+      cur?.shape === next?.shape && cur?.loop === next?.loop ? cur : next,
+    );
+  };
   const boxStart = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(
     null,
   );
@@ -176,7 +189,9 @@ export function CamCanvas({
     },
     onPointerMove: (e: ReactPointerEvent<SVGSVGElement>) => {
       zoom.handlers.onPointerMove(e);
-      if (onCursor) onCursor(toDrawing(e.currentTarget, e.clientX, e.clientY), mmPerPx(e.currentTarget));
+      const at = toDrawing(e.currentTarget, e.clientX, e.clientY);
+      if (onCursor) onCursor(at, mmPerPx(e.currentTarget));
+      pickContour(at, mmPerPx(e.currentTarget));
       const d = dragStart.current;
       if (d && onDrag) {
         if (!d.moved && Math.hypot(e.clientX - d.cx, e.clientY - d.cy) < 4) return;
@@ -235,6 +250,7 @@ export function CamCanvas({
     },
     onPointerLeave: (e: ReactPointerEvent<SVGSVGElement>) => {
       onCursor?.(null, mmPerPx(e.currentTarget));
+      pickContour(null, 1);
       zoom.handlers.onPointerLeave();
     },
     onContextMenu: zoom.handlers.onContextMenu,
@@ -250,6 +266,14 @@ export function CamCanvas({
   };
 
   const click = (e: ReactMouseEvent<SVGSVGElement>) => {
+    if (picksContours) {
+      const at = toDrawing(e.currentTarget, e.clientX, e.clientY);
+      const hit = contourAt(data.shapes, at, PICK_PX * mmPerPx(e.currentTarget));
+      const shape = hit && data.shapes.find((s) => s.index === hit.shape);
+      if (hit && shape) onContourClick!(shape, hit.loop, e.shiftKey || e.ctrlKey || e.metaKey);
+      else onBackgroundClick();
+      return;
+    }
     if (placing) {
       const [x, y] = toDrawing(e.currentTarget, e.clientX, e.clientY);
       onPoint(x, y);
@@ -371,48 +395,38 @@ export function CamCanvas({
               })}
             </g>
           )}
-          {/* Holes under the shapes: a click with an operation cuts that hole on its own. */}
-          {tool.kind === 'assign' &&
-            onHoleClick &&
-            !placing &&
-            data.shapes.flatMap((s) =>
-              s.loops.slice(1).map((loop, h) => {
-                const key = `${s.index}-${h + 1}`;
-                return (
-                  <path
-                    key={`hole-${key}`}
-                    data-testid="cam-hole"
-                    d={loopPath(loop)}
-                    fill="transparent"
-                    stroke={holeHover === key ? STATE_COLOUR.pick : 'none'}
-                    strokeOpacity={0.6}
-                    strokeWidth={6}
-                    vectorEffect="non-scaling-stroke"
-                    className="cursor-pointer"
-                    onMouseEnter={() => setHoleHover(key)}
-                    onMouseLeave={() => setHoleHover((k) => (k === key ? null : k))}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onHoleClick(s, h + 1);
-                    }}
-                  >
-                    <title>{`${s.label}, hole ${h + 1}: click to cut this contour on its own`}</title>
-                  </path>
-                );
-              }),
-            )}
           {data.shapes.map((s) => (
             <ObjectPath
               key={s.index}
               shape={s}
               groove={groove}
               selected={selected.has(s.index)}
-              picking={hover === s.index && (tool.kind === 'assign' || tool.kind === 'select')}
-              clickable={!placing}
+              picking={hover === s.index && tool.kind === 'select'}
+              clickable={!placing && !picksContours}
               onClick={(additive) => onObjectClick(s, additive)}
               onHover={(on) => onHover(on ? s.index : null)}
             />
           ))}
+          {/* The contour under the pointer, alone: it takes the operation on a click. */}
+          {picksContours &&
+            contour &&
+            (() => {
+              const loop = data.shapes.find((sh) => sh.index === contour.shape)?.loops[contour.loop];
+              return loop ? (
+                <path
+                  data-testid="cam-contour-pick"
+                  data-shape={contour.shape}
+                  data-loop={contour.loop}
+                  d={loopPath(loop)}
+                  fill="none"
+                  stroke={STATE_COLOUR.pick}
+                  strokeOpacity={0.8}
+                  strokeWidth={4}
+                  vectorEffect="non-scaling-stroke"
+                  pointerEvents="none"
+                />
+              ) : null;
+            })()}
           {/* Open lines take clicks above the shapes: engrave or leave out a line. */}
           {onLineClick &&
             !placing &&
