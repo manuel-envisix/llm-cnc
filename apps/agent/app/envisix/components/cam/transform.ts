@@ -263,3 +263,30 @@ export function movedLayout(
   }
   return out;
 }
+
+/** Each shape turned by `turnDeg` about the centre of the selection (Move: rotation). */
+export function turnLayout(
+  shapes: readonly Placed[],
+  layout: Readonly<Record<string, Placement>>,
+  turnDeg: number,
+): Record<string, Placement> {
+  const c = centreOf(shapes);
+  return Object.fromEntries(
+    shapes.map((s) => {
+      const p = layout[String(s.index)] ?? NEUTRAL;
+      return [String(s.index), stampPlacement(s, p, c, c, turnDeg, false)];
+    }),
+  );
+}
+
+/**
+ * The angle a corner handle turns the selection by when dragged by `delta`: from the centre
+ * `c` to the corner, then to the corner moved by `delta`. With `stepDeg` the angle is rounded
+ * to that step (Align to grid: 15°).
+ */
+export function dragTurnDeg(c: Pt, corner: Pt, delta: Pt, stepDeg = 0): number {
+  const a0 = Math.atan2(corner[1] - c[1], corner[0] - c[0]);
+  const a1 = Math.atan2(corner[1] + delta[1] - c[1], corner[0] + delta[0] - c[0]);
+  const deg = normDeg(((a1 - a0) * 180) / Math.PI);
+  return stepDeg > 0 ? normDeg(Math.round(deg / stepDeg) * stepDeg) : deg;
+}

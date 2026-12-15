@@ -5,7 +5,6 @@ import { api } from '@/envisix/lib/api';
 import { cn } from '@/envisix/lib/utils';
 import { useStore } from '@/envisix/state/store';
 import { MODE_LABEL, THROUGH, type Mode, type Shape } from '@/envisix/components/artwork/model';
-import { PlaceShapes } from '@/envisix/components/artwork/cutting-controls';
 import { SideViewPanel, allSegments, useSideView } from './side-view';
 import { useImageOpen } from '@/envisix/components/artwork/use-image-open';
 import { CamCanvas } from '@/envisix/components/cam/canvas';
@@ -35,7 +34,14 @@ import { useZeroPick } from '@/envisix/components/cam/use-zero-pick';
 import { islandPlan } from '@/envisix/components/cam/contour-pick';
 import { mirrorLayout } from '@/envisix/components/cam/transform';
 import { ZeroControls } from '@/envisix/components/cam/zero-controls';
-import { movedLayout, snapDrag, snapPointsOf } from '@/envisix/components/cam/transform';
+import {
+  dragTurnDeg,
+  movedLayout,
+  snapDrag,
+  snapPointsOf,
+  turnLayout,
+} from '@/envisix/components/cam/transform';
+import { MovePanel } from '@/envisix/components/cam/move-panel';
 
 type Pt = [number, number];
 const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -76,7 +82,9 @@ export function CamWorkbench() {
   const [tilePreview, setTilePreview] = useState<[number, number][] | null>(null);
   const [grid, setGrid] = useState(0);
   /** The selection being dragged with Move open (Estlcam Schieben): move so far and snap target. */
-  const [drag, setDrag] = useState<{ delta: Pt; at: Pt | null } | null>(null);
+  const [drag, setDrag] = useState<{ delta: Pt; at: Pt | null; turnDeg?: number } | null>(null);
+  // Move: steps of the grid (1 mm without one) and turns in 15° steps, as Estlcam's checkbox.
+  const [alignGrid, setAlignGrid] = useState(true);
   /** Lead-in point (Estlcam two clicks): the shape whose start was clicked, waiting for the plunge point. */
   const [leadShape, setLeadShape] = useState<number | null>(null);
   useEffect(() => setLeadShape(null), [activeId]);
@@ -85,11 +93,20 @@ export function CamWorkbench() {
   const toolpath = useMemo(() => allSegments(side.view), [side.view]);
   const warned = data?.shapes.filter((s) => s.warning) ?? [];
   const active = toolById(activeId);
+  // Where a stamp lands is picked with the same point functions as the zero (Estlcam).
+  const stampPick = useZeroPick({
+    data,
+    activeId,
+    gridMm: grid,
+    base: 'stamp',
+    onSet: (at) => draw.stamp(at),
+  });
   const draw = useDrawTools({
     data,
     tool: active,
     selection,
     gridMm: grid,
+    stampTarget: stampPick.target,
     onCommit: async (change, select) => {
       await edit(change);
       if (select) setSelection(new Set(select));
@@ -162,7 +179,10 @@ export function CamWorkbench() {
     }
     if (!data.shapes.some((s) => THROUGH.includes(s.mode))) d.tabs = 'Make a part or cutout first.';
     if (selection.size === 0) d.pocket = 'Select contours first.';
-    if (selection.size === 0) d.stamp = 'Select objects first.';
+    if (selection.size === 0) {
+      for (const id of ['stamp', 'stamp-auto', 'stamp-intersect', 'stamp-circle'] as const)
+        d[id] = 'Select objects first.';
+    }
     return d;
   }, [data, vbit, selection.size]);
 
@@ -353,7 +373,9 @@ export function CamWorkbench() {
 
   /** A click with Tabs, Start point or Zero point. */
   const placeAt = (x: number, y: number, right = false) => {
-    if (!data || draw.point(x, y, right)) return;
+    if (!data) return;
+    if (!right && selection.size > 0 && stampPick.click(x, y)) return;
+    if (draw.point(x, y, right)) return;
     if (right) return;
     if (textPick.click(x, y)) return;
     if (zero.click(x, y)) return;
@@ -433,6 +455,7 @@ export function CamWorkbench() {
     if (draw.cancel()) return;
     if (zero.mode) zero.reset();
     if (textPick.mode) textPick.reset();
+    if (stampPick.mode) stampPick.reset();
     if (activeId !== 'select') {
       setActiveId('select');
       setMainId('select');
@@ -539,9 +562,33 @@ export function CamWorkbench() {
         [Infinity, Infinity, -Infinity, -Infinity],
       )
     : null;
+  const dragCentre: Pt | null = dragBox
+    ? [(dragBox[0] + dragBox[2]) / 2, (dragBox[1] + dragBox[3]) / 2]
+    : null;
+  const dragCorners: Pt[] = dragBox
+    ? [
+        [dragBox[0], dragBox[1]],
+        [dragBox[2], dragBox[1]],
+        [dragBox[2], dragBox[3]],
+        [dragBox[0], dragBox[3]],
+      ]
+    : [];
+  // Estlcam: the cross and the objects move, a border moves along one axis only, a corner
+  // circle turns about the centre.
   const onDrag =
-    arrange && dragBox && !busy
-      ? (raw: [number, number], done: boolean, mmPerPx: number) => {
+    arrange && dragBox && dragCentre && !busy
+      ? (raw: [number, number], done: boolean, mmPerPx: number, handle: string) => {
+          if (handle.startsWith('turn-')) {
+            const corner = dragCorners[Number(handle.slice(5))] ?? dragCorners[0]!;
+            const turnDeg = dragTurnDeg(dragCentre, corner, raw, alignGrid ? 15 : 0);
+            if (!done) return setDrag({ delta: [0, 0], at: null, turnDeg });
+            setDrag(null);
+            if (turnDeg === 0) return;
+            void edit({ layout: turnLayout(dragged, data.layout, turnDeg) });
+            return;
+          }
+          const along: Pt =
+            handle === 'x' ? [raw[0], 0] : handle === 'y' ? [0, raw[1]] : [raw[0], raw[1]];
           const targets: Pt[] = [
             ...(areaRect
               ? snapPointsOf([areaRect.x, areaRect.y, areaRect.x + areaRect.w, areaRect.y + areaRect.h])
@@ -550,20 +597,97 @@ export function CamWorkbench() {
               .filter((s) => !selection.has(s.index) && s.loops[0])
               .flatMap((s) => snapPointsOf(s.bounds)),
           ];
-          const next = snapDrag(dragBox, raw, targets, 10 * mmPerPx, grid);
+          const step = alignGrid ? grid || 1 : 0;
+          const snapped = snapDrag(dragBox, along, targets, 10 * mmPerPx, step);
+          const next =
+            handle === 'x'
+              ? { delta: [snapped.delta[0], 0] as Pt, at: null }
+              : handle === 'y'
+                ? { delta: [0, snapped.delta[1]] as Pt, at: null }
+                : snapped;
           if (!done) return setDrag(next);
           setDrag(null);
           if (next.delta[0] === 0 && next.delta[1] === 0) return;
           void edit({ layout: movedLayout(selection, data.layout, next.delta) });
         }
       : undefined;
+  /** A drawing point as the drag preview shows it: moved, or turned about the centre. */
+  const dragged2 = (x: number, y: number): Pt => {
+    if (!drag) return [x, y];
+    if (drag.turnDeg && dragCentre) {
+      const a = (drag.turnDeg * Math.PI) / 180;
+      const u = x - dragCentre[0];
+      const v = y - dragCentre[1];
+      return [
+        dragCentre[0] + u * Math.cos(a) - v * Math.sin(a),
+        dragCentre[1] + u * Math.sin(a) + v * Math.cos(a),
+      ];
+    }
+    return [x + drag.delta[0], y + drag.delta[1]];
+  };
+  // The green frame around the selection while Move is open: borders, centre cross, corners.
+  const moveFrame = arrange && dragBox && dragCentre && !drag && (() => {
+    const [x0, y0, x1, y1] = dragBox;
+    const k = Math.max(data.widthMm, data.heightMm, 50) / 120;
+    const green = 'oklch(0.62 0.19 145)';
+    const border = (id: 'x' | 'y', d: string, title: string) => (
+      <g key={d}>
+        <path d={d} stroke={green} strokeWidth={1.5} strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
+        <path
+          d={d}
+          data-move-handle={id}
+          stroke="transparent"
+          strokeWidth={10}
+          vectorEffect="non-scaling-stroke"
+          className={id === 'x' ? 'cursor-ew-resize' : 'cursor-ns-resize'}
+        >
+          <title>{title}</title>
+        </path>
+      </g>
+    );
+    return (
+      <g data-testid="cam-move-frame" fill="none">
+        {border('y', `M${x0},${y0}L${x1},${y0}`, 'Drag to move along Y')}
+        {border('y', `M${x0},${y1}L${x1},${y1}`, 'Drag to move along Y')}
+        {border('x', `M${x0},${y0}L${x0},${y1}`, 'Drag to move along X')}
+        {border('x', `M${x1},${y0}L${x1},${y1}`, 'Drag to move along X')}
+        <g data-move-handle="move" data-testid="cam-move-centre" className="cursor-move">
+          <circle cx={dragCentre[0]} cy={dragCentre[1]} r={2 * k} fill="transparent" />
+          <path
+            d={`M${dragCentre[0] - 2 * k},${dragCentre[1]}h${4 * k}M${dragCentre[0]},${dragCentre[1] - 2 * k}v${4 * k}`}
+            stroke={green}
+            strokeWidth={2}
+            vectorEffect="non-scaling-stroke"
+          />
+          <title>Drag to move</title>
+        </g>
+        {dragCorners.map(([x, y], i) => (
+          <circle
+            key={i}
+            cx={x}
+            cy={y}
+            r={1.2 * k}
+            fill="white"
+            stroke={green}
+            strokeWidth={1.5}
+            vectorEffect="non-scaling-stroke"
+            data-move-handle={`turn-${i}`}
+            data-testid="cam-move-turn"
+            className="cursor-grab"
+          >
+            <title>Drag to turn</title>
+          </circle>
+        ))}
+      </g>
+    );
+  })();
   const dragOverlay = drag && (
     <g data-testid="cam-drag-preview" pointerEvents="none">
       {dragged.map((s) =>
         s.loops.map((loop, k) => (
           <path
             key={`${s.index}-${k}`}
-            d={`M${loop.map(([x, y]) => `${x + drag.delta[0]},${y + drag.delta[1]}`).join('L')}Z`}
+            d={`M${loop.map(([x, y]) => dragged2(x, y).join(',')).join('L')}Z`}
             fill="none"
             stroke="oklch(0.52 0.17 255)"
             strokeWidth={1.5}
@@ -676,6 +800,7 @@ export function CamWorkbench() {
           onCursor={(at, mmPerPx) => {
             draw.cursor(at, mmPerPx);
             zero.cursor(at, mmPerPx);
+            stampPick.cursor(at, mmPerPx);
             textPick.cursor(at, mmPerPx);
           }}
           onDrag={onDrag}
@@ -684,6 +809,7 @@ export function CamWorkbench() {
               {draw.overlay}
               {zero.overlay}
               {textPick.overlay}
+              {stampPick.overlay}
               {panel === 'mirror' && mirrorAxes}
               {tilePreview && panel === 'tile' && (
                 <g data-testid="cam-tile-preview" pointerEvents="none">
@@ -706,6 +832,7 @@ export function CamWorkbench() {
                   )}
                 </g>
               )}
+              {moveFrame}
               {dragOverlay}
             </>
           }
@@ -841,21 +968,16 @@ export function CamWorkbench() {
             />
           )}
           {arrange && (
-            <section className={cn(CARD, 'w-[30rem] p-2')} aria-label="Move, turn, copy">
-              <div className="mb-1 flex items-center">
-                <h3 className="flex-1 text-xs font-semibold">Move, turn, copy (Schieben)</h3>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-6 px-1"
-                  onClick={() => setPanel(null)}
-                  aria-label="Close"
-                >
-                  <X className="size-3.5" />
-                </Button>
-              </div>
-              <PlaceShapes artwork={data} busy={busy} onChange={(c) => void update(c)} />
-            </section>
+            <MovePanel
+              className={cn(CARD, 'w-[30rem]')}
+              count={dragged.length}
+              busy={busy}
+              alignGrid={alignGrid}
+              onAlignGrid={setAlignGrid}
+              onMove={(delta) => void edit({ layout: movedLayout(selection, data.layout, delta) })}
+              onTurn={(deg) => void edit({ layout: turnLayout(dragged, data.layout, deg) })}
+              onClose={() => setPanel(null)}
+            />
           )}
           {mainId === 'text' && data && (
             <TextPanel

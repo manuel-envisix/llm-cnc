@@ -74,6 +74,18 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | The copies show in blue before OK | the same | same | `e2e/cam-contours.spec.ts` |
 | A circular tile mode, "Machine one by one" and "Group" | grid only | differs | – |
 
+## Select flyout: Move and Stamp
+
+| Behaviour in Estlcam | Envisix | Status | Test |
+| --- | --- | --- | --- |
+| Move shows X, Y and rotation fields; a typed value moves or turns the selection by that much | the same; the fields go back to 0 after Enter | same | `e2e/cam-contours.spec.ts` |
+| A dotted green frame around the selection: the centre cross moves, a border moves along one axis, a corner circle turns about the centre | the same | same | `e2e/cam-contours.spec.ts`, `transform.test.ts` |
+| Align to grid (on at the start): grid steps, 1 mm without a grid, turns in 15° steps | the same | same | `e2e/cam-contours.spec.ts` |
+| Dragged objects snap onto the centre marks and corners of other objects | the same | same | `e2e/cam-estlcam.spec.ts` |
+| Next to Move: the selection filters (object, drawing, layer, file) | the filters sit next to the whole Select flyout | same | – |
+| Stamp puts a copy at each click; the angle field turns every further copy by that much | the same, with a Mirror option | same | – |
+| Stamp has the point column of Zero; the copy's centre snaps to drawing points, its dot red when free and blue when snapped | the same | same | `e2e/cam-contours.spec.ts` |
+
 ## Defaults of a new object
 
 | Behaviour in Estlcam | Envisix | Status | Test |
@@ -94,7 +106,7 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 
 ## Not replayed yet
 
-Select and its filters, Move, Stamp, Preview, Start point, Lead-in point,
+Select and its filters, Preview, Start point, Lead-in point,
 the property panel fields, the tool table, the edit panel (grid, work
 area, copy, paste, delete, group) and undo. Estlcam's Part flyout holds only Auto and Manual;
 the Envisix entry "Open holes" was removed from the palette, since Part on the outline and Hole

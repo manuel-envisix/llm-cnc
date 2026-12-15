@@ -284,3 +284,97 @@ test('Flip on its green axis, Resize by width', async ({ page, request }) => {
   await expect.poll(async () => (await layout())?.scale).toBe(2);
   await expect(page.getByLabel('Height (mm)', { exact: true })).toHaveValue('40');
 });
+
+test('Move: typed values and the green frame, as in Estlcam', async ({ page, request }) => {
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+    spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+  });
+  const dxf = file(rect(0, 0, 40, 20), rect(60, 0, 80, 20));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Move', dxf })).status).toBe(200);
+  await act(request, 'update_artwork', { allModes: 'part' });
+  const layout = async () => (await act(request, 'get_artwork')).json.layout?.['0'];
+
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(2, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-select').click();
+  const edge = await hover(page, 20, 0.3);
+  await page.mouse.click(edge.x, edge.y);
+  await page.getByTestId('cam-tool-arrange').click();
+  const panel = page.getByRole('region', { name: 'Move, turn, copy' });
+  await expect(panel.getByLabel('Align to grid')).toBeChecked();
+  await expect(page.getByTestId('cam-move-frame')).toBeVisible();
+
+  // X and Y move the selection by the typed amount; the field goes back to 0.
+  await panel.getByLabel('Move X (mm)').fill('10');
+  await panel.getByLabel('Move X (mm)').press('Enter');
+  await expect.poll(layout).toMatchObject({ dxMm: 10, dyMm: 0 });
+  await expect(panel.getByLabel('Move X (mm)')).toHaveValue('0');
+  await panel.getByLabel('Move Y (mm)').fill('-5');
+  await panel.getByLabel('Move Y (mm)').press('Enter');
+  await expect.poll(layout).toMatchObject({ dxMm: 10, dyMm: -5 });
+
+  // A border moves along one axis only: the top border dragged up and to the side.
+  const top = await toScreen(page, 30, 15);
+  const to = await toScreen(page, 38, 25);
+  await page.mouse.move(top.x, top.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(layout).toMatchObject({ dxMm: 10, dyMm: 5 });
+
+  // A corner circle turns about the centre (30, 15) of the frame 10..50 × 5..25, in 15° steps.
+  const corner = await toScreen(page, 50, 25);
+  const turned = await toScreen(page, 30 + 22 * Math.cos(1.25), 15 + 22 * Math.sin(1.25));
+  await page.mouse.move(corner.x, corner.y);
+  await page.mouse.down();
+  await page.mouse.move(turned.x, turned.y, { steps: 6 });
+  await page.mouse.up();
+  // From 26.6° (atan 10/20) to 71.6°: 45°.
+  await expect.poll(async () => (await layout())?.rotateDeg).toBe(45);
+  // A typed turn adds to it.
+  await panel.getByLabel('Turn (degrees)').fill('-45');
+  await panel.getByLabel('Turn (degrees)').press('Enter');
+  await expect.poll(async () => (await layout())?.rotateDeg).toBe(0);
+});
+
+test('Stamp: the copy snaps onto drawing points, red when free and blue when snapped', async ({
+  page,
+  request,
+}) => {
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+    spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+  });
+  const dxf = file(rect(0, 0, 20, 20), rect(60, 0, 100, 40));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Stamp', dxf })).status).toBe(200);
+  await act(request, 'update_artwork', { allModes: 'part' });
+
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(2, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-select').click();
+  const edge = await hover(page, 10, 0.3);
+  await page.mouse.click(edge.x, edge.y);
+  await page.getByTestId('cam-tool-stamp').click();
+  // The point column replaces the selection filters.
+  await expect(page.getByTestId('cam-tool-stamp-intersect')).toBeVisible();
+  await expect(page.getByTestId('cam-tool-filter-layer')).toHaveCount(0);
+
+  await hover(page, 40, 70);
+  await expect(page.getByTestId('cam-stamp-at')).toHaveAttribute('data-snapped', 'false');
+  // Near the corner (100, 40) of the big square: the copy's centre goes onto it.
+  const near = await hover(page, 99.3, 40.6);
+  await expect(page.getByTestId('cam-stamp-at')).toHaveAttribute('data-snapped', 'true');
+  await page.mouse.click(near.x, near.y);
+  await expect(page.getByTestId('cam-object')).toHaveCount(3);
+  // The square's centre (10, 10) moved to (100, 40).
+  await expect
+    .poll(async () => (await act(request, 'get_artwork')).json.layout?.['2'])
+    .toMatchObject({ dxMm: 90, dyMm: 30 });
+});

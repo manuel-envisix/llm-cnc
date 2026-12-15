@@ -101,6 +101,9 @@ export type PaletteId =
   | 'text-auto'
   | 'text-intersect'
   | 'text-circle'
+  | 'stamp-auto'
+  | 'stamp-intersect'
+  | 'stamp-circle'
   // path edits (selection panel)
   | 'tabs'
   | 'start'
@@ -322,7 +325,7 @@ export const PALETTE: readonly PaletteTool[] = [
     id: 'stamp',
     label: 'Stamp',
     estlcam: 'Stempeln',
-    hint: 'Select objects, then click in the drawing: every click puts a copy there, centred on the pointer, turned by the stamp angle and mirrored when Mirror is set.',
+    hint: 'Select objects, then click in the drawing: every click puts a copy there, its centre snapped to the nearest corner, line end or circle centre (Ctrl: free), turned by the stamp angle and mirrored when Mirror is set.',
     icon: Stamp,
     kind: 'stamp',
   }),
@@ -410,6 +413,35 @@ export const PALETTE: readonly PaletteTool[] = [
     hint: 'Click three points along a circle: the text starts at its centre.',
     icon: CircleDot,
     kind: 'place',
+  }),
+  // Stamp: where the copy lands, picked like the zero point (Estlcam). Shown next to the Select
+  // flyout in place of the selection filters while Stamp is active.
+  fly('select', {
+    id: 'stamp-auto',
+    label: 'Automatic',
+    estlcam: 'Automatisch',
+    hint: 'Click where the copy goes: its centre snaps to corners, line ends, circle centres and the grid; hold Ctrl to place it freely.',
+    icon: Magnet,
+    kind: 'stamp',
+    column: 2,
+  }),
+  fly('select', {
+    id: 'stamp-intersect',
+    label: 'Crossing',
+    estlcam: 'Schnittpunkt von 2 Linien',
+    hint: 'Click two straight lines: a copy goes where they cross, both extended.',
+    icon: X,
+    kind: 'stamp',
+    column: 2,
+  }),
+  fly('select', {
+    id: 'stamp-circle',
+    label: 'Circle centre',
+    estlcam: 'Kreismittelpunkt',
+    hint: 'Click three points along a circle: a copy goes to its centre.',
+    icon: CircleDot,
+    kind: 'stamp',
+    column: 2,
   }),
   fly('drill', {
     id: 'drill-thread',

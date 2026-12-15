@@ -8,6 +8,8 @@ import {
   tileCells,
   tileCopies,
   tilePitch,
+  turnLayout,
+  dragTurnDeg,
   type Placed,
   type Placement,
   type Pt,
@@ -82,6 +84,24 @@ describe('transforms of the selection', () => {
     const copy = stampPlacement(s, p, pivot, [100, 50], 90, true);
     // Mirrored, the tip sits at (10, 0) relative (−5, −5); turned 90°: (5, −5).
     close(apply(tip, pivot, copy), [105, 45]);
+  });
+
+  it('turns about the centre of the selection', () => {
+    const p: Placement = { dxMm: 5, dyMm: 0, rotateDeg: 0 };
+    const s = placed(p);
+    const c: Pt = [(s.bounds[0] + s.bounds[2]) / 2, (s.bounds[1] + s.bounds[3]) / 2];
+    const before = apply(tip, pivot, p);
+    const next = turnLayout([s], { '0': p }, 90)['0']!;
+    // 90° counter-clockwise about the centre: (x, y) → (−y, x) relative to it.
+    close(apply(tip, pivot, next), [c[0] - (before[1] - c[1]), c[1] + (before[0] - c[0])]);
+    expect(next.rotateDeg).toBe(90);
+  });
+
+  it('turns by the angle a corner handle is dragged, in 15° steps when aligned', () => {
+    // A corner at (10, 0) from the centre dragged up by 10: 45°.
+    expect(dragTurnDeg([0, 0], [10, 0], [0, 10])).toBeCloseTo(45, 6);
+    expect(dragTurnDeg([0, 0], [10, 0], [0, 2], 15)).toBe(15);
+    expect(dragTurnDeg([0, 0], [10, 0], [0, -1], 15)).toBe(0);
   });
 
   it('tiles the selection in columns and rows', () => {

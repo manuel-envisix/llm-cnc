@@ -115,7 +115,13 @@ export function CamCanvas({
    * Set while selected objects can be dragged (Move panel open): the move so far in drawing mm,
    * `done` on release. A press on a selected object starts it.
    */
-  onDrag?: ((delta: [number, number], done: boolean, mmPerPx: number) => void) | undefined;
+  /**
+   * Dragging the selection or one of its handles (`data-move-handle` on an overlay element):
+   * `handle` is that attribute, or `move` for the selected objects themselves.
+   */
+  onDrag?:
+    | ((delta: [number, number], done: boolean, mmPerPx: number, handle: string) => void)
+    | undefined;
   /** Drawn over the objects in drawing coordinates (Y up): manual contour, stamp preview. */
   overlay?: ReactNode;
 }) {
@@ -165,7 +171,13 @@ export function CamCanvas({
     null,
   );
   const swallowClick = useRef(false);
-  const dragStart = useRef<{ at: [number, number]; cx: number; cy: number; moved: boolean } | null>(
+  const dragStart = useRef<{
+    at: [number, number];
+    cx: number;
+    cy: number;
+    moved: boolean;
+    handle: string;
+  } | null>(
     null,
   );
   const rightDown = useRef<{ cx: number; cy: number } | null>(null);
@@ -188,16 +200,17 @@ export function CamCanvas({
       zoom.handlers.onPointerDown(e);
       swallowClick.current = false;
       rightDown.current = e.button === 2 ? { cx: e.clientX, cy: e.clientY } : null;
-      if (
-        onDrag &&
-        e.button === 0 &&
-        (e.target as Element).closest('[data-testid="cam-object"][data-selected]')
-      ) {
+      const target = e.target as Element;
+      const handle =
+        target.closest('[data-move-handle]')?.getAttribute('data-move-handle') ??
+        (target.closest('[data-testid="cam-object"][data-selected]') ? 'move' : null);
+      if (onDrag && e.button === 0 && handle) {
         dragStart.current = {
           at: toDrawing(e.currentTarget, e.clientX, e.clientY),
           cx: e.clientX,
           cy: e.clientY,
           moved: false,
+          handle,
         };
         return;
       }
@@ -217,7 +230,7 @@ export function CamCanvas({
         if (!d.moved) e.currentTarget.setPointerCapture(e.pointerId);
         d.moved = true;
         const [x, y] = toDrawing(e.currentTarget, e.clientX, e.clientY);
-        onDrag([x - d.at[0], y - d.at[1]], false, mmPerPx(e.currentTarget));
+        onDrag([x - d.at[0], y - d.at[1]], false, mmPerPx(e.currentTarget), d.handle);
         return;
       }
       const s = boxStart.current;
@@ -242,7 +255,7 @@ export function CamCanvas({
       if (d?.moved && onDrag) {
         const [x, y] = toDrawing(e.currentTarget, e.clientX, e.clientY);
         swallowClick.current = true;
-        onDrag([x - d.at[0], y - d.at[1]], true, mmPerPx(e.currentTarget));
+        onDrag([x - d.at[0], y - d.at[1]], true, mmPerPx(e.currentTarget), d.handle);
         return;
       }
       const s = boxStart.current;

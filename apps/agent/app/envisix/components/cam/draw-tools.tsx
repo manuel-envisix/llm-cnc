@@ -46,6 +46,7 @@ export function useDrawTools({
   tool,
   selection,
   gridMm = 0,
+  stampTarget = null,
   onCommit,
 }: {
   data: Artwork | null;
@@ -53,6 +54,11 @@ export function useDrawTools({
   selection: ReadonlySet<number>;
   /** Grid spacing set by the operator; manual contours snap to it (0: no grid snapping). */
   gridMm?: number;
+  /**
+   * Where the stamp lands, from the point column (Automatic snaps it): the preview follows it
+   * and the reference dot is blue when it snapped, red when free (Estlcam). Null: the pointer.
+   */
+  stampTarget?: { at: Pt; kind: 'point' | 'grid' | 'free' } | null;
   /** Saves the added shapes and selects `select` (null: the selection stays). */
   onCommit(change: DrawChange, select: number[] | null): Promise<void>;
 }) {
@@ -196,6 +202,8 @@ export function useDrawTools({
     }
     return false;
   };
+  /** A stamp at a point picked by the point column. */
+  const stamp = (at: Pt) => void stampClick(at);
 
   const overlay = (
     <g data-testid="cam-draw-overlay">
@@ -249,7 +257,7 @@ export function useDrawTools({
           data-testid="cam-grid-snap"
         />
       )}
-      {stamping && stampSource && cursor && (
+      {stamping && stampSource && (stampTarget?.at ?? cursor) && (
         <g data-testid="cam-stamp-preview">
           {stampSource.shapes.map((s) =>
             s.loops.map((loop, k) => (
@@ -257,7 +265,13 @@ export function useDrawTools({
                 key={`${s.index}-${k}`}
                 d={pathOf(
                   loop.map((q) =>
-                    stampPoint(q, cursor, stampSource.centre, stampTurn, stampMirror),
+                    stampPoint(
+                      q,
+                      (stampTarget?.at ?? cursor)!,
+                      stampSource.centre,
+                      stampTurn,
+                      stampMirror,
+                    ),
                   ),
                   true,
                 )}
@@ -268,6 +282,17 @@ export function useDrawTools({
               />
             )),
           )}
+          <circle
+            cx={(stampTarget?.at ?? cursor)![0]}
+            cy={(stampTarget?.at ?? cursor)![1]}
+            r={5 * mmPerPx}
+            fill={stampTarget && stampTarget.kind !== 'free' ? 'oklch(0.6 0.15 255)' : 'oklch(0.58 0.22 27)'}
+            stroke="white"
+            strokeWidth={1}
+            vectorEffect="non-scaling-stroke"
+            data-testid="cam-stamp-at"
+            data-snapped={stampTarget && stampTarget.kind !== 'free' ? 'true' : 'false'}
+          />
         </g>
       )}
     </g>
@@ -320,6 +345,7 @@ export function useDrawTools({
     overlay,
     status,
     stampPanel,
+    stamp,
     /** Pointer position from the canvas. */
     cursor: (at: Pt | null, perPx: number) => {
       setCursor(at);

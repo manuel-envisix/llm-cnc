@@ -145,7 +145,7 @@ chat and MCP can do the same as the page.
 | CAM-06 | DXF layers: show them and assign a mode per layer | | Done (`layerModes`). |
 | CAM-07 | Ramped plunge and lead-in (B-19 open item) | | Done: ramp (`rampMm`) and straight lead-in from the waste side (`leadInMm`). |
 | CAM-08 | Arc output as G2 and G3 instead of short lines (B-19 open item) | validation of arcs | Done for circles (`arcs`). Other contours stay short lines. |
-| CAM-09 | Move, rotate and copy parts on the stock by hand | | Done with number fields (`layout`, `copies`). No dragging on the canvas. |
+| CAM-09 | Move, rotate and copy parts on the stock by hand | | Done as Estlcam's Move: X, Y and turn fields for the selection, a green frame to drag, move along one axis or turn (`layout`); copies come from Copy and Tile (`copies`). |
 | CAM-10 | More than one tool per job | guided tool change, ADR-0005 | Done as one job per tool (`group` on `create_engraving_job`, two buttons on the CAM page). A single job with a tool change stays blocked until the guided tool change workflow exists. |
 
 ## 6. Chat

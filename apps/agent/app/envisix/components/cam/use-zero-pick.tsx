@@ -20,8 +20,11 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 
 type ZeroMode = 'auto' | 'intersect' | 'circle';
 
-/** The point function of a tool with Estlcam's point column (Zero, Text): `<base>-auto` and so on. */
-const modeOf = (id: PaletteId, base: 'zero' | 'text'): ZeroMode | null =>
+/** Tools with Estlcam's point column (Zero, Text, Stamp). */
+export type PointBase = 'zero' | 'text' | 'stamp';
+
+/** The point function of a tool with the point column: `<base>-auto` and so on. */
+const modeOf = (id: PaletteId, base: PointBase): ZeroMode | null =>
   id === `${base}-intersect`
     ? 'intersect'
     : id === `${base}-circle`
@@ -46,8 +49,8 @@ export function useZeroPick({
   activeId: PaletteId;
   gridMm: number;
   onSet(at: Pt): void;
-  /** Which tool's point column this serves; Text picks its start point the same way. */
-  base?: 'zero' | 'text';
+  /** Which tool's point column this serves; Text and Stamp pick their point the same way. */
+  base?: PointBase;
 }) {
   const mode = modeOf(activeId, base);
   const [cursor, setCursor] = useState<Pt | null>(null);
@@ -160,7 +163,8 @@ export function useZeroPick({
             pointerEvents="none"
           />
         ))}
-      {target && dot(target.at, BLUE, 5, 'cam-zero-target')}
+      {/* Stamp draws its own reference dot with the preview. */}
+      {target && base !== 'stamp' && dot(target.at, BLUE, 5, 'cam-zero-target')}
       {lines.map((l, i) => line(l, `picked-${i}`))}
       {hoverLine && line(hoverLine, 'hover')}
       {crossing && dot(crossing, BLUE, 5, 'cam-zero-target')}
@@ -191,6 +195,8 @@ export function useZeroPick({
   return {
     mode,
     overlay,
+    /** Where Automatic puts the point under the pointer, and whether it snapped there. */
+    target,
     click,
     /** Escape drops the lines and points picked so far. */
     reset: () => {
