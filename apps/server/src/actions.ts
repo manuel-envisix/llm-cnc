@@ -1427,7 +1427,7 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
           }
         }
         const { tool, stock } = artworkSetup(item);
-        artwork.update(item, stock, artworkTool(tool), change);
+        artwork.update(item, stock, artworkTool(tool), change, diameterOf);
         hub.publish({ type: 'artwork', artworkId: item.id });
         return artwork.describe(item, stock, artworkTool(tool), false, diameterOf);
       }),

@@ -158,6 +158,18 @@ export interface StagedArtwork {
 
 export type ArtworkOrigin = 'stock' | 'stock-centre' | 'front-left' | 'centre' | 'point';
 
+/**
+ * Margins for placing the zero (Estlcam Nullpunkt → Margin): the distance between a workpiece
+ * edge and the outermost toolpath edge, or with `centreLine` the toolpath centre line.
+ */
+export interface ZeroMargin {
+  leftMm?: number | undefined;
+  rightMm?: number | undefined;
+  frontMm?: number | undefined;
+  backMm?: number | undefined;
+  centreLine?: boolean | undefined;
+}
+
 export const DEFAULT_TABS: TabSettings = { count: 3, widthMm: 6, heightMm: 3 };
 export const DEFAULT_OVERCUT_MM = 0.5;
 
@@ -594,7 +606,11 @@ export class ArtworkService {
       lineModes?: Record<string, 'outline' | 'skip'> | undefined;
       allLines?: 'outline' | 'skip' | undefined;
       lineDepths?: Record<string, number | null> | undefined;
+      zeroCentre?: boolean | undefined;
+      zeroMargin?: ZeroMargin | undefined;
     },
+    /** Diameter of a library tool by id, for objects with their own tool. */
+    toolDiameter: (toolId: string) => number | null = () => null,
   ): void {
     // The workpiece stays where it is once objects move or contours are drawn on it (Estlcam):
     // pin it where it lay before the change.
@@ -860,7 +876,111 @@ export class ArtworkService {
       }
       item.tabPoints = points;
     }
+    // Estlcam Nullpunkt → Center or Margin: last, so operations set in the same call count.
+    if (change.zeroCentre || change.zeroMargin) {
+      item.stockAtMm = this.zeroFromToolpaths(item, stock, tool, toolDiameter, change.zeroMargin);
+      item.origin = 'stock';
+    }
     this.save();
+  }
+
+  /**
+   * Bounds [x0, y0, x1, y1] of what the tool cuts: the outer edges of the toolpaths (Estlcam
+   * "outermost toolpath edges"), or with `centreLine` the path of the tool centre. A part is cut
+   * outside its contour, so its edge lies one tool diameter out; an engraved line one radius to
+   * each side; pockets, holes and cut-outs stay inside their contour.
+   */
+  toolpathBounds(
+    item: StagedArtwork,
+    stock: Workpiece,
+    tool: ArtworkTool,
+    toolDiameter: (toolId: string) => number | null,
+    centreLine = false,
+  ): [number, number, number, number] | null {
+    const { geometry, modes } = this.analyze(item, stock, tool);
+    const radiusOf = (index: number) => {
+      const own = item.shapeSettings?.[String(index)]?.toolId;
+      return ((own ? toolDiameter(own) : null) ?? tool.diameterMm) / 2;
+    };
+    const xs: number[] = [];
+    const ys: number[] = [];
+    const add = (x0: number, y0: number, x1: number, y1: number, grow: number) => {
+      xs.push(x0 - grow, x1 + grow);
+      ys.push(y0 - grow, y1 + grow);
+    };
+    for (const region of geometry.regions) {
+      const mode = modes[region.index] ?? 'skip';
+      if (mode === 'skip' || mode === 'island') continue;
+      const r = radiusOf(region.index);
+      if (mode === 'drill') {
+        const cx = (region.minX + region.maxX) / 2;
+        const cy = (region.minY + region.maxY) / 2;
+        add(cx, cy, cx, cy, centreLine ? 0 : r);
+        continue;
+      }
+      const outside = mode === 'part' || mode === 'part-open';
+      const grow = outside
+        ? centreLine
+          ? r
+          : 2 * r
+        : mode === 'outline'
+          ? centreLine
+            ? 0
+            : r
+          : centreLine
+            ? -r
+            : 0;
+      add(region.minX, region.minY, region.maxX, region.maxY, grow);
+    }
+    const skip = new Set(item.skipLines ?? []);
+    const r = tool.diameterMm / 2;
+    geometry.lines.forEach((line, i) => {
+      if (skip.has(i)) return;
+      for (const [x, y] of line) add(x, y, x, y, centreLine ? 0 : r);
+    });
+    if (!xs.length) return null;
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  }
+
+  /**
+   * Front-left corner of the workpiece, which is X0 Y0, from the toolpaths (Estlcam Nullpunkt):
+   * without margins the toolpaths sit centred on the workpiece (Center); a left or front margin
+   * keeps that distance between the workpiece edge and the outermost toolpath edge, a right or
+   * back margin does the same at the far edge, through the workpiece size. An axis without a
+   * margin keeps its zero.
+   */
+  private zeroFromToolpaths(
+    item: StagedArtwork,
+    stock: Workpiece,
+    tool: ArtworkTool,
+    toolDiameter: (toolId: string) => number | null,
+    margin: ZeroMargin | undefined,
+  ): [number, number] {
+    const b = this.toolpathBounds(item, stock, tool, toolDiameter, margin?.centreLine ?? false);
+    if (!b) {
+      throw new ArtworkError(
+        'NOTHING_CUT',
+        'No object has an operation yet, so there is no toolpath to place the zero by.',
+      );
+    }
+    const [x0, y0, x1, y1] = b;
+    if (!margin) {
+      return [r2((x0 + x1 - stock.widthMm) / 2), r2((y0 + y1 - stock.depthMm) / 2)];
+    }
+    const [cx, cy] = this.stockCorner(item, stock, tool);
+    const x =
+      margin.leftMm !== undefined
+        ? x0 - margin.leftMm
+        : margin.rightMm !== undefined
+          ? x1 + margin.rightMm - stock.widthMm
+          : cx;
+    const y =
+      margin.frontMm !== undefined
+        ? y0 - margin.frontMm
+        : margin.backMm !== undefined
+          ? y1 + margin.backMm - stock.depthMm
+          : cy;
+    return [r2(x), r2(y)];
   }
 
   /**

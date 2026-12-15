@@ -846,19 +846,37 @@ export const ACTIONS = {
         .enum(['stock', 'stock-centre', 'front-left', 'centre', 'point'])
         .optional()
         .describe(
-          "Where the job's X0 Y0 lies (Estlcam Nullpunkt): stock = the workpiece's front-left corner (default), stock-centre = the workpiece's centre; front-left or centre = that point of the drawing; point = originPoint. The operator sets the machine's work zero at that point. The workpiece lies where stockAtMm says in every case, and the cut is checked against its outline.",
+          "Where the job's X0 Y0 lies. stock (default, as in Estlcam) = the workpiece's front-left corner: X0 Y0 and the workpiece move together, set them with stockAtMm, zeroCentre or zeroMargin. The older values put X0 Y0 apart from the workpiece corner: stock-centre = the workpiece's centre; front-left or centre = that point of the drawing; point = originPoint. The operator sets the machine's work zero at that point. The workpiece lies where stockAtMm says in every case, and the cut is checked against its outline.",
         ),
       stockAtMm: z
         .tuple([z.number().min(-5000).max(5000), z.number().min(-5000).max(5000)])
         .nullable()
         .optional()
         .describe(
-          'Front-left corner of the workpiece in drawing mm (get_artwork stockAtMm; Estlcam: the workpiece lies fixed and objects move on it). It is pinned when objects are first moved, copied, drawn or texts added. null centres the workpiece on what is cut again (it follows until the next move).',
+          'Front-left corner of the workpiece in drawing mm, as get_artwork stockAtMm gives it. With origin stock it is X0 Y0. In Estlcam, clicking the zero moves the white work area with it, and objects move on the workpiece without moving it. It is pinned when objects are first moved, copied, drawn or texts added. null centres the workpiece on what is cut again, and it follows what is cut until the next move.',
         ),
       originPoint: z
         .tuple([z.number().min(-5000).max(5000), z.number().min(-5000).max(5000)])
         .optional()
         .describe('X0 Y0 at this drawing point (mm, drawing coordinates); sets origin to point'),
+      zeroCentre: z
+        .literal(true)
+        .optional()
+        .describe(
+          'Estlcam Nullpunkt → Center: puts X0 Y0, the front-left corner of the workpiece, so that the toolpaths of all objects with an operation sit centred on the workpiece. Pins the workpiece there and sets origin to stock.',
+        ),
+      zeroMargin: z
+        .object({
+          leftMm: z.number().min(0).max(1000).optional(),
+          rightMm: z.number().min(0).max(1000).optional(),
+          frontMm: z.number().min(0).max(1000).optional(),
+          backMm: z.number().min(0).max(1000).optional(),
+          centreLine: z.boolean().optional(),
+        })
+        .optional()
+        .describe(
+          'Estlcam Nullpunkt → Margin: puts X0 Y0, the front-left corner of the workpiece, so that the workpiece edge keeps this distance to the outermost toolpath edge: leftMm and frontMm directly, rightMm and backMm through the workpiece size. Left wins over right, front over back. centreLine measures to the toolpath centre line instead, for clamps near a short tool. An axis without a margin keeps its zero. Estlcam "10" is leftMm 10 and frontMm 10; "R5 F10" is rightMm 5 and frontMm 10. Pins the workpiece and sets origin to stock.',
+        ),
       shapeSettings: z
         .record(
           z.string(),

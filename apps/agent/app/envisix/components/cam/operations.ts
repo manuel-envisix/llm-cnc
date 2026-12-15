@@ -11,6 +11,7 @@ import {
   Layers,
   LayoutGrid,
   LogIn,
+  Magnet,
   Move,
   MousePointer2,
   PenLine,
@@ -27,6 +28,7 @@ import {
   Triangle,
   Type,
   Waves,
+  X,
   type LucideIcon,
   PanelBottom,
 } from 'lucide-react';
@@ -94,6 +96,10 @@ export type PaletteId =
   | 'drill-plain'
   | 'drill-helix'
   | 'drill-thread'
+  // Zero flyout
+  | 'zero-auto'
+  | 'zero-intersect'
+  | 'zero-circle'
   // path edits (selection panel)
   | 'tabs'
   | 'start'
@@ -249,7 +255,7 @@ export const PALETTE: readonly PaletteTool[] = [
     id: 'zero',
     label: 'Zero point',
     estlcam: 'Nullpunkt',
-    hint: 'Click in the drawing to put X0 Y0 there, or type it in the Job settings.',
+    hint: 'X0 Y0 is the front-left corner of the workpiece: click where it goes, or use Center or Margin.',
     icon: Crosshair,
     kind: 'place',
   }),
@@ -364,6 +370,30 @@ export const PALETTE: readonly PaletteTool[] = [
     kind: 'assign',
     mode: 'circle-pocket',
   }),
+  fly('zero', {
+    id: 'zero-auto',
+    label: 'Automatic',
+    estlcam: 'Automatisch',
+    hint: 'Click to put X0 Y0 there. It snaps to corners, line ends, circle centres and the grid; hold Ctrl to place it freely.',
+    icon: Magnet,
+    kind: 'place',
+  }),
+  fly('zero', {
+    id: 'zero-intersect',
+    label: 'Crossing',
+    estlcam: 'Schnittpunkt von 2 Linien',
+    hint: 'Click two straight lines: X0 Y0 goes where they cross, both extended.',
+    icon: X,
+    kind: 'place',
+  }),
+  fly('zero', {
+    id: 'zero-circle',
+    label: 'Circle centre',
+    estlcam: 'Kreismittelpunkt',
+    hint: 'Click three points along a circle: X0 Y0 goes to its centre.',
+    icon: CircleDot,
+    kind: 'place',
+  }),
   fly('drill', {
     id: 'drill-thread',
     label: 'Thread',
@@ -438,11 +468,12 @@ export const flyout = (parent: PaletteId, column: 1 | 2) =>
 
 export const toolById = (id: PaletteId) => PALETTE.find((t) => t.id === id)!;
 
-/** The tool a main tile picks: the first ready click tool of its flyout (Auto), else itself. */
+/** The tool a main tile picks: the first ready click tool of its flyout (Auto, Automatic), else itself. */
 export function defaultChild(tile: PaletteTool): PaletteTool {
   return (
     flyout(tile.id, 1).find(
-      (t) => t.status === 'ready' && (t.kind === 'assign' || t.kind === 'select'),
+      (t) =>
+        t.status === 'ready' && (t.kind === 'assign' || t.kind === 'select' || t.kind === 'place'),
     ) ?? tile
   );
 }

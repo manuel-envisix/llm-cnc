@@ -225,12 +225,14 @@ export function jobBlocked(model: ArtworkModel): string | null {
  */
 export function JobPanel({
   model,
-  placingZero,
+  zeroControls,
   onPlaceZero,
 }: {
   model: ArtworkModel;
-  placingZero: boolean;
-  onPlaceZero(on: boolean): void;
+  /** Margin and Center of the Zero tool. */
+  zeroControls: ReactNode;
+  /** Closes the dialog and picks the Zero tool to click X0 Y0 in the drawing. */
+  onPlaceZero(): void;
 }) {
   const navigate = useNavigate();
   const { state } = useStore();
@@ -244,61 +246,29 @@ export function JobPanel({
     <div aria-label="Job" className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
         <Group title="Zero point and size" open>
-          <label
-            className="flex items-center gap-2 text-xs"
-            title="Where X0 Y0 of the job lies (Nullpunkt). Set the machine's work zero at that point."
-          >
-            <span className="w-14 text-muted-foreground">X0 Y0</span>
-            <select
-              data-testid="artwork-origin"
-              className="h-7 flex-1 rounded-md border bg-background px-1 text-xs"
+          <p className="text-xs text-muted-foreground" data-testid="artwork-stock-state">
+            {data.origin === 'stock' || !data.origin
+              ? 'X0 Y0 is the front-left corner of the workpiece. Moving the zero moves the workpiece.'
+              : 'X0 Y0 lies apart from the workpiece corner, set by an older drawing or the chat. Center, Margin or a picked zero put it back on the corner.'}
+          </p>
+          <div className="flex items-start gap-3">
+            {zeroControls}
+            <button
+              type="button"
+              data-testid="artwork-pick-zero"
+              className="h-7 rounded-md border px-2 text-xs hover:bg-muted disabled:opacity-50"
               disabled={busy}
-              value={placingZero ? 'click' : (data.origin ?? 'stock')}
-              onChange={(e) => {
-                const v = e.target.value;
-                if (v === 'click') return onPlaceZero(true);
-                onPlaceZero(false);
-                void update({ origin: v });
-              }}
+              title="Close this dialog and click X0 Y0 in the drawing with the Zero tool"
+              onClick={onPlaceZero}
             >
-              <option value="stock">Workpiece front-left corner</option>
-              <option value="stock-centre">Workpiece centre</option>
-              <option value="front-left">Drawing front-left</option>
-              <option value="centre">Drawing centre</option>
-              {data.origin === 'point' && <option value="point">Clicked point</option>}
-              <option value="click">Click in the drawing…</option>
-            </select>
-          </label>
-          <div className="flex items-center gap-2 text-xs">
-            <span className="flex-1 text-muted-foreground" data-testid="artwork-stock-state">
-              {data.stockPinned
-                ? 'The workpiece stays where it is; objects move on it.'
-                : 'The workpiece is centred on what is cut.'}
-            </span>
-            {data.stockPinned && (
-              <button
-                type="button"
-                data-testid="artwork-stock-centre"
-                className="h-7 rounded-md border px-2 hover:bg-muted disabled:opacity-50"
-                disabled={busy}
-                title="Place the workpiece centred on everything that is cut again"
-                onClick={() => void update({ stockAtMm: null })}
-              >
-                Centre on workpiece
-              </button>
-            )}
+              Pick in the drawing…
+            </button>
           </div>
-          {(data.origin === 'point' || placingZero) && (
-            <ZeroPointFields
-              zero={data.zeroMm ?? [0, 0]}
-              placing={placingZero}
-              busy={busy}
-              onSet={(point) => {
-                onPlaceZero(false);
-                void update({ originPoint: point });
-              }}
-            />
-          )}
+          <ZeroPointFields
+            zero={data.zeroMm ?? [0, 0]}
+            busy={busy}
+            onSet={(point) => void update({ origin: 'stock', stockAtMm: point })}
+          />
           <div className="grid grid-cols-2 gap-2">
             <div className="space-y-0.5">
               <Label htmlFor="artwork-width">Width (mm, max {data.maxWidthMm})</Label>
@@ -451,17 +421,15 @@ export function JobPanel({
 }
 
 /**
- * X0 Y0 typed in drawing millimetres (0 0 = the drawing's front-left corner), for a zero point
- * outside the shapes or one that must sit exactly.
+ * X0 Y0 typed in drawing millimetres, for a zero that must sit exactly. 0 0 is the drawing's
+ * front-left corner.
  */
 function ZeroPointFields({
   zero,
-  placing,
   busy,
   onSet,
 }: {
   zero: [number, number];
-  placing: boolean;
   busy: boolean;
   onSet(point: [number, number]): void;
 }) {
@@ -500,8 +468,8 @@ function ZeroPointFields({
         ))}
       </div>
       <p className="text-[11px] text-muted-foreground">
-        {placing ? 'Click in the drawing, or type. ' : ''}Millimetres in the drawing; 0 0 is its
-        front-left corner, negative values lie left of or in front of it.
+        X0 Y0 in drawing millimetres. 0 0 is the front-left corner of the drawing, negative values
+        lie left of it or in front of it.
       </p>
     </div>
   );

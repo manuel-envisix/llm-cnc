@@ -88,6 +88,7 @@ export function Palette({
   filter,
   toggled,
   disabled,
+  aside,
   onPick,
 }: {
   mainId: PaletteId;
@@ -96,6 +97,8 @@ export function Palette({
   toggled: ReadonlySet<PaletteId>;
   /** Tools that are ready but not usable right now, with the reason. */
   disabled: Partial<Record<PaletteId, string>>;
+  /** Fields next to the flyout of the open main tool (Zero: Margin and Center). */
+  aside?: ReactNode;
   onPick(tool: PaletteTool): void;
 }) {
   const first = flyout(mainId, 1);
@@ -131,6 +134,7 @@ export function Palette({
           ))}
         </Column>
       )}
+      {aside && <Column offset={offset}>{aside}</Column>}
     </nav>
   );
 }

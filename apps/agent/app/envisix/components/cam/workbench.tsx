@@ -31,6 +31,8 @@ import { SavedDrawings } from '@/envisix/components/cam/saved-drawings';
 import { TextPanel } from '@/envisix/components/cam/text-panel';
 import { TransformPanel, type TransformTool } from '@/envisix/components/cam/transform-panel';
 import { useArtwork } from '@/envisix/components/cam/use-artwork';
+import { useZeroPick } from '@/envisix/components/cam/use-zero-pick';
+import { ZeroControls } from '@/envisix/components/cam/zero-controls';
 import { movedLayout, snapDrag, snapPointsOf } from '@/envisix/components/cam/transform';
 
 type Pt = [number, number];
@@ -89,6 +91,21 @@ export function CamWorkbench() {
       if (select) setSelection(new Set(select));
     },
   });
+
+  // X0 Y0 is the front-left corner of the workpiece (Estlcam): a picked zero moves both.
+  const zero = useZeroPick({
+    data,
+    activeId,
+    gridMm: grid,
+    onSet: (at) => void update({ origin: 'stock', stockAtMm: at }),
+  });
+  const zeroControls = (
+    <ZeroControls
+      busy={busy}
+      onCentre={() => void update({ zeroCentre: true })}
+      onMargin={(zeroMargin) => void update({ zeroMargin })}
+    />
+  );
 
   // A new drawing starts with nothing selected and the Select tool.
   const artworkId = data?.artworkId ?? null;
@@ -256,12 +273,7 @@ export function CamWorkbench() {
       setTextAt([x, y]);
       return;
     }
-    if (activeId === 'zero') {
-      setActiveId('select');
-      setMainId('select');
-      void update({ originPoint: [x, y] });
-      return;
-    }
+    if (zero.click(x, y)) return;
     if (activeId === 'lead-in' && leadShape !== null) {
       // Second click: where the tool goes down.
       void update({ leadPoints: { [leadShape]: [[x, y]] } });
@@ -336,6 +348,7 @@ export function CamWorkbench() {
     if (jobOpen) return setJobOpen(false);
     if (leadShape !== null) return setLeadShape(null);
     if (draw.cancel()) return;
+    if (zero.mode) zero.reset();
     if (activeId !== 'select') {
       setActiveId('select');
       setMainId('select');
@@ -576,11 +589,15 @@ export function CamWorkbench() {
           onTabMove={moveTab}
           onBox={boxSelect}
           workArea={areaRect}
-          onCursor={draw.cursor}
+          onCursor={(at, mmPerPx) => {
+            draw.cursor(at, mmPerPx);
+            zero.cursor(at, mmPerPx);
+          }}
           onDrag={onDrag}
           overlay={
             <>
               {draw.overlay}
+              {zero.overlay}
               {dragOverlay}
             </>
           }
@@ -659,6 +676,7 @@ export function CamWorkbench() {
               filter={filter}
               toggled={toggled}
               disabled={disabled}
+              aside={mainId === 'zero' ? zeroControls : undefined}
               onPick={pick}
             />
           </div>
@@ -876,16 +894,11 @@ export function CamWorkbench() {
             </div>
             <JobPanel
               model={model}
-              placingZero={activeId === 'zero'}
-              onPlaceZero={(on) => {
-                if (on) {
-                  setJobOpen(false);
-                  setMainId('zero');
-                  setActiveId('zero');
-                } else if (activeId === 'zero') {
-                  setActiveId('select');
-                  setMainId('select');
-                }
+              zeroControls={zeroControls}
+              onPlaceZero={() => {
+                setJobOpen(false);
+                setMainId('zero');
+                setActiveId('zero-auto');
               }}
             />
             <div className="flex items-center gap-2 border-t p-2">
