@@ -39,6 +39,7 @@ async function staged() {
   const h = harness();
   await h.act('set_workpiece', STOCK);
   const s = await h.act('stage_engraving_artwork', { name: 'Rect', dxf: RECT });
+  await h.act('update_artwork', { allModes: 'part' });
   expect(s.status, JSON.stringify(s.json)).toBe(200);
   return h;
 }

@@ -375,7 +375,8 @@ export class ArtworkService {
   }
 
   defaultMode(tool: ArtworkTool, item?: StagedArtwork): RegionMode {
-    if (item?.source === 'dxf' && !isVbit(tool)) return 'part';
+    // A DXF loads without operations, as in Estlcam: the operator gives each contour its own.
+    if (item?.source === 'dxf') return 'skip';
     return isVbit(tool) ? 'vcarve' : 'outline';
   }
 

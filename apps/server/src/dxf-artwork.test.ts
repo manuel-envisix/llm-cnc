@@ -32,8 +32,12 @@ describe('DXF artwork: cutting parts out (Estlcam-style)', () => {
     const art = (await h.act('get_artwork', {})).json;
     expect(art.widthMm).toBe(121);
     expect(art.shapes).toHaveLength(9);
-    expect(art.shapes.every((s: { mode: string }) => s.mode === 'part')).toBe(true);
-    expect(art.depthRequired).toBe(false);
+    // A DXF loads without operations, as in Estlcam; the operator gives them.
+    expect(art.shapes.every((s: { mode: string }) => s.mode === 'skip')).toBe(true);
+    const empty = await h.act('create_engraving_job', {});
+    expect(empty.json.error).toBe('NOTHING_TO_CUT');
+    await h.act('update_artwork', { allModes: 'part' });
+    expect((await h.act('get_artwork', {})).json.depthRequired).toBe(false);
     // No tabs until the operator places them, as in Estlcam.
     expect(art.tabs).toEqual({ count: 0, widthMm: 6, heightMm: 3 });
 
@@ -53,6 +57,7 @@ describe('DXF artwork: cutting parts out (Estlcam-style)', () => {
     const h = harness();
     await h.act('set_workpiece', STOCK);
     await h.act('stage_engraving_artwork', { name: 'Spielfiguren', dxf });
+    await h.act('update_artwork', { allModes: 'part' });
     const job = await h.act('create_engraving_job', {});
     expect(job.status).not.toBe(200);
     expect(JSON.stringify(job.json)).toContain('CUTOUT_NEEDS_SPOILBOARD');
@@ -62,7 +67,11 @@ describe('DXF artwork: cutting parts out (Estlcam-style)', () => {
     const h = harness();
     await h.act('set_workpiece', { ...STOCK, spoilboard: SPOILBOARD });
     await h.act('stage_engraving_artwork', { name: 'Spielfiguren', dxf });
-    const updated = await h.act('update_artwork', { tabs: { count: 0 }, overcutMm: 1 });
+    const updated = await h.act('update_artwork', {
+      allModes: 'part',
+      tabs: { count: 0 },
+      overcutMm: 1,
+    });
     expect(updated.status, JSON.stringify(updated.json)).toBe(200);
     expect(updated.json).toMatchObject({
       tabs: { count: 0, widthMm: 6, heightMm: 3 },
@@ -124,10 +133,11 @@ describe('DXF artwork: defaults like Estlcam', () => {
     expect((await h.act('stage_engraving_artwork', { name: 'Bore', dxf })).status).toBe(200);
     const art = (await h.act('get_artwork', {})).json;
     const modes = art.shapes.map((s: { layer: string; mode: string }) => [s.layer, s.mode]);
+    // Nothing has an operation at load (Estlcam); the suggestion makes the bore a cut-out.
     expect(modes).toEqual([
-      ['OUTLINE', 'part'],
-      ['BORE', 'cutout'],
-      ['OUTLINE', 'part'],
+      ['OUTLINE', 'skip'],
+      ['BORE', 'skip'],
+      ['OUTLINE', 'skip'],
     ]);
     const suggested = (await h.act('update_artwork', { useSuggestions: true })).json;
     expect(suggested.shapes.map((s: { mode: string }) => s.mode)).toEqual([
@@ -142,6 +152,7 @@ describe('DXF artwork: defaults like Estlcam', () => {
     await h.act('set_workpiece', { ...STOCK, spoilboard: SPOILBOARD });
     const dxf = file(square('0', 0, 40), line('0', 10, 10, 30, 30), line('0', 10, 30, 30, 10));
     expect((await h.act('stage_engraving_artwork', { name: 'Cross', dxf })).status).toBe(200);
+    await h.act('update_artwork', { allModes: 'part' });
     const art = (await h.act('get_artwork', {})).json;
     expect(art.openLines.map((l: { mode: string }) => l.mode)).toEqual(['skip', 'skip']);
     const job = await h.act('create_engraving_job', {});
@@ -159,7 +170,7 @@ describe('DXF artwork: defaults like Estlcam', () => {
     const dxf = file(square('OUTLINE', 0, 40), circle('BORE', 20, 20, 5));
     expect((await h.act('stage_engraving_artwork', { name: 'O', dxf })).status).toBe(200);
     const set = await h.act('update_artwork', {
-      modes: { '1': 'circle-pocket' },
+      modes: { '0': 'part', '1': 'circle-pocket' },
       arcs: true,
       rampAngleDeg: 5,
       depthMm: 10,
@@ -201,6 +212,7 @@ describe('DXF artwork: defaults like Estlcam', () => {
       name: 'O',
       dxf: file(square('OUTLINE', 0, 40), square('OUTLINE', 60, 20)),
     });
+    await h.act('update_artwork', { allModes: 'part' });
     const topZ = async () => {
       const job = await h.act('create_engraving_job', {});
       expect(job.status, JSON.stringify(job.json)).toBe(200);

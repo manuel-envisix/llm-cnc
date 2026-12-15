@@ -13,7 +13,7 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 
 | Behaviour in Estlcam | Envisix | Status | Test |
 |---|---|---|---|
-| A loaded DXF has no operations; every contour is a thin black line | contours without an operation are drawn the same way; a DXF still loads with Part on every shape | differs: the first load assigns Part | – |
+| A loaded DXF has no operations; every contour is a thin black line | the same; a job asked for before any operation says what is missing | same | `apps/server/src/dxf-artwork.test.ts` |
 | X0 Y0 is the front left corner of the white work area, so the area moves with every zero | the same | same | `e2e/cam-zero.spec.ts` |
 | A work area of 0 × 0 shows no white area at all | the workpiece of the Prepare page is always shown | differs on purpose: the workpiece size comes from the machine setup, not from the CAM page | – |
 | The zero starts at the drawing's origin; the work area sits there until the zero moves | the workpiece is centred on the cut until an object moves or a zero is picked | differs on purpose: a centred workpiece needs no step for the common case | – |

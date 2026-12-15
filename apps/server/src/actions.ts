@@ -1458,6 +1458,14 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
             widthMm: item.widthMm,
           },
         });
+        if (!r.ok && r.diagnostics.some((d) => d.code === 'NOTHING_TO_CUT')) {
+          // A DXF loads without operations (Estlcam): say what is missing.
+          throw new JobError(
+            'NOTHING_TO_CUT',
+            'No contour has an operation yet. Give contours Part, Cutout, Engrave, Pocket or Drill, or use the suggested operations (update_artwork useSuggestions).',
+            r.diagnostics,
+          );
+        }
         if (!r.ok)
           throw new JobError('CAM_FAILED', 'CAM could not generate the job', r.diagnostics);
         if (key) item.groupJobs = { ...(item.groupJobs ?? {}), [key]: r.job.id };

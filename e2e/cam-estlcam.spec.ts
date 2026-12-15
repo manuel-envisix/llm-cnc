@@ -87,7 +87,7 @@ test('Move: dragging the selection snaps onto the centre mark of another object'
   // A lid and a small part to place on its centre (the QR code in the video).
   const dxf = file(square('OUTLINE', 0, 10), square('OUTLINE', 30, 80));
   expect((await act(request, 'stage_engraving_artwork', { name: 'QR', dxf })).status).toBe(200);
-  await act(request, 'update_artwork', { modes: { '0': 'pocket' }, depthMm: 1 });
+  await act(request, 'update_artwork', { modes: { '0': 'pocket', '1': 'part' }, depthMm: 1 });
 
   await page.goto('/cam');
   const objects = page.getByTestId('cam-object');

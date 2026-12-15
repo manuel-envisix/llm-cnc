@@ -649,7 +649,7 @@ export const ACTIONS = {
     name: 'stage_engraving_artwork',
     title: 'Prepare artwork (image or DXF)',
     description:
-      'Turn a drawing into an artwork reference. Send a PNG/JPEG file (image, base64; traced into outlines for engraving), a small RGBA bitmap (width, height, rgba), or a DXF drawing (dxf, the file text; kept at its real size in mm, its closed contours become shapes that are cut out as parts by default).',
+      'Turn a drawing into an artwork reference. Send a PNG/JPEG file (image, base64; traced into outlines for engraving), a small RGBA bitmap (width, height, rgba), or a DXF drawing (dxf, the file text; kept at its real size in mm, its closed contours become shapes with no operation yet, as in Estlcam: give them modes, allModes or useSuggestions, and tabs, which start at 0).',
     safety: 'write',
     schema: z
       .object({

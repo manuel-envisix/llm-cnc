@@ -35,6 +35,7 @@ describe('side view (Estlcam Seitenansicht)', () => {
     const h = harness();
     await h.act('set_workpiece', { ...STOCK, spoilboard: SPOILBOARD });
     await h.act('stage_engraving_artwork', { name: 'Spielfiguren', dxf });
+    await h.act('update_artwork', { allModes: 'part' });
     // Shape 0 as a 2 mm pocket, the others stay parts cut through with 3 tabs 3 mm high.
     await h.act('update_artwork', {
       modes: { '0': 'pocket' },
@@ -98,6 +99,7 @@ describe('side view (Estlcam Seitenansicht)', () => {
     const h = harness();
     await h.act('set_workpiece', { ...STOCK, spoilboard: SPOILBOARD });
     await h.act('stage_engraving_artwork', { name: 'Spielfiguren', dxf });
+    await h.act('update_artwork', { allModes: 'part' });
     const set = await h.act('update_artwork', {
       toolId: 'em-3',
       modes: { '0': 'pocket' },
@@ -115,6 +117,7 @@ describe('side view (Estlcam Seitenansicht)', () => {
     const h = harness();
     await h.act('set_workpiece', { ...STOCK, thicknessMm: 19, spoilboard: SPOILBOARD });
     await h.act('stage_engraving_artwork', { name: 'Spielfiguren', dxf });
+    await h.act('update_artwork', { allModes: 'part' });
     const set = await h.act('update_artwork', {
       toolId: 'vbit-adj',
       allModes: 'skip',
