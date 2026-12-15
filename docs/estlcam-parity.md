@@ -38,8 +38,8 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | Behaviour in Estlcam | Envisix | Status | Test |
 |---|---|---|---|
 | Tabs button on a selected part; a click on the path places a tab | the same | same | `apps/server/src/zero-and-tabs.test.ts` |
-| A green dot follows the pointer along the path while placing | no dot | differs | – |
-| A tab shows as a gap in the band | an orange block on the path | differs | – |
+| A green dot follows the pointer along the path while placing | the same | same | `e2e/cam-contours.spec.ts` |
+| A tab shows as a gap in the band | the same | same | – |
 
 ## Path edits: Pocket and Island
 

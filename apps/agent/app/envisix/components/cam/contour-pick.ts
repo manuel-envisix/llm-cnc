@@ -97,3 +97,34 @@ export function islandPlan(
     .map((s) => s.index);
   return { pockets, islands };
 }
+
+/**
+ * The point of a closed loop nearest `p`, moved off the line by `offset` (positive: away from
+ * the inside of the loop). Places the tab dot on the tool path: outside a part, inside a hole.
+ */
+export function onLoop(p: Pt, loop: readonly Pt[], offset: number): { at: Pt; dist: number } {
+  let area = 0;
+  for (let i = 0; i < loop.length; i++) {
+    const [x0, y0] = loop[i]!;
+    const [x1, y1] = loop[(i + 1) % loop.length]!;
+    area += x0 * y1 - x1 * y0;
+  }
+  const ccw = area > 0;
+  let best = { at: p, dist: Infinity };
+  for (let i = 0; i < loop.length; i++) {
+    const a = loop[i]!;
+    const b = loop[(i + 1) % loop.length]!;
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy);
+    if (!len) continue;
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (len * len)));
+    const q: Pt = [a[0] + t * dx, a[1] + t * dy];
+    // Outward normal: right of the direction for a counter-clockwise loop.
+    const n: Pt = ccw ? [dy / len, -dx / len] : [-dy / len, dx / len];
+    const at: Pt = [q[0] + n[0] * offset, q[1] + n[1] * offset];
+    const dist = Math.hypot(p[0] - at[0], p[1] - at[1]);
+    if (dist < best.dist) best = { at, dist };
+  }
+  return best;
+}

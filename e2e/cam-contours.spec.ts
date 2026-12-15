@@ -181,3 +181,36 @@ test('Text: the start point snaps like the zero point', async ({ page, request }
   // The text panel starts the text there.
   await expect(page.getByText('X 60.0 Y 40.0')).toBeVisible();
 });
+
+test('Tabs: a dot follows the path of the selected part and a click leaves a tab there', async ({
+  page,
+  request,
+}) => {
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+    spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+  });
+  const dxf = file(rect(0, 0, 60, 40));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Tabs', dxf })).status).toBe(200);
+  const art = (await act(request, 'update_artwork', { allModes: 'part' })).json;
+  expect(art.tabMarks ?? []).toHaveLength(0);
+  const d = (await act(request, 'get_artwork')).json.tool.diameterMm as number;
+
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(1, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-select').click();
+  const edge = await hover(page, 30, 0.3);
+  await page.mouse.click(edge.x, edge.y);
+  await expect(page.locator('[data-testid="cam-object"][data-selected]')).toHaveCount(1);
+  await page.getByTestId('cam-tool-tabs').click();
+  // The dot sits on the tool path: half a tool diameter outside the part's edge.
+  const p = await hover(page, 30, -d / 2 - 0.5);
+  const dot = page.getByTestId('cam-tab-at');
+  await expect(dot).toHaveAttribute('cx', '30');
+  await expect(dot).toHaveAttribute('cy', String(-d / 2));
+  await page.mouse.click(p.x, p.y);
+  await expect(page.getByTestId('tab-mark')).toHaveCount(1);
+});

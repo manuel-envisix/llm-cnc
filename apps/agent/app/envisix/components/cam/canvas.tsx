@@ -13,7 +13,7 @@ import { fmt } from '@/envisix/components/artwork/cutting-controls';
 import { ToolpathLayer } from '@/envisix/components/artwork/toolpath-view';
 import { useZoomPan } from '@/envisix/components/artwork/zoom';
 import type { PaletteTool } from '@/envisix/components/cam/operations';
-import { contourAt, type ContourHit } from '@/envisix/components/cam/contour-pick';
+import { contourAt, onLoop, type ContourHit } from '@/envisix/components/cam/contour-pick';
 
 /**
  * Colour meaning as in Estlcam: a contour without operation is dark, an object whose depth is
@@ -40,6 +40,8 @@ export function objectState(s: Shape): ObjectState {
 const PICK_PX = 8;
 /** Drill and circular pocket reach further: Estlcam takes the nearest circle well away from it. */
 const DRILL_PICK_PX = 30;
+/** Reach of the tab dot around a selected part's path, in screen pixels. */
+const TAB_PICK_PX = 20;
 const drills = (tool: PaletteTool) => tool.mode === 'drill' || tool.mode === 'circle-pocket';
 
 const loopPath = (loop: [number, number][]) => `M${loop.map(([x, y]) => `${x},${y}`).join('L')}Z`;
@@ -140,6 +142,19 @@ export function CamCanvas({
   /** Operation tools pick single contours by their line (Estlcam Auto). */
   const picksContours = tool.kind === 'assign' && !!onContourClick && !placing;
   const [contour, setContour] = useState<ContourHit | null>(null);
+  /** Tabs tool: where a click would put a tab, on the path of a selected part (Estlcam). */
+  const [tabAt, setTabAt] = useState<[number, number] | null>(null);
+  const pickTab = (at: [number, number] | null, mmPx: number) => {
+    if (!editTabs || !at) return setTabAt(null);
+    let best: { at: [number, number]; dist: number } | null = null;
+    for (const sh of data.shapes) {
+      if (!selected.has(sh.index) || !sh.loops[0] || !THROUGH.includes(sh.mode)) continue;
+      const side = sh.mode === 'cutout' ? -1 : 1;
+      const hit = onLoop(at, sh.loops[0], (side * groove) / 2);
+      if (!best || hit.dist < best.dist) best = hit;
+    }
+    setTabAt(best && best.dist <= TAB_PICK_PX * mmPx ? best.at : null);
+  };
   const pickContour = (at: [number, number] | null, mmPx: number) => {
     const next = picksContours && at ? contourAt(data.shapes, at, (drills(tool) ? DRILL_PICK_PX : PICK_PX) * mmPx) : null;
     setContour((cur) =>
@@ -195,6 +210,7 @@ export function CamCanvas({
       const at = toDrawing(e.currentTarget, e.clientX, e.clientY);
       if (onCursor) onCursor(at, mmPerPx(e.currentTarget));
       pickContour(at, mmPerPx(e.currentTarget));
+      pickTab(at, mmPerPx(e.currentTarget));
       const d = dragStart.current;
       if (d && onDrag) {
         if (!d.moved && Math.hypot(e.clientX - d.cx, e.clientY - d.cy) < 4) return;
@@ -254,6 +270,7 @@ export function CamCanvas({
     onPointerLeave: (e: ReactPointerEvent<SVGSVGElement>) => {
       onCursor?.(null, mmPerPx(e.currentTarget));
       pickContour(null, 1);
+      pickTab(null, 1);
       zoom.handlers.onPointerLeave();
     },
     onContextMenu: zoom.handlers.onContextMenu,
@@ -413,6 +430,19 @@ export function CamCanvas({
               onHover={(on) => onHover(on ? s.index : null)}
             />
           ))}
+          {tabAt && (
+            <circle
+              data-testid="cam-tab-at"
+              cx={tabAt[0]}
+              cy={tabAt[1]}
+              r={Math.max(groove / 2, 0.6)}
+              fill="oklch(0.62 0.19 145)"
+              stroke="oklch(0.3 0.05 145)"
+              strokeWidth={1}
+              vectorEffect="non-scaling-stroke"
+              pointerEvents="none"
+            />
+          )}
           {/* The contour under the pointer, alone: it takes the operation on a click. */}
           {picksContours &&
             contour &&
@@ -705,7 +735,8 @@ function TabMark({
   const at = drag ?? { x, y };
   const width = Math.max(0.5, groove);
   const band = !drag && path && path.length > 1;
-  const fill = drag ? 'oklch(0.8 0.16 75 / 0.5)' : 'oklch(0.8 0.16 75 / 0.75)';
+  // A tab is a gap in the band, as in Estlcam: material that stays.
+  const fill = drag ? 'oklch(1 0 0 / 0.6)' : 'oklch(1 0 0)';
   const edge = editable ? 'oklch(0.55 0.2 27)' : 'oklch(0.45 0.12 60)';
   return (
     <g

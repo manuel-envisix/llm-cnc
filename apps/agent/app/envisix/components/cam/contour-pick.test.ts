@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { contourAt, islandPlan, type Pt } from './contour-pick';
+import { contourAt, islandPlan, onLoop, type Pt } from './contour-pick';
 
 const rect = (x0: number, y0: number, x1: number, y1: number): Pt[] => [
   [x0, y0],
@@ -47,5 +47,16 @@ describe('islandPlan (Estlcam Island)', () => {
   });
   it('leaves contours without an operation and objects outside alone', () => {
     expect(islandPlan(objects, [3])).toEqual({ pockets: [3], islands: [] });
+  });
+});
+
+describe('onLoop (tab dot on the tool path)', () => {
+  const square = rect(0, 0, 10, 10);
+  it('lies outside the contour for a positive offset, whichever way the loop runs', () => {
+    expect(onLoop([5, -3], square, 1.5).at).toEqual([5, -1.5]);
+    expect(onLoop([5, -3], [...square].reverse(), 1.5).at).toEqual([5, -1.5]);
+  });
+  it('lies inside for a negative offset', () => {
+    expect(onLoop([5, 2], square, -1.5).at).toEqual([5, 1.5]);
   });
 });
