@@ -9,6 +9,7 @@ import {
   tileCells,
   tileCopies,
   tilePitch,
+  selectionSize,
   MAX_COPIES,
   type Pt,
 } from '@/envisix/components/cam/transform';
@@ -48,7 +49,6 @@ export function TransformPanel({
   /** Tile: the moves of the copies while the panel is open, drawn as a preview; null = none. */
   onPreview?(cells: Pt[] | null): void;
 }) {
-  const [percent, setPercent] = useState(100);
   const [columns, setColumns] = useState(2);
   const [rows, setRows] = useState(1);
   /** Spacing between copies in X and Y; null = the width of the toolpaths (Estlcam). */
@@ -72,6 +72,12 @@ export function TransformPanel({
   useEffect(() => () => onPreview?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const wait = busy || loading;
+  const size: [number, number] = none ? [0, 0] : selectionSize(shapes);
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  const scaleBy = (factor: number) => {
+    if (wait || none || !(factor > 0)) return;
+    void onChange({ layout: scaleLayout(shapes, data.layout, factor) });
+  };
   return (
     <section className={cn(className, 'p-2 text-xs')} aria-label={TITLE[tool]}>
       <div className="mb-1 flex items-center">
@@ -102,27 +108,34 @@ export function TransformPanel({
         </div>
       )}
       {tool === 'scale' && (
-        <div className="flex items-center gap-2">
-          <span className="text-muted-foreground">Size</span>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Estlcam: width, height or factor; the others follow, applied on Enter. */}
+          <span className="text-muted-foreground">Width</span>
+          <NumberField
+            aria-label="Width (mm)"
+            value={none ? null : r2(size[0])}
+            min={0.1}
+            onCommit={(v) => v && size[0] > 0 && scaleBy(v / size[0])}
+            className="h-6 w-16 bg-white"
+          />
+          <span className="text-muted-foreground">Height</span>
+          <NumberField
+            aria-label="Height (mm)"
+            value={none ? null : r2(size[1])}
+            min={0.1}
+            onCommit={(v) => v && size[1] > 0 && scaleBy(v / size[1])}
+            className="h-6 w-16 bg-white"
+          />
+          <span className="text-muted-foreground">mm · Factor</span>
           <NumberField
             aria-label="Scale (percent)"
             title="Size of the selection in percent of its current size, about its centre."
-            value={percent}
+            value={100}
             min={1}
-            onCommit={(v) => setPercent(v ?? 100)}
+            onCommit={(v) => v && v !== 100 && scaleBy(v / 100)}
             className="h-6 w-16 bg-white"
           />
           <span className="text-muted-foreground">%</span>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={wait || none || percent === 100}
-            onClick={() =>
-              void onChange({ layout: scaleLayout(shapes, data.layout, percent / 100) })
-            }
-          >
-            Scale
-          </Button>
         </div>
       )}
       {tool === 'tile' && (

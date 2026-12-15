@@ -33,6 +33,7 @@ import { TransformPanel, type TransformTool } from '@/envisix/components/cam/tra
 import { useArtwork } from '@/envisix/components/cam/use-artwork';
 import { useZeroPick } from '@/envisix/components/cam/use-zero-pick';
 import { islandPlan } from '@/envisix/components/cam/contour-pick';
+import { mirrorLayout } from '@/envisix/components/cam/transform';
 import { ZeroControls } from '@/envisix/components/cam/zero-controls';
 import { movedLayout, snapDrag, snapPointsOf } from '@/envisix/components/cam/transform';
 
@@ -184,6 +185,53 @@ export function CamWorkbench() {
     };
     if (Object.keys(modes).length) void edit({ modes });
   };
+
+  /**
+   * Flip as in Estlcam: two green lines through the centre of the selection; a click on the
+   * vertical one flips left to right, on the horizontal one top to bottom.
+   */
+  const mirrorAxes = (() => {
+    const chosen = data?.shapes.filter((sh) => selection.has(sh.index) && sh.bounds) ?? [];
+    if (!data || !chosen.length) return null;
+    const x0 = Math.min(...chosen.map((sh) => sh.bounds[0]));
+    const y0 = Math.min(...chosen.map((sh) => sh.bounds[1]));
+    const x1 = Math.max(...chosen.map((sh) => sh.bounds[2]));
+    const y1 = Math.max(...chosen.map((sh) => sh.bounds[3]));
+    const [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
+    const far = 10 * Math.max(data.widthMm, data.heightMm, 100);
+    const axis = (id: 'h' | 'v', d: string, label: string) => (
+      <g key={id}>
+        <path
+          d={d}
+          stroke="oklch(0.62 0.19 145)"
+          strokeWidth={1.5}
+          vectorEffect="non-scaling-stroke"
+          pointerEvents="none"
+        />
+        <path
+          data-testid={`cam-mirror-${id}`}
+          d={d}
+          stroke="transparent"
+          strokeWidth={12}
+          vectorEffect="non-scaling-stroke"
+          className="cursor-pointer"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            void edit({ layout: mirrorLayout(chosen, data.layout, id) });
+          }}
+        >
+          <title>{label}</title>
+        </path>
+      </g>
+    );
+    return (
+      <g data-testid="cam-mirror-axes">
+        {axis('h', `M${cx},${cy - far}L${cx},${cy + far}`, 'Click to flip left to right')}
+        {axis('v', `M${cx - far},${cy}L${cx + far},${cy}`, 'Click to flip top to bottom')}
+      </g>
+    );
+  })();
 
   const choose = (t: PaletteTool) => {
     setActiveId((cur) => (cur === t.id && t.kind === 'place' ? 'select' : t.id));
@@ -636,6 +684,7 @@ export function CamWorkbench() {
               {draw.overlay}
               {zero.overlay}
               {textPick.overlay}
+              {panel === 'mirror' && mirrorAxes}
               {tilePreview && panel === 'tile' && (
                 <g data-testid="cam-tile-preview" pointerEvents="none">
                   {tilePreview.flatMap(([dx, dy], c) =>

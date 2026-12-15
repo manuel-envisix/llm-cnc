@@ -58,6 +58,14 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | Text styles: outer shape, inner shape, pocket outside or inside, engraving, carve outside or inside, frame | engraving only | differs | – |
 | Bold, italic, left, centre, right, justified | italic and alignment | not replayed yet | – |
 
+## Select flyout: Flip and Resize
+
+| Behaviour in Estlcam | Envisix | Status | Test |
+|---|---|---|---|
+| Flip draws a horizontal and a vertical green line through the selection; a click on one flips about it | the same; two buttons do the same for the keyboard | same | `e2e/cam-contours.spec.ts` |
+| Resize shows width, height and factor of the selection; a new value scales it, the others follow | the same | same | `e2e/cam-contours.spec.ts` |
+| Ref sets another centre for flip, turn and stamp | planned | differs | – |
+
 ## Select flyout: Tile
 
 | Behaviour in Estlcam | Envisix | Status | Test |
@@ -86,7 +94,7 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 
 ## Not replayed yet
 
-Select and its filters, Move, Mirror, Scale, Stamp, Preview, Start point, Lead-in point,
+Select and its filters, Move, Stamp, Preview, Start point, Lead-in point,
 the property panel fields, the tool table, the edit panel (grid, work
 area, copy, paste, delete, group) and undo. Estlcam's Part flyout holds only Auto and Manual;
 the Envisix entry "Open holes" was removed from the palette, since Part on the outline and Hole

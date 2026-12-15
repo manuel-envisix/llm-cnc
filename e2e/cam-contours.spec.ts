@@ -250,3 +250,37 @@ test('Tile: spaced by the toolpath width plus 1 mm, previewed before the copies 
     .click();
   await expect(page.getByTestId('cam-object')).toHaveCount(4);
 });
+
+test('Flip on its green axis, Resize by width', async ({ page, request }) => {
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+    spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+  });
+  const dxf = file(rect(0, 0, 40, 20));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Flip', dxf })).status).toBe(200);
+  await act(request, 'update_artwork', { allModes: 'part' });
+  const layout = async () => (await act(request, 'get_artwork')).json.layout?.['0'];
+
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(1, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-select').click();
+  const edge = await hover(page, 20, 0.3);
+  await page.mouse.click(edge.x, edge.y);
+  // Estlcam: a click on the vertical green line through the centre flips left to right.
+  await page.getByTestId('cam-tool-mirror').click();
+  await expect(page.getByTestId('cam-mirror-axes')).toBeVisible();
+  const axis = await toScreen(page, 20, 30);
+  await page.mouse.click(axis.x, axis.y);
+  await expect.poll(async () => (await layout())?.mirror).toBe(true);
+
+  // Resize: a new width scales the selection, its height follows.
+  await page.getByTestId('cam-tool-scale').click();
+  await expect(page.getByLabel('Width (mm)', { exact: true })).toHaveValue('40');
+  await page.getByLabel('Width (mm)', { exact: true }).fill('80');
+  await page.getByLabel('Width (mm)', { exact: true }).press('Enter');
+  await expect.poll(async () => (await layout())?.scale).toBe(2);
+  await expect(page.getByLabel('Height (mm)', { exact: true })).toHaveValue('40');
+});

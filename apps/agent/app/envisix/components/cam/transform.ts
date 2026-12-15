@@ -190,6 +190,12 @@ export function tilePitch(shapes: readonly Placed[], grooveMm: number): [number,
   return [r2(b[2] - b[0] + 2 * grooveMm + 1), r2(b[3] - b[1] + 2 * grooveMm + 1)];
 }
 
+/** Width and height of the selection in mm. */
+export function selectionSize(shapes: readonly Placed[]): [number, number] {
+  const b = boundsOf(shapes);
+  return [b[2] - b[0], b[3] - b[1]];
+}
+
 /** Moves of every cell but the first, for the preview of a tile. */
 export function tileCells(columns: number, rows: number, stepX: number, stepY: number): Pt[] {
   const out: Pt[] = [];
