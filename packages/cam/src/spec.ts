@@ -198,6 +198,8 @@ export const OperationSchema = z.discriminatedUnion('type', [
     leadPoints: z.record(z.string(), z.array(z.tuple([z.number(), z.number()])).max(1)).default({}),
     /** Tab centres placed by hand, by shape index: points in drawing coordinates (mm, Y up). */
     tabPoints: z.record(z.string(), z.array(z.tuple([z.number(), z.number()])).max(50)).default({}),
+    /** Start point of an open line by line index (Estlcam Startpunkt): the end it starts from. */
+    lineStarts: z.record(z.string(), z.tuple([z.number(), z.number()])).default({}),
     /** Corner overcuts (Estlcam Freifräsen), by shape index: inside corners in drawing coordinates. */
     cornerOvercuts: z
       .record(z.string(), z.array(z.tuple([z.number(), z.number()])).max(200))

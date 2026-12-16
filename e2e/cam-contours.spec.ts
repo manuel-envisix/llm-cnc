@@ -235,6 +235,87 @@ test('Corner overcut: a click on an inside corner adds it, a second click remove
   await expect(page.getByTestId('cam-overcut')).toHaveCount(0);
 });
 
+test('Start point on an open engraving: only an end, every pass from there', async ({
+  page,
+  request,
+}) => {
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+  });
+  const line = ['0', 'LINE', '8', '0', '10', '0', '20', '0', '11', '60', '21', '0'].join('\n');
+  expect(
+    (await act(request, 'stage_engraving_artwork', { name: 'Line', dxf: file(line) })).status,
+  ).toBe(200);
+  const start = async () =>
+    ((await act(request, 'get_artwork')).json.openLines as { start?: [number, number] | null }[])[0]
+      ?.start ?? null;
+
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-open-line')).toHaveCount(1, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-select').click();
+  const mid = await hover(page, 30, 0);
+  await page.mouse.click(mid.x, mid.y);
+  await page
+    .getByRole('region', { name: 'Selected lines' })
+    .getByRole('button', { name: 'Start point' })
+    .click();
+  // A click next to the right end makes it the start.
+  const end = await hover(page, 58, 0.5);
+  await page.mouse.click(end.x, end.y);
+  await expect.poll(start).toEqual([60, 0]);
+  await expect(page.getByTestId('cam-line-start')).toHaveCount(1);
+  // A second click on it removes it again.
+  await page.mouse.click(end.x, end.y);
+  await expect.poll(start).toBeNull();
+  await expect(page.getByTestId('cam-line-start')).toHaveCount(0);
+});
+
+test('Start point and Lead in on a part; the lead-in takes the tab away', async ({
+  page,
+  request,
+}) => {
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+    spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+  });
+  expect(
+    (await act(request, 'stage_engraving_artwork', { name: 'Lead', dxf: file(rect(0, 0, 60, 40)) }))
+      .status,
+  ).toBe(200);
+  await act(request, 'update_artwork', { allModes: 'part', tabPoints: { '0': [[30, 0]] } });
+  const art = async () => (await act(request, 'get_artwork')).json;
+
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(1, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-select').click();
+  const edge = await hover(page, 30, 0.3);
+  await page.mouse.click(edge.x, edge.y);
+  await expect(page.locator('[data-testid="cam-object"][data-selected]')).toHaveCount(1);
+
+  // Start point: one click on the contour.
+  await page.getByTestId('cam-tool-start').click();
+  const right = await hover(page, 60, 20);
+  await page.mouse.click(right.x, right.y);
+  await expect.poll(async () => (await art()).startPoints['0']?.[0]?.[0]).toBeCloseTo(60, 0);
+
+  // Lead in: the contour first, then where the tool goes down.
+  await page.getByTestId('cam-tool-lead-in').click();
+  const on = await hover(page, 60, 25);
+  await page.mouse.click(on.x, on.y);
+  const out = await hover(page, 75, 25);
+  await page.mouse.click(out.x, out.y);
+  await expect.poll(async () => (await art()).leadPoints['0']?.[0]?.[0]).toBeCloseTo(75, 0);
+  expect((await art()).tabPoints['0']).toBeUndefined();
+});
+
 test('Text: the start point snaps like the zero point', async ({ page, request }) => {
   await act(request, 'set_workpiece', {
     widthMm: 200,

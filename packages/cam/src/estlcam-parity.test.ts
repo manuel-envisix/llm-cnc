@@ -536,3 +536,37 @@ describe('corner overcut (Freifräsen)', () => {
     ).toHaveLength(5);
   });
 });
+
+describe('start point of an open engraving (Startpunkt)', () => {
+  const run = (lineStarts: Record<string, [number, number]>) => {
+    const r = generateJob(
+      job(
+        [
+          {
+            type: 'engrave-artwork',
+            svg: '<svg><line x1="0" y1="0" x2="30" y2="0"/></svg>',
+            widthMm: 30,
+            depthMm: 3,
+            lineStarts,
+          },
+        ],
+        { depthPerPassMm: 1 },
+      ),
+    );
+    expect(r.ok).toBe(true);
+    const cuts = interpret(r.gcode).segments.filter(
+      (s) => s.kind === 'feed' && s.to.z < 0 && Math.abs(s.to.x - s.from.x) > 1,
+    );
+    return cuts.map((s) => Math.sign(s.to.x - s.from.x));
+  };
+
+  it('alternates the passes without a start point', () => {
+    expect(run({})).toEqual([1, -1, 1]);
+  });
+
+  it('cuts every pass from the chosen end, back to it in the air', () => {
+    // The point lies next to the right end of the line (drawing x 30).
+    expect(run({ 0: [29, 0] })).toEqual([-1, -1, -1]);
+    expect(run({ 0: [1, 0] })).toEqual([1, 1, 1]);
+  });
+});

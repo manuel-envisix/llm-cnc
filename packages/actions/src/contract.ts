@@ -971,6 +971,12 @@ export const ACTIONS = {
         .describe(
           'Own engraving depth per open line in mm (Estlcam: select lines, set Frästiefe), {"<line index>": depth}; null goes back to the job depth. A line with its own depth needs no job depth.',
         ),
+      lineStarts: z
+        .record(z.string().regex(/^\d+$/), z.tuple([z.number(), z.number()]).nullable())
+        .optional()
+        .describe(
+          'Start point per open line (Estlcam Startpunkt), {"<line index>": [x, y]} in drawing mm: the end of the line nearest to the point. Such a line is cut from there on every pass, going back in the air; without one the passes run back and forth. null removes it.',
+        ),
       allModes: regionMode.optional(),
       useSuggestions: z.boolean().optional(),
       modes: z.record(z.string().regex(/^\d+$/), regionMode).optional(),

@@ -15,6 +15,9 @@ export function LinePanel({
   className,
   onDepth,
   onLeaveOut,
+  startActive,
+  onStartPoint,
+  onClearStart,
 }: {
   data: Artwork;
   lines: readonly number[];
@@ -22,8 +25,12 @@ export function LinePanel({
   className?: string;
   onDepth(depthMm: number | null): void;
   onLeaveOut(): void;
+  startActive: boolean;
+  onStartPoint(): void;
+  onClearStart(): void;
 }) {
   const info = lines.map((i) => data.openLines?.[i]);
+  const started = info.filter((l) => l?.start).length;
   const depths = new Set(info.map((l) => l?.depthMm ?? null));
   const shared = depths.size === 1 ? [...depths][0]! : null;
   const left = info.filter((l) => l?.mode === 'skip').length;
@@ -50,9 +57,25 @@ export function LinePanel({
           onCommit={onDepth}
         />
       </label>
-      <Button size="sm" variant="outline" disabled={busy} onClick={onLeaveOut}>
-        Leave out (Delete)
-      </Button>
+      <div className="flex flex-wrap gap-1">
+        <Button size="sm" variant="outline" disabled={busy} onClick={onLeaveOut}>
+          Leave out (Delete)
+        </Button>
+        <Button
+          size="sm"
+          variant={startActive ? 'default' : 'outline'}
+          disabled={busy}
+          title="Click an end of the line: it is cut from there on every pass. Without a start point the passes run back and forth."
+          onClick={onStartPoint}
+        >
+          Start point
+        </Button>
+        {started > 0 && (
+          <Button size="sm" variant="ghost" disabled={busy} onClick={onClearStart}>
+            No start point
+          </Button>
+        )}
+      </div>
     </section>
   );
 }

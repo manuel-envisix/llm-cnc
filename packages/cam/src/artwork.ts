@@ -689,6 +689,11 @@ export interface ArtworkCutOptions {
   skipLines?: readonly number[];
   /** Own depth per open line (by index); missing ones use `depthMm`. */
   lineDepthMm?: Readonly<Record<number, number>>;
+  /**
+   * Start point of an open line (Estlcam Startpunkt), by line index: the end nearest to the
+   * point. Such a line is cut from there on every pass; without one the passes alternate.
+   */
+  lineStarts?: Readonly<Record<number, Pt>>;
   /** Spacing of the floor passes of a V-carve below its depth cap; omitted: chosen by the CAM. */
   vcarveFloorStepMm?: number;
   /**
@@ -840,18 +845,24 @@ export function artworkToolpaths(
   };
 
   const skipLines = new Set(options.skipLines ?? []);
-  geometry.lines.forEach(
-    (line, i) =>
-      skipLines.has(i) ||
-      paths.push({
-        points: line,
-        closed: false,
-        depthMm: options.lineDepthMm?.[i] ?? options.depthMm,
-        stage: 0,
-        singlePass: false,
-        object: `l${i}`,
-      }),
-  );
+  geometry.lines.forEach((line, i) => {
+    if (skipLines.has(i) || line.length < 2) return;
+    const at = options.lineStarts?.[i];
+    const first = line[0]!;
+    const last = line[line.length - 1]!;
+    const fromEnd =
+      at &&
+      Math.hypot(last[0] - at[0], last[1] - at[1]) < Math.hypot(first[0] - at[0], first[1] - at[1]);
+    paths.push({
+      points: fromEnd ? [...line].reverse() : line,
+      closed: false,
+      depthMm: options.lineDepthMm?.[i] ?? options.depthMm,
+      stage: 0,
+      singlePass: false,
+      object: `l${i}`,
+      ...(at ? { fixedStart: true } : {}),
+    });
+  });
   // Start depth (Estlcam "Starttiefe"): the paths of a shape added since `mark` begin that deep.
   let mark = paths.length;
   let startDepth = 0;

@@ -156,6 +156,8 @@ export interface StagedArtwork {
   skipLines?: number[] | null;
   /** Own depth per open line (by index); missing ones use the job depth. */
   lineDepths?: Record<string, number> | null;
+  /** Start point of an open line (by index): the end it is cut from (Estlcam Startpunkt). */
+  lineStarts?: Record<string, [number, number]> | null;
 }
 
 export type ArtworkOrigin = 'stock' | 'stock-centre' | 'front-left' | 'centre' | 'point';
@@ -611,6 +613,7 @@ export class ArtworkService {
       lineModes?: Record<string, 'outline' | 'skip'> | undefined;
       allLines?: 'outline' | 'skip' | undefined;
       lineDepths?: Record<string, number | null> | undefined;
+      lineStarts?: Record<string, [number, number] | null> | undefined;
       zeroCentre?: boolean | undefined;
       zeroMargin?: ZeroMargin | undefined;
     },
@@ -830,6 +833,23 @@ export class ArtworkService {
       }
       item.shapeSettings = settings;
     }
+    // Estlcam: a lead-in cannot be combined with tabs. A new lead-in takes the tabs of its shape
+    // away; tabs placed by hand take the lead-in away.
+    for (const [k, points] of Object.entries(change.leadPoints ?? {})) {
+      if (!points.length) continue;
+      const tabPoints = { ...(item.tabPoints ?? {}) };
+      delete tabPoints[k];
+      item.tabPoints = tabPoints;
+      const settings = { ...(item.shapeSettings ?? {}) };
+      settings[k] = { ...settings[k], tabs: { ...settings[k]?.tabs, count: 0 } };
+      item.shapeSettings = settings;
+    }
+    for (const [k, points] of Object.entries(change.tabPoints ?? {})) {
+      if (!points.length || change.leadPoints?.[k]?.length || !item.leadPoints?.[k]) continue;
+      const leadPoints = { ...item.leadPoints };
+      delete leadPoints[k];
+      item.leadPoints = leadPoints;
+    }
     if (change.allLines !== undefined || change.lineModes !== undefined) {
       const count = geometry.lines.length;
       // allLines applies to the drawing's own lines; text lines keep their choice.
@@ -860,6 +880,26 @@ export class ArtworkService {
         else depths[String(i)] = v;
       }
       item.lineDepths = Object.keys(depths).length ? depths : null;
+    }
+    if (change.lineStarts !== undefined) {
+      const count = geometry.lines.length;
+      const starts = { ...(item.lineStarts ?? {}) };
+      for (const [k, v] of Object.entries(change.lineStarts)) {
+        const i = Number(k);
+        if (!(i < count)) {
+          throw new ArtworkError('LINE_UNKNOWN', `Open line ${k} does not exist (0..${count - 1})`);
+        }
+        const line = geometry.lines[i]!;
+        if (v === null) delete starts[String(i)];
+        else {
+          // Estlcam: only an end of the line can be its start.
+          const [a, b] = [line[0]!, line[line.length - 1]!];
+          const end =
+            Math.hypot(b[0] - v[0], b[1] - v[1]) < Math.hypot(a[0] - v[0], a[1] - v[1]) ? b : a;
+          starts[String(i)] = [r2(end[0]), r2(end[1])];
+        }
+      }
+      item.lineStarts = Object.keys(starts).length ? starts : null;
     }
     item.modes = next;
     if (change.autoTabs) {
@@ -1432,6 +1472,7 @@ export class ArtworkService {
           index,
           mode: (item.skipLines ?? []).includes(index) ? ('skip' as const) : ('outline' as const),
           depthMm: item.lineDepths?.[String(index)] ?? null,
+          start: item.lineStarts?.[String(index)] ?? null,
           ...(index >= own ? { fromText: textOf(index) } : {}),
           ...(index < own && index >= own - (item.drawnLines?.length ?? 0)
             ? { fromHand: index - (own - (item.drawnLines?.length ?? 0)) }
@@ -1560,6 +1601,7 @@ export class ArtworkService {
           outerOnly: this.outerOnly(item, analyzed.geometry),
           skipLines: linesHere ? (item.skipLines ?? []) : analyzed.geometry.lines.map((_, i) => i),
           lineDepthMm: item.lineDepths ?? {},
+          lineStarts: item.lineStarts ?? {},
           partOrder: this.partOrder(item, modes),
           tabPoints: item.tabPoints ?? {},
           cornerOvercuts: item.cornerOvercuts ?? {},

@@ -367,6 +367,9 @@ function operationPaths(
         tabPoints: Object.fromEntries(
           Object.entries(op.tabPoints).map(([k, v]) => [Number(k), v as Point2[]]),
         ),
+        lineStarts: Object.fromEntries(
+          Object.entries(op.lineStarts).map(([k, v]) => [Number(k), v as Point2]),
+        ),
         cornerOvercuts: Object.fromEntries(
           Object.entries(op.cornerOvercuts).map(([k, v]) => [Number(k), v as Point2[]]),
         ),
@@ -721,7 +724,8 @@ function orderStage(paths: CutPath[], start: Point2): CutPath[] {
         : dist(cursor, s);
       if (ds < bestDist) [best, bestDist, reverse] = [i, ds, false];
       const de = dist(cursor, e);
-      if (!p.closed && de < bestDist) [best, bestDist, reverse] = [i, de, true];
+      // An open path with a start point (Estlcam Startpunkt) keeps its direction.
+      if (!p.closed && !p.fixedStart && de < bestDist) [best, bestDist, reverse] = [i, de, true];
     });
     const [picked] = remaining.splice(best, 1);
     if (!picked) break;
@@ -1124,11 +1128,21 @@ export function generateJob(input: MachiningSpecInput): CamResult {
         first = false;
       }
       // Open paths: next pass runs back the other way; closed paths start where they ended.
-      if (!path.closed) pts = [...pts].reverse();
+      // An open path with a start point always runs from its start: back there in the air.
+      if (!path.closed && path.fixedStart) {
+        if (level !== levels[levels.length - 1]) {
+          const back = pts[0]!;
+          const end = pts[pts.length - 1]!;
+          lines.push(`G0 Z${fmt(safe)}`, `G0 X${fmt(back[0])} Y${fmt(back[1])}`);
+          lines.push(`G0 Z${fmt(Math.min(1, safe))}`);
+          rapidLength += level + safe + dist(end, back) + safe - Math.min(1, safe);
+          previousDepth = 0;
+        }
+      } else if (!path.closed) pts = [...pts].reverse();
     }
     // The next ring of the same hole continues from here at depth: no lift.
     if (linked[pathIndex + 1] !== true) lines.push(`G0 Z${fmt(safe)}`);
-    cursor = pts[0] ?? cursor;
+    cursor = (!path.closed && path.fixedStart ? pts[pts.length - 1] : pts[0]) ?? cursor;
     if (lines.length >= fromLine) {
       pathLines.push({
         ...(path.object ? { object: path.object } : {}),

@@ -147,6 +147,8 @@ export interface Artwork {
     mode: 'outline' | 'skip';
     /** Own depth of the line; null = the job depth. */
     depthMm?: number | null;
+    /** The end the line is cut from on every pass (Estlcam Startpunkt); null: back and forth. */
+    start?: [number, number] | null;
     bounds: number[];
     fromText?: number;
   }[];

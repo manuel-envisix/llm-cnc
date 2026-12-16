@@ -356,9 +356,10 @@ Envisix; `docs/estlcam-parity.md` holds the result per behaviour.
   Island (selected islands too); Text start point; Flip, Resize, Tile, Move (frame and fields),
   Stamp with snapping; colours by depth; engravings grey out the edits they cannot use; Ref;
   Tile in a circle; tab height "Full"; Island on an existing pocket breaks it up again; corner
-  overcut by click (`cornerOvercuts`); Preview with machining time, cutting order and rapids.
-- Open: Group, Text styles, Thread, automatic corner overcuts, Preview playback, Start point and
-  Lead in in detail, the property fields, the tool table and the edit panel.
+  overcut by click (`cornerOvercuts`); Preview with machining time, cutting order and rapids;
+  start point on open engravings (`lineStarts`); a lead-in takes the tabs away.
+- Open: Group, Text styles, Thread, automatic corner overcuts, Preview playback, the property
+  fields, the tool table and the edit panel.
 - Acceptance: each row of `docs/estlcam-parity.md` says same or why it differs, with a test.
 
 ### B-41 DXF to G-code like Estlcam: the operator's own drawings — partly done

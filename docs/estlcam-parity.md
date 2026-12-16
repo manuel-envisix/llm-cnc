@@ -65,6 +65,17 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | Island on an existing pocket breaks it back into its objects: they get their operation from before and stay selected | the same while the page is open; after a reload the objects become holes | same | `e2e/cam-contours.spec.ts`, `contour-pick.test.ts` |
 | An engraving keeps Tabs and Overcut; Start point, Lead in, Pocket and Island are greyed out | Start point, Lead in, Pocket and Island are greyed out; tabs are for parts and cut-outs only | differs: no tabs on engravings | `e2e/cam-contours.spec.ts` |
 
+## Path edits: Start point and Lead in
+
+| Behaviour in Estlcam | Envisix | Status | Test |
+|---|---|---|---|
+| Start point on a closed contour: the cut starts at the clicked point | the same | same | `e2e/cam-contours.spec.ts` |
+| An open engraving takes only one of its ends as start point; it is then cut from there on every pass, back to the start in the air | the same (Start point in the panel of the selected lines) | same | `e2e/cam-contours.spec.ts`, `estlcam-parity.test.ts` |
+| An open engraving without start point is cut back and forth | the same | same | `estlcam-parity.test.ts` |
+| A closed engraving takes no start point | Start point is greyed out for engravings | same | `e2e/cam-contours.spec.ts` |
+| Lead in: first a click on the contour, then where the tool goes down | the same | same | `e2e/cam-contours.spec.ts` |
+| A lead-in cannot be combined with tabs: setting one takes the tabs away | the same; tabs placed by hand take the lead-in away again | same | `apps/server/src/lead-in-tabs.test.ts` |
+
 ## Path edits: Corner overcut
 
 | Behaviour in Estlcam | Envisix | Status | Test |
@@ -132,7 +143,7 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 
 ## Not replayed yet
 
-Select filters, Preview in detail, Start point, Lead-in point,
+Select filters,
 the property panel fields, the tool table, the edit panel (grid, work
 area, copy, paste, delete, group) and undo. Estlcam's Part flyout holds only Auto and Manual;
 the Envisix entry "Open holes" was removed from the palette, since Part on the outline and Hole

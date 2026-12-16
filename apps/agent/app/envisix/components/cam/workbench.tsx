@@ -484,6 +484,32 @@ export function CamWorkbench() {
     const without = had.filter((p) => dist(p, corner) > 1e-3);
     void edit({ cornerOvercuts: { [shape]: without.length < had.length ? without : [...had, corner] } });
   };
+  /**
+   * Start point of an open engraving (Estlcam): only an end of the line can be it. A click next to
+   * an end sets it, a click on the start it has removes it. Only the selected lines count when
+   * some are selected. True when the click was taken.
+   */
+  const lineStartAt = (at: Pt): boolean => {
+    if (!data?.lines) return false;
+    const reach = Math.max(3, groove * 2);
+    let best: { line: number; end: Pt; d: number } | null = null;
+    for (const info of data.openLines ?? []) {
+      if (info.mode === 'skip') continue;
+      if (lineSelection.size > 0 && !lineSelection.has(info.index)) continue;
+      const line = data.lines[info.index];
+      if (!line || line.length < 2) continue;
+      for (const end of [line[0]!, line[line.length - 1]!]) {
+        const d = dist(end, at);
+        if (d < reach && (!best || d < best.d)) best = { line: info.index, end, d };
+      }
+    }
+    if (!best) return false;
+    const had = data.openLines?.[best.line]?.start;
+    const same = had && dist(had, best.end) < 0.05;
+    void edit({ lineStarts: { [String(best.line)]: same ? null : best.end } });
+    return true;
+  };
+
   /** Where the tool reaches into each overcut corner (Estlcam draws the tool there). */
   const overcutMarks = Object.entries(data?.cornerOvercuts ?? {}).flatMap(([k, corners]) => {
     const shape = data?.shapes[Number(k)];
@@ -524,6 +550,7 @@ export function CamWorkbench() {
       return;
     }
     if (activeId === 'overcut') return overcutAt([x, y]);
+    if (activeId === 'start' && lineStartAt([x, y])) return;
     const starting = activeId === 'start' || activeId === 'lead-in';
     const hit = data.shapes
       .filter(
@@ -988,6 +1015,20 @@ export function CamWorkbench() {
                   pointerEvents="none"
                 />
               )}
+              {(data.openLines ?? []).map((l) =>
+                l.start && l.mode !== 'skip' ? (
+                  <circle
+                    key={`start-${l.index}`}
+                    data-testid="cam-line-start"
+                    data-line={l.index}
+                    cx={l.start[0]}
+                    cy={l.start[1]}
+                    r={Math.max(groove / 2, refMark / 3)}
+                    fill="oklch(0.62 0.19 145)"
+                    pointerEvents="none"
+                  />
+                ) : null,
+              )}
               {overcutMarks.map((m) => (
                 <circle
                   key={`${m.shape}:${m.corner.join(',')}`}
@@ -1264,6 +1305,13 @@ export function CamWorkbench() {
                 })
               }
               onLeaveOut={removeSelected}
+              startActive={activeId === 'start'}
+              onStartPoint={() => choose(toolById('start'))}
+              onClearStart={() =>
+                void edit({
+                  lineStarts: Object.fromEntries([...lineSelection].map((i) => [String(i), null])),
+                })
+              }
             />
           ) : (
             <section className={cn(CARD, 'max-w-[30rem] space-y-1 p-2 text-xs')} aria-label="Help">

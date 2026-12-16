@@ -133,6 +133,14 @@ export function remapArtwork(
         }),
       )
     : null;
+  item.lineStarts = item.lineStarts
+    ? Object.fromEntries(
+        Object.entries(item.lineStarts).flatMap(([k, v]) => {
+          const j = lines.get(Number(k));
+          return j === undefined ? [] : [[String(j), v]];
+        }),
+      )
+    : null;
   item.texts =
     item.texts
       ?.map((t) => {
