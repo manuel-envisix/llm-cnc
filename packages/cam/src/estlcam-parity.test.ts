@@ -577,6 +577,174 @@ describe('automatic corner overcuts (Automatic → Add corner overcuts)', () => 
   });
 });
 
+describe('Peel pocketing (Estlcam Schälen)', () => {
+  // Replayed in the lab: Peel clears the largest circle on a spiral, then works along the pocket
+  // in arcs into the corners; the tool never cuts at full width.
+  const run = (pocketing: 'peel' | 'parallel', w = 60, h = 40) =>
+    artworkToolpaths(
+      artworkGeometry(`<svg><rect x="0" y="0" width="${w}" height="${h}"/></svg>`, w),
+      {
+        tool: flat3,
+        depthMm: 1,
+        depthPerPassMm: 1,
+        stepoverPercent: 40,
+        modes: ['pocket'],
+        defaultMode: 'pocket',
+        regionPocketing: { 0: pocketing },
+      },
+    ).paths;
+
+  /**
+   * Widest cut along the paths from path `from` on: the angle of the tool's edge in material
+   * before each step, as a radial width r (1 − cos φ); a slot gives the full diameter.
+   */
+  const widest = (
+    paths: { points: [number, number][] }[],
+    w: number,
+    h: number,
+    from = 0,
+    inside = (_x: number, _y: number) => true,
+  ) => {
+    const c = 0.1;
+    const nx = Math.round(w / c);
+    const ny = Math.round(h / c);
+    const left = new Uint8Array(nx * ny).map((_, i) =>
+      inside(((i % nx) + 0.5) * c, (Math.floor(i / nx) + 0.5) * c) ? 1 : 0,
+    );
+    const r = 1.5;
+    const cell = (x: number, y: number) => {
+      const i = Math.floor(x / c);
+      const j = Math.floor(y / c);
+      return i < 0 || j < 0 || i >= nx || j >= ny ? 0 : left[j * nx + i]!;
+    };
+    let worst = 0;
+    for (const [index, { points }] of paths.entries()) {
+      for (let k = 1; k < points.length; k++) {
+        const [ax, ay] = points[k - 1]!;
+        const [bx, by] = points[k]!;
+        const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / c));
+        for (let s = 1; s <= n; s++) {
+          const x = ax + ((bx - ax) * s) / n;
+          const y = ay + ((by - ay) * s) / n;
+          if (index >= from) {
+            let on = 0;
+            for (let q = 0; q < 120; q++) {
+              const t = (q * Math.PI) / 60;
+              if (cell(x + (r - c) * Math.cos(t), y + (r - c) * Math.sin(t))) on++;
+            }
+            const phi = (on * Math.PI) / 120;
+            worst = Math.max(worst, phi >= Math.PI ? 2 * r : r * (1 - Math.cos(phi)));
+          }
+          for (
+            let j = Math.max(0, Math.floor((y - r) / c));
+            j <= Math.min(ny - 1, (y + r) / c);
+            j++
+          )
+            for (
+              let i = Math.max(0, Math.floor((x - r) / c));
+              i <= Math.min(nx - 1, (x + r) / c);
+              i++
+            ) {
+              const px = (i + 0.5) * c;
+              const py = (j + 0.5) * c;
+              if ((px - x) ** 2 + (py - y) ** 2 <= r * r) left[j * nx + i] = 0;
+            }
+        }
+      }
+    }
+    let rest = 0;
+    left.forEach((v, i) => {
+      const x = ((i % nx) + 0.5) * c;
+      const y = (Math.floor(i / nx) + 0.5) * c;
+      // The corners a round tool cannot reach do not count.
+      const corner = [x, w - x].some((u) => u < r) && [y, h - y].some((u) => u < r);
+      if (v && !corner) rest++;
+    });
+    return { worst, rest: (rest * c * c) / (w * h) };
+  };
+
+  it('enters on a ring, then cuts open arcs, then runs along the wall', () => {
+    const paths = run('peel');
+    expect(paths[0]!.closed).toBe(true);
+    expect(paths[0]!.entryRamp).toBe(true);
+    expect(paths[paths.length - 1]!.closed).toBe(true);
+    const open = paths.filter((p) => !p.closed);
+    expect(open.length).toBeGreaterThan(0);
+    for (const p of open)
+      for (const [x, y] of p.points) {
+        expect(x).toBeGreaterThan(1.4);
+        expect(x).toBeLessThan(58.6);
+        expect(y).toBeGreaterThan(1.4);
+        expect(y).toBeLessThan(38.6);
+      }
+  });
+
+  it('never cuts much wider than the stepover and leaves nothing standing', () => {
+    // The ring is the entry (a helix), so the measure starts after it.
+    const peel = run('peel');
+    const after = widest(peel, 60, 40, 1);
+    expect(after.rest).toBeLessThan(0.002);
+    expect(after.worst).toBeLessThan(1.2 * 1.25);
+    // Parallel rings cut at full width somewhere (Estlcam says so too).
+    const parallel = widest(run('parallel'), 60, 40);
+    expect(parallel.worst).toBe(3);
+  });
+
+  it('follows an L into both legs and around an island', () => {
+    const shapes: [string, number, (x: number, y: number) => boolean][] = [
+      [
+        '<svg><polygon points="0,0 50,0 50,20 20,20 20,50 0,50"/></svg>',
+        50,
+        // The drawing turns SVG y (down) into y up.
+        (x, y) => x < 20 || y > 30,
+      ],
+      [
+        '<svg><path d="M0 0 H50 V40 H0 Z M20 15 H30 V25 H20 Z" fill-rule="evenodd"/></svg>',
+        40,
+        (x, y) => !(x > 20 && x < 30 && y > 15 && y < 25),
+      ],
+    ];
+    for (const [svg, h, inside] of shapes) {
+      const paths = artworkToolpaths(artworkGeometry(svg, 50), {
+        tool: flat3,
+        depthMm: 1,
+        depthPerPassMm: 1,
+        stepoverPercent: 40,
+        modes: ['pocket'],
+        defaultMode: 'pocket',
+        regionPocketing: { 0: 'peel' },
+      }).paths;
+      expect(paths[0]!.entryRamp).toBe(true);
+      const m = widest(paths, 50, h, 1, inside);
+      expect(m.worst).toBeLessThan(1.2 * 1.25);
+      expect(m.rest).toBeLessThan(0.003);
+    }
+  });
+
+  it('gives valid G-code that stays inside the pocket', () => {
+    const r = generateJob(
+      job([
+        {
+          type: 'engrave-artwork',
+          svg: `<svg>${square(0, 0, 40)}</svg>`,
+          widthMm: 40,
+          depthMm: 2,
+          regionModes: ['pocket'],
+          regionPocketing: { '0': 'peel' },
+        },
+      ]),
+    );
+    expect(r.ok).toBe(true);
+    const run = interpret(r.gcode);
+    expect(hasErrors(run)).toBe(false);
+    const cuts = run.segments.filter((g) => g.kind === 'feed' && g.to.z < 0);
+    const xs = cuts.map((g) => g.to.x);
+    const ys = cuts.map((g) => g.to.y);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(37, 0);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(37, 0);
+  });
+});
+
 describe('Linear pocketing (Estlcam Ausräumstrategie Linear)', () => {
   // Replayed in the lab: Linear is Estlcam's default; the pocket shows lines across it and the
   // path along the wall.

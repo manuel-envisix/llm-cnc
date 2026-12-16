@@ -243,7 +243,7 @@ export const OperationSchema = z.discriminatedUnion('type', [
     /** Start depth per shape index (Estlcam "Starttiefe"), mm below the stock top. */
     regionStartDepthMm: z.record(z.string(), z.number().min(0).max(50)).default({}),
     /** Pocketing strategy per shape index (Estlcam Linear or Parallel). */
-    regionPocketing: z.record(z.string(), z.enum(['linear', 'parallel'])).default({}),
+    regionPocketing: z.record(z.string(), z.enum(['linear', 'parallel', 'peel'])).default({}),
     /** Thread variant per shape index (Estlcam's four thread buttons). */
     regionThread: z
       .record(z.string(), z.enum(['inside-right', 'inside-left', 'outside-right', 'outside-left']))

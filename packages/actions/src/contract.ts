@@ -911,11 +911,11 @@ export const ACTIONS = {
             holes: z.boolean().nullable().optional(),
             toolId: z.string().min(1).max(40).nullable().optional(),
             pocketing: z
-              .enum(['linear', 'parallel'])
+              .enum(['linear', 'parallel', 'peel'])
               .nullable()
               .optional()
               .describe(
-                'How a pocket is cleared (Estlcam Ausräumstrategie): linear in lines across it, then along the wall; parallel (the default) in offset rings from the inside out.',
+                'How a pocket is cleared (Estlcam Ausräumstrategie): linear in lines across it, then along the wall; parallel (the default) in offset rings from the inside out; peel in arcs that never cut wider than the stepover (for hard materials, allows a bigger depth per pass).',
               ),
             thread: z
               .enum(['inside-right', 'inside-left', 'outside-right', 'outside-left'])

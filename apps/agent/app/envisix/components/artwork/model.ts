@@ -79,7 +79,7 @@ export interface Shape {
   toolId?: string | null;
   ownToolId?: string | null;
   /** How a pocket is cleared (Estlcam): lines across it, or offset rings. */
-  pocketing?: 'linear' | 'parallel';
+  pocketing?: 'linear' | 'parallel' | 'peel';
   /** Thread variant (Estlcam's four thread buttons). */
   thread?: ThreadKind;
   /** Engraving on the contour or right or left of it (Estlcam Gravur rechts, links). */
@@ -107,7 +107,7 @@ export interface ShapeSettings {
   startDepthMm?: number;
   holes?: boolean;
   toolId?: string;
-  pocketing?: 'linear' | 'parallel';
+  pocketing?: 'linear' | 'parallel' | 'peel';
   thread?: ThreadKind;
   side?: EngraveSide;
   chamferMm?: number;

@@ -731,6 +731,228 @@ function linearChains(walls: Pt[][], field: RegionField, step: number, reach: nu
   return chains;
 }
 
+/**
+ * Estlcam Peel: the tool never cuts at full width. It enters on a ring at the centre of the
+ * largest circle that fits, spirals out to that circle, then follows the centre line of the
+ * pocket (its ridge, into every corner) on arcs whose cut is at most `step` wide. Each arc cuts
+ * only where material is left. A move between arcs stays down where the tool passes only cleared
+ * area; otherwise the next arc is a new path. `first` is the distance of the tool centre from
+ * the outline (tool radius plus allowance). Null when the pocket is too narrow to peel.
+ */
+function peelPaths(
+  field: RegionField,
+  first: number,
+  r: number,
+  step: number,
+): { ring: Pt[]; chains: Pt[][] } | null {
+  const { d, w, h, ox, oy, cell } = field;
+  const allowance = first - r;
+  const cleared = new Uint8Array(w * h);
+  const at = (x: number, y: number) => {
+    const i = Math.round((x - ox) / cell);
+    const j = Math.round((y - oy) / cell);
+    return i < 0 || j < 0 || i >= w || j >= h ? -1 : j * w + i;
+  };
+  /** No material to cut here: cleared, outside the pocket or in the finishing allowance. */
+  const free = (x: number, y: number) => {
+    const k = at(x, y);
+    return k < 0 || cleared[k] === 1 || d[k]! < allowance + cell;
+  };
+  const clear = (cx: number, cy: number, radius: number) => {
+    const i0 = Math.max(0, Math.floor((cx - radius - ox) / cell));
+    const i1 = Math.min(w - 1, Math.ceil((cx + radius - ox) / cell));
+    const j0 = Math.max(0, Math.floor((cy - radius - oy) / cell));
+    const j1 = Math.min(h - 1, Math.ceil((cy + radius - oy) / cell));
+    const r2 = (radius + cell / 2) ** 2;
+    for (let j = j0; j <= j1; j++) {
+      const y = oy + j * cell - cy;
+      for (let i = i0; i <= i1; i++) {
+        const x = ox + i * cell - cx;
+        if (x * x + y * y <= r2) cleared[j * w + i] = 1;
+      }
+    }
+  };
+  /** Width of the cut at each of `n` angles of the circle of radius rho about (cx, cy). */
+  const cut = (cx: number, cy: number, rho: number, n: number, cap: number) => {
+    const out = new Float64Array(n);
+    for (let k = 0; k < n; k++) {
+      const a = (2 * Math.PI * k) / n;
+      const ux = Math.cos(a);
+      const uy = Math.sin(a);
+      let t = 0;
+      while (t <= cap && !free(cx + (rho + r - t) * ux, cy + (rho + r - t) * uy)) t += cell;
+      out[k] = t;
+    }
+    return out;
+  };
+  // Points of a circle: about every half millimetre, at least every 10°.
+  const samples = (rho: number) =>
+    Math.min(720, Math.max(36, Math.ceil((2 * Math.PI * rho) / 0.5)));
+
+  // Centre of the largest circle that fits.
+  let best = -1;
+  for (let k = 0; k < d.length; k++) if (best < 0 || d[k]! > d[best]!) best = k;
+  const cx0 = ox + (best % w) * cell;
+  const cy0 = oy + Math.floor(best / w) * cell;
+  const rho0 = d[best]! - first;
+  if (rho0 < 2 * cell) return null;
+
+  // Entry ring, then a spiral out to the largest circle and once round it.
+  const re = Math.min(rho0, Math.max(2 * cell, r / 2));
+  const ringN = samples(re);
+  const ring: Pt[] = [];
+  for (let k = 0; k <= ringN; k++) {
+    const a = (2 * Math.PI * k) / ringN;
+    ring.push([cx0 + re * Math.cos(a), cy0 + re * Math.sin(a)]);
+  }
+  const spiral: Pt[] = [];
+  const laps = (rho0 - re) / step;
+  const total = Math.ceil(laps * samples(rho0));
+  for (let k = 0; k <= total; k++) {
+    const t = total ? k / total : 1;
+    const a = 2 * Math.PI * laps * t;
+    const rho = re + (rho0 - re) * t;
+    spiral.push([cx0 + rho * Math.cos(a), cy0 + rho * Math.sin(a)]);
+  }
+  const lastA = 2 * Math.PI * laps;
+  const n0 = samples(rho0);
+  for (let k = 1; k <= n0; k++) {
+    const a = lastA + (2 * Math.PI * k) / n0;
+    spiral.push([cx0 + rho0 * Math.cos(a), cy0 + rho0 * Math.sin(a)]);
+  }
+  clear(cx0, cy0, rho0 + r);
+
+  // Ridge: cells where the tool centre may go that are a crest of the field in some direction.
+  const ridge = new Uint8Array(w * h);
+  const eps = cell * 1e-3;
+  const dirs = [1, w, w + 1, w - 1];
+  for (let j = 1; j < h - 1; j++) {
+    for (let i = 1; i < w - 1; i++) {
+      const k = j * w + i;
+      const v = d[k]!;
+      if (v < first) continue;
+      for (const e of dirs) {
+        const a = d[k - e]!;
+        const b = d[k + e]!;
+        if (v >= a - eps && v >= b - eps && (v > a + eps || v > b + eps)) {
+          ridge[k] = 1;
+          break;
+        }
+      }
+    }
+  }
+  ridge[best] = 1;
+
+  const chains: Pt[][] = [spiral];
+  const linkFree = (a: Pt, b: Pt) => {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const n = Math.max(1, Math.ceil(len / cell));
+    for (let i = 0; i <= n; i++) {
+      const x = a[0] + ((b[0] - a[0]) * i) / n;
+      const y = a[1] + ((b[1] - a[1]) * i) / n;
+      const k = at(x, y);
+      if (k < 0 || d[k]! < first - 1.5 * cell) return false;
+      for (let q = 0; q < 8; q++) {
+        const ang = (q * Math.PI) / 4;
+        const px = x + (r - cell) * Math.cos(ang);
+        const py = y + (r - cell) * Math.sin(ang);
+        const m = at(px, py);
+        if (m >= 0 && cleared[m] !== 1 && d[m]! >= allowance + cell) return false;
+      }
+    }
+    return true;
+  };
+  const emit = (k: number) => {
+    const cx = ox + (k % w) * cell;
+    const cy = oy + Math.floor(k / w) * cell;
+    const rho = Math.max(0, d[k]! - first);
+    const n = samples(rho);
+    const width = cut(cx, cy, rho, n, cell);
+    const on = Array.from(width, (t) => t > cell / 2);
+    const point = (q: number): Pt => {
+      const a = (2 * Math.PI * q) / n;
+      return [cx + rho * Math.cos(a), cy + rho * Math.sin(a)];
+    };
+    const arcs: Pt[][] = [];
+    if (on.every(Boolean)) {
+      arcs.push(Array.from({ length: n + 1 }, (_, q) => point(q)));
+    } else if (on.some(Boolean)) {
+      // Runs of the circle that cut, one sample longer at each end, starting after a gap.
+      const startGap = on.findIndex((x) => !x);
+      let run: Pt[] = [];
+      for (let q = 1; q <= n + 1; q++) {
+        const idx = (startGap + q) % n;
+        if (on[idx]) {
+          if (!run.length) run.push(point(startGap + q - 1));
+          run.push(point(startGap + q));
+        } else if (run.length) {
+          run.push(point(startGap + q));
+          arcs.push(run);
+          run = [];
+        }
+      }
+      if (run.length > 1) arcs.push(run);
+    }
+    for (const arc of arcs) {
+      const chain = chains[chains.length - 1]!;
+      const end = chain[chain.length - 1]!;
+      if (linkFree(end, arc[0]!)) chain.push(...arc);
+      else chains.push(arc);
+    }
+    clear(cx, cy, rho + r);
+  };
+  /** Widest cut of the circle about ridge cell k, a little past `step` at most. */
+  const width = (k: number) => {
+    const rho = Math.max(0, d[k]! - first);
+    const t = cut(ox + (k % w) * cell, oy + Math.floor(k / w) * cell, rho, 72, step + cell);
+    let m = 0;
+    for (const x of t) if (x > m) m = x;
+    return m;
+  };
+
+  // Walk the ridge from the centre, depth first, in rings of neighbours.
+  const seen = new Uint8Array(w * h);
+  const near = [-1, 1, -w, w, -w - 1, -w + 1, w - 1, w + 1];
+  const walk = (start: number) => {
+    const stack = [start];
+    seen[start] = 1;
+    let previous = -1;
+    let good = -1;
+    while (stack.length) {
+      const k = stack.pop()!;
+      const adjacent =
+        previous < 0 ||
+        (Math.abs((k % w) - (previous % w)) <= 1 &&
+          Math.abs(Math.floor(k / w) - Math.floor(previous / w)) <= 1);
+      if (!adjacent && good >= 0) {
+        emit(good);
+        good = -1;
+      }
+      previous = k;
+      let e = width(k);
+      if (e > step && good >= 0) {
+        emit(good);
+        good = -1;
+        e = width(k);
+      }
+      if (e > step) emit(k);
+      else if (e > cell) good = k;
+      for (const o of near) {
+        const m = k + o;
+        if (m >= 0 && m < ridge.length && ridge[m] && !seen[m]) {
+          seen[m] = 1;
+          stack.push(m);
+        }
+      }
+    }
+    if (good >= 0) emit(good);
+  };
+  walk(best);
+  // Parts of the ridge not joined to the centre, from the one nearest the cleared area.
+  for (let k = 0; k < ridge.length; k++) if (ridge[k] && !seen[k]) walk(k);
+  return { ring, chains: chains.filter((c) => c.length > 1) };
+}
+
 /** Share of the region's area a flat tool of radius r cannot reach when pocketing. */
 function pocketLoss(field: RegionField, r: number): number {
   const centres = new Uint8Array(field.d.length);
@@ -1173,8 +1395,8 @@ function chamferAt(
   });
 }
 
-export type PocketStrategy = 'linear' | 'parallel';
-export const POCKET_STRATEGIES: readonly PocketStrategy[] = ['linear', 'parallel'];
+export type PocketStrategy = 'linear' | 'parallel' | 'peel';
+export const POCKET_STRATEGIES: readonly PocketStrategy[] = ['linear', 'parallel', 'peel'];
 
 /** Estlcam "Automatic → Add corner overcuts": the range of corner angles that get one. */
 export interface AutoOvercutSettings {
@@ -1505,7 +1727,47 @@ export function artworkToolpaths(
     if (left) {
       for (let l = 0; l < levels.length; l++) levels[l] = levels[l]!.filter(left.loop);
     }
-    if (regionSetting(options.regionPocketing, region) === 'linear') {
+    const strategy = regionSetting(options.regionPocketing, region);
+    // Peel (Estlcam): the stepover stays under 45 % of the tool, as Estlcam limits it.
+    const peel =
+      strategy === 'peel'
+        ? peelPaths(field, first, r, Math.min(step, tool.diameterMm * 0.45))
+        : null;
+    if (peel) {
+      const walls = levels[0]!;
+      const chains = left ? peel.chains.flatMap(left.open) : peel.chains;
+      const ring = !left || left.loop(peel.ring) ? [peel.ring] : [];
+      depthLevels(options.depthPerPassMm, depthMm).forEach((depth, p, all) => {
+        for (const loop of ring) {
+          paths.push({
+            points: loop,
+            closed: true,
+            depthMm: depth,
+            stage: base + p * 1e4,
+            singlePass: true,
+            ...entry(0, all[p - 1]),
+          });
+        }
+        chains.forEach((points, l) =>
+          paths.push({
+            points,
+            closed: false,
+            depthMm: depth,
+            stage: base + p * 1e4 + 1 + l,
+            singlePass: true,
+          }),
+        );
+        for (const loop of walls) {
+          paths.push({
+            points: loop,
+            closed: true,
+            depthMm: depth,
+            stage: base + p * 1e4 + 1 + chains.length,
+            singlePass: true,
+          });
+        }
+      });
+    } else if (strategy === 'linear') {
       // Estlcam Linear: lines across the pocket, joined where the tool can go straight on, then
       // once along the wall at each depth.
       const walls = levels[0]!;

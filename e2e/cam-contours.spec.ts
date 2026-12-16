@@ -243,7 +243,8 @@ test('Group: a click selects the whole group, Ctrl+click one object in it', asyn
   await expect.poll(groups).toEqual([]);
 });
 
-test('Pocketing: Linear clears in lines and then along the wall', async ({ page, request }) => {
+test('Pocketing: Linear or Peel per object, and a pocketing tool', async ({ page, request }) => {
+  test.setTimeout(120_000);
   await act(request, 'set_workpiece', {
     widthMm: 200,
     depthMm: 150,
@@ -272,6 +273,8 @@ test('Pocketing: Linear clears in lines and then along the wall', async ({ page,
   await expect(field).toHaveValue('parallel');
   await field.selectOption('linear');
   await expect.poll(pocketing).toBe('linear');
+  await field.selectOption('peel');
+  await expect.poll(pocketing).toBe('peel');
   // A bigger pocketing tool next to it (Estlcam Räumwerkzeug).
   await page.getByLabel('Pocketing tool of the selected objects').selectOption({ index: 1 });
   await expect

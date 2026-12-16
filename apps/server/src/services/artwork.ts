@@ -1509,7 +1509,7 @@ export class ArtworkService {
             ? item.shapeSettings?.[String(region.copyOf)]?.startDepthMm
             : undefined) ??
           0,
-        /** How a pocket is cleared: linear or parallel (Estlcam). */
+        /** How a pocket is cleared: linear, parallel or peel (Estlcam). */
         pocketing:
           item.shapeSettings?.[String(index)]?.pocketing ??
           (region.copyOf !== undefined

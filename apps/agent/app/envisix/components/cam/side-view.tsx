@@ -46,8 +46,8 @@ export function useSideView(enabled: boolean, version: unknown) {
 /** All moves of all tools, for the toolpath overlay of the top view. */
 export function allSegments(view: SideView | null) {
   if (!view) return null;
-  const segments: number[] = [];
-  for (const t of view.tools) if (t.segments) segments.push(...t.segments);
+  // concat, not push(...): a long program has more numbers than a call takes arguments.
+  const segments = ([] as number[]).concat(...view.tools.map((t) => t.segments ?? []));
   return { segments, segmentStride: 8 };
 }
 
