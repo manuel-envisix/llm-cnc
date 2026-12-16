@@ -360,9 +360,8 @@ Envisix; `docs/estlcam-parity.md` holds the result per behaviour.
   start point on open engravings (`lineStarts`); a lead-in takes the tabs away; Thread with a
   thread mill (inside, right-hand); automatic corner overcuts by angle; Pocketing Linear or
   Parallel per object; Preview playback; Group and Ungroup; Copy and Paste through Stamp; outside and left-hand threads;
-  engraving right or left of the line; chamfer with a V-bit per object; a finishing tool per object; a pocketing tool for pockets.
-- Open: Text styles, peel pocketing, the 3D preview view, the Width field, the tool table and the
-  edit panel.
+  engraving right or left of the line; chamfer with a V-bit per object; a finishing tool per object; a pocketing tool for pockets; the carve Width field.
+- Open: Text styles, peel pocketing, the 3D preview view, the tool table and the edit panel.
 - Acceptance: each row of `docs/estlcam-parity.md` says same or why it differs, with a test.
 
 ### B-41 DXF to G-code like Estlcam: the operator's own drawings — partly done

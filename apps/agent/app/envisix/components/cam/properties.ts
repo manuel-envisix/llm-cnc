@@ -86,11 +86,11 @@ export const FIELDS: readonly PropertyField[] = [
     id: 'carveWidth',
     label: 'Width',
     estlcam: 'Breite',
-    hint: 'Width of an open carve.',
+    hint: 'Maximum width of the carve: the V-bit goes no deeper than it cuts this wide, and the floor below is cleared. The same limit as the depth, given as a width; Estlcam starts with the tool diameter.',
     unit: 'mm',
     appliesTo: ['vcarve'],
     tone: 'depth',
-    status: 'planned',
+    status: 'ready',
   },
   {
     id: 'tabWidth',

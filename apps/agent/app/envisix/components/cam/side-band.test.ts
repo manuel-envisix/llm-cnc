@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chamferBand, grooveCentre, grooveWidth, shifted, sideFromClick } from './side-band';
+import { chamferBand, depthForWidth, grooveCentre, grooveWidth, shifted, sideFromClick } from './side-band';
 
 describe('engraving band beside the line', () => {
   it('moves a line drawn upwards to +X for right and to −X for left', () => {
@@ -65,5 +65,14 @@ describe('engraving band beside the line', () => {
     expect(chamferBand(cw, 0, true, 2)[0]).toEqual([1, 1]);
     expect(chamferBand(cw, 0, false, 2)[0]).toEqual([-1, -1]);
     expect(chamferBand(cw, 1, true, 2)[0]).toEqual([-1, -1]);
+  });
+
+  it('turns a carve width into the depth of the V-bit, and back', () => {
+    const vbit = { type: 'v-bit', diameterMm: 12.7, angleDeg: 90 };
+    expect(depthForWidth(vbit, 4)).toBeCloseTo(2, 6);
+    expect(grooveWidth(vbit, depthForWidth(vbit, 6)!)).toBeCloseTo(6, 6);
+    // Wider than the bit: the bit's own width is the most it cuts.
+    expect(depthForWidth(vbit, 20)).toBeCloseTo(6.35, 6);
+    expect(depthForWidth({ type: 'flat-end-mill', diameterMm: 3 }, 2)).toBeNull();
   });
 });

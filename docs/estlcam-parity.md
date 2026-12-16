@@ -123,6 +123,12 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | Next to Pocketing the panel has a Tool: a bigger tool clears the pocket first, at the very start of the program; the object tool then cuts what it could not reach | the same; the object tool leaves out every pass whose tool disk the bigger tool has already cleared | same | `apps/server/src/finish-tool.test.ts` |
 | Estlcam allows it only with Linear pocketing and for carves | pockets with Linear or Parallel; not for carves yet | other way | `packages/cam/src/estlcam-parity.test.ts` |
 
+## Carve width
+
+| Behaviour in Estlcam | Envisix | Status | Test |
+|---|---|---|---|
+| Width in the panel of a carve: the maximum carve width, the tool diameter at first | the width the carve depth gives with its V-bit; typing a width sets that depth. The first value is the job depth, not the tool diameter | other way: one limit, stored as the depth | `e2e/cam-contours.spec.ts` |
+
 ## Thread
 
 Replayed on a circle inside a square, with and without a thread mill in the tool list.

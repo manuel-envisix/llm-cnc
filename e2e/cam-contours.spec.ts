@@ -346,6 +346,53 @@ test('Chamfer: a width and a V-bit per object, shown as a grey band on the edge'
     .toBe('e2e-chamfer');
 });
 
+test('Carve width: the most the V-bit cuts wide, the same limit as its depth', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+  });
+  await act(request, 'save_tool', {
+    id: 'e2e-vbit',
+    name: 'V-bit 90',
+    type: 'v-bit',
+    diameterMm: 12.7,
+    angleDeg: 90,
+    feedRateMmPerMin: 600,
+    plungeRateMmPerMin: 200,
+    depthPerPassMm: 2,
+  });
+  expect(
+    (
+      await act(request, 'stage_engraving_artwork', {
+        name: 'Carve',
+        dxf: file(rect(0, 0, 60, 40)),
+      })
+    ).status,
+  ).toBe(200);
+  await act(request, 'update_artwork', { toolId: 'e2e-vbit', allModes: 'vcarve', depthMm: 2 });
+  const depth = async () =>
+    ((await act(request, 'get_artwork')).json.shapes[0] as { depthMm: number }).depthMm;
+
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(1, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-select').click();
+  const line = await hover(page, 30, 0.3);
+  await page.mouse.click(line.x, line.y);
+  // 2 mm deep with a 90° bit is 4 mm wide; 6 mm wide is 3 mm deep.
+  const width = page.getByLabel('Carve width of the selected objects');
+  await expect(width).toHaveValue(/^4/);
+  await width.fill('6');
+  await width.press('Enter');
+  await expect.poll(depth).toBe(3);
+});
+
 test('Corner overcut: a click on an inside corner adds it, a second click removes it, Automatic adds all', async ({
   page,
   request,

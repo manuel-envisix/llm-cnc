@@ -24,6 +24,9 @@ import {
 } from '@/envisix/components/cam/properties';
 import { PATH_EDITS, type PaletteId, type PaletteTool } from '@/envisix/components/cam/operations';
 import { Tile } from '@/envisix/components/cam/palette';
+import { depthForWidth, grooveWidth } from '@/envisix/components/cam/side-band';
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
 import { STATE_COLOUR, depthColour, objectState } from '@/envisix/components/cam/canvas';
 
 /** Operations the installed tool and the drawing allow. */
@@ -264,6 +267,31 @@ function FieldRow({
         }
         className={cn('text-right', missing ? TONE.ask : TONE.depth)}
         onCommit={(v) => onSettings({ depthMm: v })}
+      />,
+    );
+  }
+
+  if (field.id === 'carveWidth') {
+    if (!appliesToAll(field, selected)) return na();
+    // The width the depth gives with each object's V-bit: one limit, shown two ways.
+    const toolOf = (s: Shape) => tools.find((t) => t.id === s.toolId) ?? data.tool;
+    const width = common(selected, (s) => {
+      const depth = s.ownDepthMm ?? data.depthMm ?? null;
+      return depth === null ? null : r2(grooveWidth(toolOf(s), depth));
+    });
+    return row(
+      <NumberField
+        id={id}
+        aria-label="Carve width of the selected objects"
+        value={width === 'mixed' || width === undefined ? null : width}
+        placeholder={width === 'mixed' ? 'mixed' : 'Ask'}
+        className={cn('text-right', TONE[field.tone])}
+        min={0}
+        onCommit={(v) => {
+          if (v === null) return onSettings({ depthMm: null });
+          const depth = depthForWidth(toolOf(selected[0]!), v);
+          if (depth !== null && depth > 0) onSettings({ depthMm: r2(depth) });
+        }}
       />,
     );
   }

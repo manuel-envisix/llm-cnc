@@ -101,3 +101,13 @@ export function chamferBand(loop: readonly Pt[], index: number, part: boolean, w
   const inward = area > 0 ? widthMm / 2 : -widthMm / 2;
   return shifted(loop, materialInside ? inward : -inward, true);
 }
+
+/** The depth at which a V-bit cuts `widthMm` wide (Estlcam: Width of a carve); null for other tools. */
+export function depthForWidth(
+  tool: { type?: string; diameterMm: number; angleDeg?: number | null; tipDiameterMm?: number | null },
+  widthMm: number,
+): number | null {
+  if (tool.type !== 'v-bit' || !tool.angleDeg) return null;
+  const k = Math.tan(((tool.angleDeg / 2) * Math.PI) / 180);
+  return Math.max(0, (Math.min(widthMm, tool.diameterMm) - (tool.tipDiameterMm ?? 0)) / (2 * k));
+}
