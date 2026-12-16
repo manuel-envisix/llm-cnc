@@ -33,6 +33,8 @@ export interface CutPath {
   object?: string;
   /** Cutting order within the job (lower first); paths of one stage are ordered by distance. */
   stage?: number;
+  /** Machining order class of its object (Estlcam "Nr."): lower first, before `stage`; 0 = auto. */
+  rank?: number;
   /** Cut directly at `depthMm` without stepping down (the path is already incremental). */
   singlePass?: boolean;
   /** Cuts through the stock into the spoilboard (parts, cut-outs). */
@@ -416,6 +418,9 @@ function operationPaths(
         operation: index,
         ...(p.object ? { object: `${index}:${p.object}` } : {}),
         stage: index * 1e15 + p.stage,
+        ...(p.object && op.objectOrder[p.object]
+          ? { rank: rankOf(op.objectOrder[p.object]!) }
+          : {}),
         singlePass: p.singlePass,
         ...(p.drill ? { drill: true } : {}),
         ...(p.thread ? { thread: p.thread } : {}),
@@ -709,13 +714,33 @@ function canLink(previous: CutPath, next: CutPath): boolean {
   return true;
 }
 
+/**
+ * Estlcam's machining order: positive numbers first from the smallest up, then the objects set to
+ * automatic (0), then the negative ones from the most negative up.
+ */
+export const rankOf = (order: number): number =>
+  order > 0 ? order - 1e6 : order < 0 ? 1e6 + order : 0;
+
 function orderPaths(paths: CutPath[]): CutPath[] {
-  const stages = new Map<number, CutPath[]>();
-  for (const p of paths) stages.set(p.stage ?? 0, [...(stages.get(p.stage ?? 0) ?? []), p]);
+  // Within one operation (stage / 1e15) the order number of an object comes before its stage.
+  const groups = new Map<string, { key: [number, number, number]; paths: CutPath[] }>();
+  for (const p of paths) {
+    const stage = p.stage ?? 0;
+    const id = `${p.rank ?? 0}|${stage}`;
+    const group = groups.get(id) ?? {
+      key: [Math.floor(stage / 1e15), p.rank ?? 0, stage] as [number, number, number],
+      paths: [],
+    };
+    group.paths.push(p);
+    groups.set(id, group);
+  }
+  const sorted = [...groups.values()].sort(
+    ({ key: a }, { key: b }) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2],
+  );
   const out: CutPath[] = [];
   let cursor: Point2 = [0, 0];
-  for (const stage of [...stages.keys()].sort((a, b) => a - b)) {
-    const ordered = orderStage(stages.get(stage)!, cursor);
+  for (const { paths: group } of sorted) {
+    const ordered = orderStage(group, cursor);
     out.push(...ordered);
     const last = ordered[ordered.length - 1];
     cursor = last?.points[last.points.length - 1] ?? cursor;

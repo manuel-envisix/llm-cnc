@@ -377,6 +377,46 @@ describe('CAM-02 part order', () => {
   });
 });
 
+describe('Machining order per object (Estlcam Nr.)', () => {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40"><rect x="5" y="5" width="20" height="20"/><rect x="45" y="5" width="20" height="20"/><rect x="85" y="5" width="20" height="20"/><path d="M5 35 L25 35"/><path d="M45 35 L65 35"/></svg>';
+  const run = (objectOrder: Record<string, number>, modes = ['outline', 'outline', 'outline']) =>
+    generateJob(
+      withOps([
+        {
+          type: 'engrave-artwork',
+          svg,
+          widthMm: 120,
+          depthMm: 1,
+          regionModes: modes,
+          defaultMode: 'outline',
+          objectOrder,
+        },
+      ] as never),
+    );
+  /** The objects in the order they are cut, each named once. */
+  const order = (r: ReturnType<typeof run>) => [
+    ...new Set((r.summary.pathLines ?? []).map((p) => p.object!.split(':')[1])),
+  ];
+
+  it('cuts positive numbers first, then automatic, then negative ones', () => {
+    const auto = run({});
+    expect(auto.ok).toBe(true);
+    const ordered = order(run({ s2: 10, l0: 20, s0: -10, l1: -20 }));
+    expect(ordered[0]).toBe('s2');
+    expect(ordered[1]).toBe('l0');
+    expect(ordered.slice(-2)).toEqual(['l1', 's0']);
+    expect(new Set(ordered)).toEqual(new Set(order(auto)));
+  });
+
+  it('orders open lines among themselves', () => {
+    const a = order(run({ l1: 1 })).filter((o) => o?.startsWith('l'));
+    const b = order(run({ l0: 1 })).filter((o) => o?.startsWith('l'));
+    expect(a).toEqual(['l1', 'l0']);
+    expect(b).toEqual(['l0', 'l1']);
+  });
+});
+
 describe('CAM-03 tabs by hand', () => {
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect x="5" y="5" width="30" height="30"/></svg>';

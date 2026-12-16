@@ -3,6 +3,7 @@ import { cn } from '@/envisix/lib/utils';
 import type { Artwork } from '@/envisix/components/artwork/model';
 import { fmt } from '@/envisix/components/artwork/cutting-controls';
 import { NumberField } from '@/envisix/components/cam/number-field';
+import { OrderField } from '@/envisix/components/cam/property-panel';
 
 /**
  * Properties of the selected open lines (Estlcam: select engraving lines, set their Frästiefe).
@@ -14,6 +15,7 @@ export function LinePanel({
   busy,
   className,
   onDepth,
+  onOrder,
   onLeaveOut,
   startActive,
   onStartPoint,
@@ -24,6 +26,7 @@ export function LinePanel({
   busy: boolean;
   className?: string;
   onDepth(depthMm: number | null): void;
+  onOrder(order: number | null): void;
   onLeaveOut(): void;
   startActive: boolean;
   onStartPoint(): void;
@@ -57,6 +60,12 @@ export function LinePanel({
           onCommit={onDepth}
         />
       </label>
+      <OrderField
+        label="Machining order of the selected lines"
+        values={info.map((l) => l?.order ?? null)}
+        busy={busy}
+        onCommit={onOrder}
+      />
       <div className="flex flex-wrap gap-1">
         <Button size="sm" variant="outline" disabled={busy} onClick={onLeaveOut}>
           Leave out (Delete)

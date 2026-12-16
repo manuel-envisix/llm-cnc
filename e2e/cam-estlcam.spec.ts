@@ -317,3 +317,32 @@ test('the side view shows the depth of every object and the tabs, and selects fr
     .poll(async () => ((await feed.getAttribute('d')) ?? '').length)
     .toBeGreaterThanOrEqual(paused.length);
 });
+
+test('No. field: the machining order of the selected objects, empty is Auto', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const dxf = file(square('A', 0, 30), square('B', 60, 30));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Order', dxf })).status).toBe(200);
+  expect((await act(request, 'update_artwork', { allModes: 'pocket', depthMm: 1 })).status).toBe(
+    200,
+  );
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/cam');
+  const objects = page.getByTestId('cam-object');
+  await expect(objects).toHaveCount(2, { timeout: 90_000 });
+  await objects.nth(1).click();
+  const field = page.getByRole('textbox', { name: 'Machining order of the selected objects' });
+  await expect(field).toHaveAttribute('placeholder', 'Auto');
+  await field.fill('-10');
+  await field.press('Enter');
+  const order = async () =>
+    ((await act(request, 'get_artwork')).json.shapes as { order: number | null }[]).map(
+      (s) => s.order,
+    );
+  await expect.poll(order).toEqual([null, -10]);
+  await field.fill('');
+  await field.press('Enter');
+  await expect.poll(order).toEqual([null, null]);
+});

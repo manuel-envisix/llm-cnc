@@ -1464,6 +1464,11 @@ export function CamWorkbench() {
                   lineDepths: Object.fromEntries([...lineSelection].map((i) => [String(i), depthMm])),
                 })
               }
+              onOrder={(order) =>
+                void edit({
+                  lineOrders: Object.fromEntries([...lineSelection].map((i) => [String(i), order])),
+                })
+              }
               onLeaveOut={removeSelected}
               startActive={activeId === 'start'}
               onStartPoint={() => choose(toolById('start'))}

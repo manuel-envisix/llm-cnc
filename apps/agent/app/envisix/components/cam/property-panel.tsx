@@ -53,6 +53,7 @@ export interface SettingsChange {
   depthMm?: number | null;
   finishMm?: number | null;
   startDepthMm?: number | null;
+  order?: number | null;
   holes?: boolean | null;
   toolId?: string | null;
   pocketing?: PocketStrategy | null;
@@ -123,21 +124,29 @@ export function SelectionPanel({
         >
           {name}
         </div>
-        <select
-          id="cam-field-operation"
-          aria-label="Operation of the selected objects"
-          className="h-7 rounded border bg-white px-1 text-xs"
-          disabled={busy}
-          value={mode === 'mixed' || mode === undefined ? '' : mode}
-          onChange={(e) => e.target.value && onModes(e.target.value as Mode)}
-        >
-          {mode === 'mixed' && <option value="">mixed</option>}
-          {modes.map((m) => (
-            <option key={m} value={m} title={MODE_HINT[m]}>
-              {m === 'skip' ? 'No operation' : MODE_LABEL[m]}
-            </option>
-          ))}
-        </select>
+        <div className="flex gap-1">
+          <select
+            id="cam-field-operation"
+            aria-label="Operation of the selected objects"
+            className="h-7 min-w-0 flex-1 rounded border bg-white px-1 text-xs"
+            disabled={busy}
+            value={mode === 'mixed' || mode === undefined ? '' : mode}
+            onChange={(e) => e.target.value && onModes(e.target.value as Mode)}
+          >
+            {mode === 'mixed' && <option value="">mixed</option>}
+            {modes.map((m) => (
+              <option key={m} value={m} title={MODE_HINT[m]}>
+                {m === 'skip' ? 'No operation' : MODE_LABEL[m]}
+              </option>
+            ))}
+          </select>
+          <OrderField
+            label="Machining order of the selected objects"
+            values={selected.map((s) => s.order ?? null)}
+            busy={busy}
+            onCommit={(order) => onSettings({ order })}
+          />
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-x-3 gap-y-1">
@@ -548,5 +557,40 @@ export function Legend() {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Estlcam's hint on the machining order field, in our words. */
+export const ORDER_HINT =
+  'Machining order (Estlcam Nr.). Empty = Auto: the CAM chooses. Positive numbers are cut first, from the smallest up, then the Auto objects, then the negative ones from the most negative up. Count 10, 20, 30 to leave room; equal numbers leave the order between them to the CAM. Applies within the job of one tool.';
+
+/** The No. field: empty is Auto. */
+export function OrderField({
+  label,
+  values,
+  busy,
+  onCommit,
+}: {
+  label: string;
+  values: readonly (number | null)[];
+  busy: boolean;
+  onCommit(order: number | null): void;
+}) {
+  const shared = new Set(values);
+  const value = shared.size === 1 ? [...shared][0]! : null;
+  return (
+    <span className="flex items-center gap-1" title={ORDER_HINT}>
+      <span className="text-muted-foreground">No.</span>
+      <NumberField
+        aria-label={label}
+        integer
+        min={-9999}
+        disabled={busy}
+        value={value}
+        placeholder={shared.size > 1 ? 'mixed' : 'Auto'}
+        className="w-14 bg-[oklch(0.9_0.04_260)] text-right"
+        onCommit={(v) => onCommit(v === null || v === 0 ? null : Math.trunc(v))}
+      />
+    </span>
   );
 }

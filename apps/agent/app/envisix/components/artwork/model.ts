@@ -86,6 +86,8 @@ export interface Shape {
   finishMm?: number;
   /** Where its cut starts below the stock top (Estlcam "Starttiefe"). */
   startDepthMm?: number;
+  /** Machining order (Estlcam "Nr."): positive first, negative last; null = automatic. */
+  order?: number | null;
   /** false: only the outer outline is cut; its holes are left alone. */
   cutsHoles?: boolean;
   /** Its tool (own or the drawing's; null = installed) and its own choice. */
@@ -118,6 +120,7 @@ export interface ShapeSettings {
   depthMm?: number;
   finishMm?: number;
   startDepthMm?: number;
+  order?: number;
   holes?: boolean;
   toolId?: string;
   pocketing?: PocketStrategy;
@@ -189,6 +192,8 @@ export interface Artwork {
     start?: [number, number] | null;
     /** Where the tool runs: on the line, or right or left of it. */
     side?: EngraveSide;
+    /** Machining order (Estlcam "Nr."); null = automatic. */
+    order?: number | null;
     bounds: number[];
     fromText?: number;
   }[];

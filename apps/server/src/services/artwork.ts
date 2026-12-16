@@ -39,6 +39,8 @@ export interface ShapeSettings {
   finishMm?: number;
   /** Where the cut starts below the stock top (Estlcam "Starttiefe"). */
   startDepthMm?: number;
+  /** Machining order (Estlcam "Nr."): positive first, negative last; missing = automatic. */
+  order?: number;
   /** false: only the outer outline is cut; its holes are left alone. */
   holes?: boolean;
   /** Tool of this object (Estlcam: per object); missing = the drawing's tool. */
@@ -65,6 +67,7 @@ export interface ShapeSettingsChange {
   depthMm?: number | null | undefined;
   finishMm?: number | null | undefined;
   startDepthMm?: number | null | undefined;
+  order?: number | null | undefined;
   holes?: boolean | null | undefined;
   toolId?: string | null | undefined;
   pocketing?: PocketStrategy | null | undefined;
@@ -189,6 +192,8 @@ export interface StagedArtwork {
   lineStarts?: Record<string, [number, number]> | null;
   /** Engraving side of an open line (by index); missing = on the line. */
   lineSides?: Record<string, EngraveSide> | null;
+  /** Machining order of an open line (by index, Estlcam "Nr."); missing = automatic. */
+  lineOrders?: Record<string, number> | null;
 }
 
 export type ArtworkOrigin = 'stock' | 'stock-centre' | 'front-left' | 'centre' | 'point';
@@ -465,6 +470,16 @@ export class ArtworkService {
     return out;
   }
 
+  /** Machining order numbers of objects (Estlcam "Nr."), keyed `s<shape>` and `l<line>`. */
+  objectOrder(item: StagedArtwork): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(item.shapeSettings ?? {})) {
+      if (typeof v.order === 'number' && v.order !== 0) out[`s${k}`] = v.order;
+    }
+    for (const [k, v] of Object.entries(item.lineOrders ?? {})) if (v) out[`l${k}`] = v;
+    return out;
+  }
+
   shapeStartDepths(item: StagedArtwork): Record<string, number> {
     const out: Record<string, number> = {};
     for (const [k, v] of Object.entries(item.shapeSettings ?? {})) {
@@ -675,6 +690,7 @@ export class ArtworkService {
       lineDepths?: Record<string, number | null> | undefined;
       lineStarts?: Record<string, [number, number] | null> | undefined;
       lineSides?: Record<string, EngraveSide | 'centre' | null> | undefined;
+      lineOrders?: Record<string, number | null> | undefined;
       zeroCentre?: boolean | undefined;
       zeroMargin?: ZeroMargin | undefined;
     },
@@ -878,6 +894,8 @@ export class ArtworkService {
         else if (set.finishMm !== undefined) current.finishMm = set.finishMm;
         if (set.startDepthMm === null || set.startDepthMm === 0) delete current.startDepthMm;
         else if (set.startDepthMm !== undefined) current.startDepthMm = set.startDepthMm;
+        if (set.order === null || set.order === 0) delete current.order;
+        else if (set.order !== undefined) current.order = set.order;
         if (set.holes === null || set.holes === true) delete current.holes;
         else if (set.holes === false) current.holes = false;
         if (set.toolId === null) delete current.toolId;
@@ -988,6 +1006,19 @@ export class ArtworkService {
         else sides[String(i)] = v;
       }
       item.lineSides = Object.keys(sides).length ? sides : null;
+    }
+    if (change.lineOrders !== undefined) {
+      const count = geometry.lines.length;
+      const orders = { ...(item.lineOrders ?? {}) };
+      for (const [k, v] of Object.entries(change.lineOrders)) {
+        const i = Number(k);
+        if (!(i < count)) {
+          throw new ArtworkError('LINE_UNKNOWN', `Open line ${k} does not exist (0..${count - 1})`);
+        }
+        if (v === null || v === 0) delete orders[String(i)];
+        else orders[String(i)] = v;
+      }
+      item.lineOrders = Object.keys(orders).length ? orders : null;
     }
     item.modes = next;
     if (change.autoTabs) {
@@ -1502,6 +1533,8 @@ export class ArtworkService {
             : undefined) ??
           item.finishMm ??
           0,
+        /** Machining order (Estlcam "Nr."); null = automatic. */
+        order: item.shapeSettings?.[String(index)]?.order ?? null,
         /** Where its cut starts below the stock top (Estlcam "Starttiefe"). */
         startDepthMm:
           item.shapeSettings?.[String(index)]?.startDepthMm ??
@@ -1727,6 +1760,7 @@ export class ArtworkService {
           depthMm: item.lineDepths?.[String(index)] ?? null,
           start: item.lineStarts?.[String(index)] ?? null,
           side: item.lineSides?.[String(index)] ?? 'centre',
+          order: item.lineOrders?.[String(index)] ?? null,
           ...(index >= own ? { fromText: textOf(index) } : {}),
           ...(index < own && index >= own - (item.drawnLines?.length ?? 0)
             ? { fromHand: index - (own - (item.drawnLines?.length ?? 0)) }
@@ -1888,6 +1922,7 @@ export class ArtworkService {
           finishMm: item.finishMm ?? 0,
           regionFinishMm: this.shapeFinish(item),
           regionStartDepthMm: this.shapeStartDepths(item),
+          objectOrder: this.objectOrder(item),
           regionPocketing: this.shapePocketing(item),
           regionSide: this.shapeSides(item),
           regionChamferMm: chamfers,

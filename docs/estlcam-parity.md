@@ -224,12 +224,32 @@ Replayed on a circle inside a square, with and without a thread mill in the tool
 |---|---|---|---|
 | The grid has a field for X and one for Y; 0 in either turns it off | the same | same | `grid.test.ts` |
 | The grid lines run through the workpiece zero and follow it when the zero moves | the same, for drawing, points and moves | same | `grid.test.ts` |
+| Delete (button or Del key) removes the machining of the selected objects; the drawing lines stay and can get an operation again | the same | same | – |
+| Backspace undoes a move or turn only; a deletion stays | Backspace and Ctrl+Z undo every edit of the drawing, Ctrl+Y redoes | differs on purpose: more undo than Estlcam | – |
+
+## Machining order
+
+| Behaviour in Estlcam | Envisix | Status | Test |
+|---|---|---|---|
+| Each object has a "No." field, Auto when empty | the same for objects and engraved lines; Auto is the CAM's own order | same | `apps/server/src/machining-order.test.ts` |
+| Positive numbers are cut first from the smallest up, then the Auto objects, then the negative ones from the most negative up; equal numbers leave the order between them to the CAM | the same, within the job of one tool | same | `packages/cam/src/generate.test.ts` |
+| Pockets with a pocketing tool come first; finishing with a finishing tool, chamfers and threads come last, whatever the number | these have jobs of their own, in that place of the program | same | – |
+
+## Edit menu
+
+| Behaviour in Estlcam | Envisix | Status | Test |
+|---|---|---|---|
+| Copy, Paste, Delete, Group, Ungroup | in the edit bar | same | `e2e/cam-contours.spec.ts` |
+| Lock / Hide and Unlock all: locked objects are pale and ignored by selection, but still cut | not built | missing | – |
+| Invert tabs: cut where the tabs were and leave tabs where it cut, to finish a part under clamps | not built | missing | – |
+| Mark tabs: a program that stops above each tab, to place clamps | not built | missing | – |
+| Chamfer only: a program with the chamfers alone | not built; chamfers are a job of their own in the program | missing | – |
+| Toolpath to drawing: the toolpaths of the selection become drawing lines | not built | missing | – |
 
 ## Not replayed yet
 
 Select filters,
-the property panel fields, the rest of the edit panel (work
-area, delete) and undo. Estlcam's Part flyout holds only Auto and Manual;
+the property panel fields and the work area fields of the edit panel. Estlcam's Part flyout holds only Auto and Manual;
 the Envisix entry "Open holes" was removed from the palette, since Part on the outline and Hole
 on each hole give the same cut. The rows of
 `docs/estlcam-tutorial-parity.md` that have no row here have not been replayed in the lab.

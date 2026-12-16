@@ -908,6 +908,16 @@ export const ACTIONS = {
             depthMm: z.number().positive().max(50).nullable().optional(),
             finishMm: z.number().min(-3).max(3).nullable().optional(),
             startDepthMm: z.number().min(0).max(50).nullable().optional(),
+            order: z
+              .number()
+              .int()
+              .min(-9999)
+              .max(9999)
+              .nullable()
+              .optional()
+              .describe(
+                'Machining order (Estlcam Nr.): positive numbers are cut first from the smallest up, then the objects without a number, then negative ones from the most negative up. Count 10, 20, 30 to leave room. null or 0 = automatic. Works within the job of one tool.',
+              ),
             holes: z.boolean().nullable().optional(),
             toolId: z.string().min(1).max(40).nullable().optional(),
             pocketing: z
@@ -1051,6 +1061,12 @@ export const ACTIONS = {
         .optional()
         .describe(
           'Engraving side per open line (Estlcam Gravur rechts, links), {"<line index>": side}: centre (the default) runs the tool centre on the line; right or left runs the tool beside it, its edge on the line, as seen in the direction the line was drawn. null goes back to centre.',
+        ),
+      lineOrders: z
+        .record(z.string().regex(/^\d+$/), z.number().int().min(-9999).max(9999).nullable())
+        .optional()
+        .describe(
+          'Machining order per open line (Estlcam Nr.), {"<line index>": number}, the same as order in shapeSettings: positive first, then automatic, then negative. null or 0 = automatic.',
         ),
       lineStarts: z
         .record(z.string().regex(/^\d+$/), z.tuple([z.number(), z.number()]).nullable())
