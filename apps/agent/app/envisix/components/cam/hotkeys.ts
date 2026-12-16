@@ -10,6 +10,9 @@ export interface CamKeys {
   onRemove(): void;
   onUndo(): void;
   onRedo(): void;
+  /** Ctrl+C and Ctrl+V: Copy and Paste of the edit bar. */
+  onCopy?(): void;
+  onPaste?(): void;
   /** Enter: finish what is being drawn (a manual contour); with Shift it stays open. */
   onEnter?(open: boolean): void;
 }
@@ -27,7 +30,7 @@ function typing(target: EventTarget | null) {
 
 /**
  * Estlcam-style keys on the CAM page: tool letters (T, A, G, C, B, W, U, R), Escape, Ctrl+A,
- * Delete, Ctrl+Z or Backspace for undo, Ctrl+Y or Ctrl+Backspace for redo, and Z, L, H to jump to the depth and tab fields.
+ * Ctrl+C and Ctrl+V, Delete, Ctrl+Z or Backspace for undo, Ctrl+Y or Ctrl+Backspace for redo, and Z, L, H to jump to the depth and tab fields.
  * Keys are ignored while the operator types in a field or the chat.
  */
 export function useCamHotkeys(keys: CamKeys) {
@@ -42,6 +45,17 @@ export function useCamHotkeys(keys: CamKeys) {
       if (ctrl && key === 'A') {
         e.preventDefault();
         k.onSelectAll();
+        return;
+      }
+      // Ctrl+C only with nothing marked as text, so copying text from the page still works.
+      if (ctrl && key === 'C' && k.onCopy && !window.getSelection()?.toString()) {
+        e.preventDefault();
+        k.onCopy();
+        return;
+      }
+      if (ctrl && key === 'V' && k.onPaste) {
+        e.preventDefault();
+        k.onPaste();
         return;
       }
       if ((ctrl && key === 'Y') || (ctrl && key === 'Backspace')) {

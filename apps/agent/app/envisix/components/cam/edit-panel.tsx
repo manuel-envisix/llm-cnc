@@ -65,6 +65,8 @@ export function EditPanel({
   canUndo,
   canRedo,
   onCopy,
+  canPaste,
+  onPaste,
   canGroup,
   canUngroup,
   onGroup,
@@ -83,6 +85,8 @@ export function EditPanel({
   canUndo: boolean;
   canRedo: boolean;
   onCopy(): void;
+  canPaste: boolean;
+  onPaste(): void;
   canGroup: boolean;
   canUngroup: boolean;
   onGroup(): void;
@@ -125,11 +129,17 @@ export function EditPanel({
         <Command
           icon={Copy}
           label="Copy"
-          hint="Copy the selected parts next to them (Kopieren)."
+          hint="Copy the selected objects (Kopieren); Paste then places them."
           disabled={busy || selected === 0}
           onClick={onCopy}
         />
-        <Command icon={ClipboardPaste} label="Paste" hint="Paste copied objects (Einfügen)." planned />
+        <Command
+          icon={ClipboardPaste}
+          label="Paste"
+          hint="Paste the copied objects (Einfügen): Stamp opens with them, every click puts a copy there."
+          disabled={busy || !canPaste}
+          onClick={onPaste}
+        />
         <Command
           icon={X}
           label="Delete"

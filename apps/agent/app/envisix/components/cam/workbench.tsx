@@ -632,25 +632,17 @@ export function CamWorkbench() {
   };
 
   /** Copies of the selected parts, placed to their right; the copies become the selection. */
-  const copySelection = async () => {
-    if (!data || selection.size === 0) return;
-    const picked = [...selection].sort((a, b) => a - b);
-    const first = data.shapes.length;
-    const originals = first - data.copies.length;
-    const layout = Object.fromEntries(
-      picked.map((src, j) => {
-        const s = data.shapes[src]!;
-        const p = data.layout[String(src)] ?? { dxMm: 0, dyMm: 0, rotateDeg: 0 };
-        return [
-          String(first + j),
-          { ...p, dxMm: Math.round((p.dxMm + s.bounds[2] - s.bounds[0] + 5) * 100) / 100 },
-        ];
-      }),
-    );
-    // A copy of a copy copies its original.
-    const sources = picked.map((i) => (i >= originals ? (data.copies[i - originals] ?? i) : i));
-    await edit({ copies: [...data.copies, ...sources], layout });
-    setSelection(new Set(sources.map((_, j) => first + j)));
+  // Estlcam Kopieren and Einfügen: Copy takes the selection, Paste opens Stamp with it, so each
+  // click puts a copy where the pointer is.
+  const [clipboard, setClipboard] = useState<number[]>([]);
+  useEffect(() => setClipboard([]), [data?.artworkId]);
+  const copySelection = () => {
+    if (selection.size) setClipboard([...selection].sort((a, b) => a - b));
+  };
+  const paste = () => {
+    if (!data || !clipboard.length) return;
+    setSelection(new Set(clipboard.filter((i) => i < data.shapes.length)));
+    choose(toolById('stamp-auto'));
   };
 
   const setWorkpiece = (change: Partial<WorkArea> & { material?: string }) => {
@@ -721,6 +713,8 @@ export function CamWorkbench() {
       if (!draw.back()) void undo();
     },
     onRedo: () => void redo(),
+    onCopy: copySelection,
+    onPaste: paste,
     onEnter: (open) => draw.close(open),
   });
 
@@ -1223,7 +1217,9 @@ export function CamWorkbench() {
             busy={busy}
             canUndo={canUndo}
             canRedo={canRedo}
-            onCopy={() => void copySelection()}
+            onCopy={copySelection}
+            canPaste={clipboard.length > 0}
+            onPaste={paste}
             canGroup={selection.size >= 2}
             canUngroup={(data.groups ?? []).some((g) => g.some((i) => selection.has(i)))}
             onGroup={() => void edit({ groups: grouped(data.groups ?? [], selection) })}

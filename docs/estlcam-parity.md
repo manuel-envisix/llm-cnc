@@ -149,6 +149,7 @@ Replayed on a circle inside a square, with and without a thread mill in the tool
 | Next to Move: the selection filters (object, drawing, layer, file) | the filters sit next to the whole Select flyout | same | – |
 | Stamp puts a copy at each click; the angle field turns every further copy by that much | the same, with a Mirror option | same | – |
 | Stamp has the point column of Zero; the copy's centre snaps to drawing points, its dot red when free and blue when snapped | the same | same | `e2e/cam-contours.spec.ts` |
+| Copy in the edit bar only takes the selection; Paste opens Stamp with the copied objects following the pointer | the same, also with Ctrl+C and Ctrl+V | same | `e2e/cam-contours.spec.ts` |
 
 ## Defaults of a new object
 

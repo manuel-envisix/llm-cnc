@@ -617,6 +617,22 @@ test('Stamp: the copy snaps onto drawing points, red when free and blue when sna
   await expect
     .poll(async () => (await act(request, 'get_artwork')).json.layout?.['2'])
     .toMatchObject({ dxMm: 90, dyMm: 30 });
+
+  // Copy and Paste (Estlcam Kopieren, Einfügen): Paste opens Stamp with the copied object.
+  await page.getByTestId('cam-tool-select').click();
+  await hover(page, 10, 0.3);
+  await page.mouse.click(edge.x, edge.y);
+  await page.keyboard.press('Control+C');
+  // Escape leaves the tool first, then clears the selection.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-testid="cam-object"][data-selected]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Paste' }).click();
+  await expect(page.getByTestId('cam-tool-stamp-intersect')).toBeVisible();
+  await expect(page.locator('[data-testid="cam-object"][data-selected]')).toHaveCount(1);
+  const free = await hover(page, 40, 80);
+  await page.mouse.click(free.x, free.y);
+  await expect(page.getByTestId('cam-object')).toHaveCount(4);
 });
 
 test('an engraving greys out Start point, Lead in, Pocket and Island; a drilled hole all edits', async ({
