@@ -379,3 +379,30 @@ test('Invert tabs: a toggle for selected parts with tabs', async ({ page, reques
   await toggle.click();
   await expect.poll(inverted).toBe(false);
 });
+
+test('Lock: a locked object is pale and not selected; Unlock all frees it', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const dxf = file(square('A', 0, 30), square('B', 60, 30));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Lock', dxf })).status).toBe(200);
+  expect((await act(request, 'update_artwork', { allModes: 'pocket', depthMm: 1 })).status).toBe(
+    200,
+  );
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/cam');
+  const objects = page.getByTestId('cam-object');
+  await expect(objects).toHaveCount(2, { timeout: 90_000 });
+  await objects.nth(0).click();
+  await expect(objects.nth(0)).toHaveAttribute('data-selected', 'true');
+  await page.getByRole('button', { name: 'Lock', exact: true }).click();
+  await expect(objects.nth(0)).toHaveAttribute('data-locked', 'true');
+  await expect(objects.nth(0)).not.toHaveAttribute('data-selected', 'true');
+  // Ctrl+A leaves it out.
+  await page.keyboard.press('Control+a');
+  await expect(objects.nth(1)).toHaveAttribute('data-selected', 'true');
+  await expect(objects.nth(0)).not.toHaveAttribute('data-selected', 'true');
+  await page.getByRole('button', { name: 'Unlock all' }).click();
+  await expect(objects.nth(0)).not.toHaveAttribute('data-locked', 'true');
+});

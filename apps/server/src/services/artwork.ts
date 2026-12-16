@@ -41,6 +41,8 @@ export interface ShapeSettings {
   startDepthMm?: number;
   /** Machining order (Estlcam "Nr."): positive first, negative last; missing = automatic. */
   order?: number;
+  /** Locked (Estlcam Sperren): pale, ignored by selection and edits, still cut. */
+  locked?: boolean;
   /** false: only the outer outline is cut; its holes are left alone. */
   holes?: boolean;
   /** Tool of this object (Estlcam: per object); missing = the drawing's tool. */
@@ -68,6 +70,7 @@ export interface ShapeSettingsChange {
   finishMm?: number | null | undefined;
   startDepthMm?: number | null | undefined;
   order?: number | null | undefined;
+  locked?: boolean | null | undefined;
   holes?: boolean | null | undefined;
   toolId?: string | null | undefined;
   pocketing?: PocketStrategy | null | undefined;
@@ -194,6 +197,8 @@ export interface StagedArtwork {
   lineSides?: Record<string, EngraveSide> | null;
   /** Machining order of an open line (by index, Estlcam "Nr."); missing = automatic. */
   lineOrders?: Record<string, number> | null;
+  /** Locked open lines (by index, Estlcam Sperren). */
+  lineLocks?: number[] | null;
 }
 
 export type ArtworkOrigin = 'stock' | 'stock-centre' | 'front-left' | 'centre' | 'point';
@@ -691,6 +696,8 @@ export class ArtworkService {
       lineStarts?: Record<string, [number, number] | null> | undefined;
       lineSides?: Record<string, EngraveSide | 'centre' | null> | undefined;
       lineOrders?: Record<string, number | null> | undefined;
+      lineLocks?: Record<string, boolean> | undefined;
+      unlockAll?: boolean | undefined;
       zeroCentre?: boolean | undefined;
       zeroMargin?: ZeroMargin | undefined;
     },
@@ -896,6 +903,8 @@ export class ArtworkService {
         else if (set.startDepthMm !== undefined) current.startDepthMm = set.startDepthMm;
         if (set.order === null || set.order === 0) delete current.order;
         else if (set.order !== undefined) current.order = set.order;
+        if (set.locked === null || set.locked === false) delete current.locked;
+        else if (set.locked === true) current.locked = true;
         if (set.holes === null || set.holes === true) delete current.holes;
         else if (set.holes === false) current.holes = false;
         if (set.toolId === null) delete current.toolId;
@@ -1006,6 +1015,31 @@ export class ArtworkService {
         else sides[String(i)] = v;
       }
       item.lineSides = Object.keys(sides).length ? sides : null;
+    }
+    if (change.lineLocks !== undefined) {
+      const count = geometry.lines.length;
+      const locks = new Set(item.lineLocks ?? []);
+      for (const [k, v] of Object.entries(change.lineLocks)) {
+        const i = Number(k);
+        if (!(i < count)) {
+          throw new ArtworkError('LINE_UNKNOWN', `Open line ${k} does not exist (0..${count - 1})`);
+        }
+        if (v) locks.add(i);
+        else locks.delete(i);
+      }
+      item.lineLocks = locks.size ? [...locks].sort((a, b) => a - b) : null;
+    }
+    // Estlcam Alle entsperren: every object and line can be selected again.
+    if (change.unlockAll) {
+      item.lineLocks = null;
+      if (item.shapeSettings) {
+        const settings: Record<string, ShapeSettings> = {};
+        for (const [k, v] of Object.entries(item.shapeSettings)) {
+          const { locked: _, ...rest } = v;
+          if (Object.keys(rest).length) settings[k] = rest;
+        }
+        item.shapeSettings = settings;
+      }
     }
     if (change.lineOrders !== undefined) {
       const count = geometry.lines.length;
@@ -1535,6 +1569,8 @@ export class ArtworkService {
           0,
         /** Machining order (Estlcam "Nr."); null = automatic. */
         order: item.shapeSettings?.[String(index)]?.order ?? null,
+        /** Locked (Estlcam Sperren): left out of selection and edits, still cut. */
+        locked: item.shapeSettings?.[String(index)]?.locked === true,
         /** Where its cut starts below the stock top (Estlcam "Starttiefe"). */
         startDepthMm:
           item.shapeSettings?.[String(index)]?.startDepthMm ??
@@ -1761,6 +1797,7 @@ export class ArtworkService {
           start: item.lineStarts?.[String(index)] ?? null,
           side: item.lineSides?.[String(index)] ?? 'centre',
           order: item.lineOrders?.[String(index)] ?? null,
+          locked: (item.lineLocks ?? []).includes(index),
           ...(index >= own ? { fromText: textOf(index) } : {}),
           ...(index < own && index >= own - (item.drawnLines?.length ?? 0)
             ? { fromHand: index - (own - (item.drawnLines?.length ?? 0)) }

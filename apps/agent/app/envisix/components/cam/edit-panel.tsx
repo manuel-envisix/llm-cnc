@@ -4,6 +4,8 @@ import {
   Group,
   Grid3x3,
   Lightbulb,
+  Lock,
+  LockOpen,
   Redo2,
   Square,
   Undo2,
@@ -73,6 +75,9 @@ export function EditPanel({
   onUngroup,
   onDelete,
   onSuggest,
+  onLock,
+  canUnlock,
+  onUnlockAll,
   onUndo,
   onRedo,
 }: {
@@ -94,6 +99,9 @@ export function EditPanel({
   onUngroup(): void;
   onDelete(): void;
   onSuggest(): void;
+  onLock(): void;
+  canUnlock: boolean;
+  onUnlockAll(): void;
   onUndo(): void;
   onRedo(): void;
 }) {
@@ -163,6 +171,20 @@ export function EditPanel({
           hint="Dissolve the groups of the selected objects (Gruppierung aufheben)."
           disabled={busy || !canUngroup}
           onClick={onUngroup}
+        />
+        <Command
+          icon={Lock}
+          label="Lock"
+          hint="Lock the selected objects (Sperren): they turn pale and selection and edits leave them alone. They are still cut."
+          disabled={busy || selected === 0}
+          onClick={onLock}
+        />
+        <Command
+          icon={LockOpen}
+          label="Unlock all"
+          hint="Unlock every locked object and line (Alle entsperren)."
+          disabled={busy || !canUnlock}
+          onClick={onUnlockAll}
         />
         <Command
           icon={Lightbulb}

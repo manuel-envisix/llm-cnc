@@ -784,7 +784,10 @@ export function CamWorkbench() {
     onTool: pick,
     onEscape: escape,
     onSelectAll: () =>
-      data && setSelection(new Set(data.shapes.filter((s) => s.mode !== 'skip').map((s) => s.index))),
+      data &&
+      setSelection(
+        new Set(data.shapes.filter((s) => s.mode !== 'skip' && !s.locked).map((s) => s.index)),
+      ),
     onRemove: removeSelected,
     onUndo: () => {
       if (!draw.back()) void undo();
@@ -1305,6 +1308,26 @@ export function CamWorkbench() {
             onUngroup={() => void edit({ groups: ungrouped(data.groups ?? [], selection) })}
             onDelete={removeSelected}
             onSuggest={() => void edit({ useSuggestions: true })}
+            onLock={() => {
+              void edit({
+                ...(selection.size
+                  ? {
+                      shapeSettings: Object.fromEntries(
+                        [...selection].map((i) => [String(i), { locked: true }]),
+                      ),
+                    }
+                  : {}),
+                ...(lineSelection.size
+                  ? { lineLocks: Object.fromEntries([...lineSelection].map((i) => [String(i), true])) }
+                  : {}),
+              });
+              setSelection(new Set());
+              setLineSelection(new Set());
+            }}
+            canUnlock={
+              data.shapes.some((s) => s.locked) || (data.openLines ?? []).some((l) => l.locked)
+            }
+            onUnlockAll={() => void edit({ unlockAll: true })}
             onUndo={() => void undo()}
             onRedo={() => void redo()}
           />

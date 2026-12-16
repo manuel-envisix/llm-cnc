@@ -61,3 +61,33 @@ describe('Machining order per object (Estlcam Nr.)', () => {
     expect((back.json.openLines as { order: number | null }[])[0]!.order).toBeNull();
   });
 });
+
+describe('Lock and Unlock all (Estlcam Sperren)', () => {
+  it('locks objects and lines without changing the cut, and unlocks them all', async () => {
+    const h = harness();
+    const agent = { as: 'agent' as const };
+    await h.act('stage_engraving_artwork', { name: 'Lock', dxf: DXF }, agent);
+    await h.act('update_artwork', { allModes: 'outline', allLines: 'outline', depthMm: 1 }, agent);
+    const before = await h.act('create_engraving_job', { name: 'Lock' }, agent);
+    const set = await h.act(
+      'update_artwork',
+      { shapeSettings: { '0': { locked: true, order: 5 } }, lineLocks: { '0': true } },
+      agent,
+    );
+    expect(set.status, JSON.stringify(set.json)).toBe(200);
+    const art = await h.act('get_artwork', {}, agent);
+    expect((art.json.shapes as { locked: boolean }[]).map((s) => s.locked)).toEqual([true, false]);
+    expect((art.json.openLines as { locked: boolean }[])[0]!.locked).toBe(true);
+    // Still cut: the same paths as before, only the order number moved shape 0 first.
+    const after = await h.act('create_engraving_job', { name: 'Lock' }, agent);
+    expect(after.json.summary.pathLines.length).toBe(before.json.summary.pathLines.length);
+
+    await h.act('update_artwork', { unlockAll: true }, agent);
+    const back = await h.act('get_artwork', {}, agent);
+    const shapes = back.json.shapes as { locked: boolean; order: number | null }[];
+    expect(shapes.map((s) => s.locked)).toEqual([false, false]);
+    // Unlocking keeps the other settings of the object.
+    expect(shapes[0]!.order).toBe(5);
+    expect((back.json.openLines as { locked: boolean }[])[0]!.locked).toBe(false);
+  });
+});

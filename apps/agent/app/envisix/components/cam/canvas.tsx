@@ -189,6 +189,8 @@ export function CamCanvas({
     ? { x: gridMm.x, y: gridMm.y, at: gridMm.at ?? [0, 0] }
     : { x: auto, y: auto, at: [0, 0] };
 
+  /** Locked objects (Estlcam Sperren) take no part in picking and selection. */
+  const free = useMemo(() => data.shapes.filter((s) => !s.locked), [data.shapes]);
   /** The selection box: start and current point, in SVG user units. */
   const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   /** Operation tools pick single contours by their line (Estlcam Auto). */
@@ -210,7 +212,7 @@ export function CamCanvas({
   const pickContour = (at: [number, number] | null, mmPx: number) => {
     const next =
       picksContours && at
-        ? contourAt(data.shapes, at, (drills(tool) ? DRILL_PICK_PX : PICK_PX) * mmPx, drillable(tool))
+        ? contourAt(free, at, (drills(tool) ? DRILL_PICK_PX : PICK_PX) * mmPx, drillable(tool))
         : null;
     setContour((cur) =>
       cur?.shape === next?.shape && cur?.loop === next?.loop ? cur : next,
@@ -318,7 +320,7 @@ export function CamCanvas({
       const y0 = heightMm - Math.max(box.y0, box.y1);
       const y1 = heightMm - Math.min(box.y0, box.y1);
       const crossing = box.x1 < box.x0;
-      const hit = data.shapes
+      const hit = free
         .filter((sh) => {
           if (!sh.loops[0]) return false;
           const [a, b, c, d] = sh.bounds;
@@ -351,7 +353,7 @@ export function CamCanvas({
     if (picksContours) {
       const at = toDrawing(e.currentTarget, e.clientX, e.clientY);
       const hit = contourAt(
-        data.shapes,
+        free,
         at,
         (drills(tool) ? DRILL_PICK_PX : PICK_PX) * mmPerPx(e.currentTarget),
         drillable(tool),
@@ -496,7 +498,8 @@ export function CamCanvas({
               groove={groove}
               selected={selected.has(s.index)}
               picking={hover === s.index && tool.kind === 'select'}
-              clickable={!placing && !picksContours}
+              clickable={!placing && !picksContours && !s.locked}
+              locked={s.locked === true}
               onClick={(additive, single) => onObjectClick(s, additive, single)}
               onHover={(on) => onHover(on ? s.index : null)}
             />
@@ -555,7 +558,8 @@ export function CamCanvas({
           {onLineClick &&
             !placing &&
             (tool.kind === 'select' || (tool.kind === 'assign' && tool.mode === 'outline')) &&
-            (data.lines ?? []).map((l, i) => (
+            (data.lines ?? []).map((l, i) =>
+              data.openLines?.[i]?.locked ? null : (
               <path
                 key={`line-hit-${i}`}
                 data-testid="cam-open-line"
@@ -689,6 +693,7 @@ function ObjectPath({
   selected,
   picking,
   clickable,
+  locked,
   onClick,
   onHover,
 }: {
@@ -701,6 +706,8 @@ function ObjectPath({
   selected: boolean;
   picking: boolean;
   clickable: boolean;
+  /** Locked: drawn pale, clicks go through to what lies below. */
+  locked?: boolean;
   /** single: Ctrl held, the one object inside its group (Estlcam). */
   onClick(additive: boolean, single: boolean): void;
   onHover(on: boolean): void;
@@ -722,6 +729,9 @@ function ObjectPath({
       data-testid="cam-object"
       data-state={state}
       data-selected={selected || undefined}
+      data-locked={locked || undefined}
+      opacity={locked ? 0.3 : undefined}
+      pointerEvents={locked ? 'none' : undefined}
       onClick={(e) => {
         if (!clickable) return;
         e.stopPropagation();

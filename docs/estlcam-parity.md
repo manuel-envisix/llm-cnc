@@ -240,7 +240,7 @@ Replayed on a circle inside a square, with and without a thread mill in the tool
 | Behaviour in Estlcam | Envisix | Status | Test |
 |---|---|---|---|
 | Copy, Paste, Delete, Group, Ungroup | in the edit bar | same | `e2e/cam-contours.spec.ts` |
-| Lock / Hide and Unlock all: locked objects are pale and ignored by selection, but still cut | not built | missing | – |
+| Lock / Hide and Unlock all: locked objects are pale and ignored by selection, but still cut | Lock and Unlock all in the edit bar, for objects and lines; clicks go through a locked object to what lies below | same | `apps/server/src/machining-order.test.ts`, `e2e/cam-estlcam.spec.ts` |
 | Invert tabs: cut only over the former tab spans (tab length plus tool diameter) and stay above the material elsewhere, to finish a part under clamps; again goes back | the same, as the Invert tabs toggle next to the path edits of selected parts with tabs | same | `estlcam-parity.test.ts`, `e2e/cam-estlcam.spec.ts` |
 | Mark tabs: a program that stops above each tab, to place clamps | not built | missing | – |
 | Chamfer only: a program with the chamfers alone | not built; chamfers are a job of their own in the program | missing | – |

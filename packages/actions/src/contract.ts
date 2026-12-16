@@ -918,6 +918,13 @@ export const ACTIONS = {
               .describe(
                 'Machining order (Estlcam Nr.): positive numbers are cut first from the smallest up, then the objects without a number, then negative ones from the most negative up. Count 10, 20, 30 to leave room. null or 0 = automatic. Works within the job of one tool.',
               ),
+            locked: z
+              .boolean()
+              .nullable()
+              .optional()
+              .describe(
+                'Estlcam Sperren: a locked object is drawn pale and the page leaves it out of selection and edits; it is still cut. false or null unlocks it.',
+              ),
             holes: z.boolean().nullable().optional(),
             toolId: z.string().min(1).max(40).nullable().optional(),
             pocketing: z
@@ -1068,6 +1075,16 @@ export const ACTIONS = {
         .describe(
           'Engraving side per open line (Estlcam Gravur rechts, links), {"<line index>": side}: centre (the default) runs the tool centre on the line; right or left runs the tool beside it, its edge on the line, as seen in the direction the line was drawn. null goes back to centre.',
         ),
+      lineLocks: z
+        .record(z.string().regex(/^\d+$/), z.boolean())
+        .optional()
+        .describe(
+          'Lock (true) or unlock (false) open lines, {"<line index>": true} (Estlcam Sperren): locked lines are pale and left out of selection; they are still engraved.',
+        ),
+      unlockAll: z
+        .boolean()
+        .optional()
+        .describe('Estlcam Alle entsperren: unlocks every object and open line.'),
       lineOrders: z
         .record(z.string().regex(/^\d+$/), z.number().int().min(-9999).max(9999).nullable())
         .optional()

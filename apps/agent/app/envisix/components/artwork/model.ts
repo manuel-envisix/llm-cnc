@@ -90,6 +90,8 @@ export interface Shape {
   startDepthMm?: number;
   /** Machining order (Estlcam "Nr."): positive first, negative last; null = automatic. */
   order?: number | null;
+  /** Locked (Estlcam Sperren): pale, left out of selection and edits, still cut. */
+  locked?: boolean;
   /** false: only the outer outline is cut; its holes are left alone. */
   cutsHoles?: boolean;
   /** Its tool (own or the drawing's; null = installed) and its own choice. */
@@ -196,6 +198,8 @@ export interface Artwork {
     side?: EngraveSide;
     /** Machining order (Estlcam "Nr."); null = automatic. */
     order?: number | null;
+    /** Locked (Estlcam Sperren): left out of selection. */
+    locked?: boolean;
     bounds: number[];
     fromText?: number;
   }[];
