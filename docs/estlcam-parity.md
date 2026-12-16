@@ -198,7 +198,8 @@ Replayed on a circle inside a square, with and without a thread mill in the tool
 
 | Behaviour in Estlcam | Envisix | Status | Test |
 |---|---|---|---|
-| Cutting depth "Ask": the depth is asked for when the program is saved | parts go through the stock; other objects need a depth before a job | differs on purpose: a through cut is known from the workpiece, so Envisix does not ask | – |
+| Cutting depth "Ask": the depth is asked for when the program is saved | parts go through the stock, so Envisix does not ask for them | differs on purpose: a through cut is known from the workpiece | – |
+| Preview and saving ask for one depth for all yellow objects (no depth of their own); objects with their own depth keep it | the same: Preview and Create job ask, the answer becomes the job depth. Estlcam offered 3 mm, Envisix offers the job depth or else the tool diameter (open question E14) | same | `e2e/cam-estlcam.spec.ts` |
 | Tab length 3 mm, tab height "Full" (as high as the material) | 6 mm long, 3 mm high; a height at or above the cut depth gives a tab as high as the material | differs in the default only; full height works | `estlcam-parity.test.ts` |
 
 ## Zero

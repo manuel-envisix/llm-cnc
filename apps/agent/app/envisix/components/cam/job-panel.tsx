@@ -208,10 +208,14 @@ function Group({ title, open, children }: { title: string; open?: boolean; child
 }
 
 /** Why the job cannot be created yet, or null. */
-export function jobBlocked(model: ArtworkModel): string | null {
+/**
+ * Why no job can be made now, or null. With `askDepth` objects without a depth do not block: the
+ * page asks for one first, as Estlcam does.
+ */
+export function jobBlocked(model: ArtworkModel, askDepth = false): string | null {
   const { data, workpiece } = model;
   if (!data) return 'No drawing';
-  if (data.shapes.some((s) => s.depthSource === 'missing'))
+  if (!askDepth && data.shapes.some((s) => s.depthSource === 'missing'))
     return 'Set a depth for the yellow objects or a job depth first (Job settings)';
   if (data.shapes.some((x) => THROUGH.includes(x.mode)) && !workpiece?.spoilboard)
     return 'Cutting through needs a spoilboard (Tools)';

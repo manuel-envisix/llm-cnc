@@ -38,6 +38,7 @@ import { ToolTable } from '@/envisix/components/cam/tool-table';
 import { usersOf } from '@/envisix/components/cam/tool-edit';
 import { SavedDrawings } from '@/envisix/components/cam/saved-drawings';
 import { TextPanel } from '@/envisix/components/cam/text-panel';
+import { DepthAsk } from '@/envisix/components/cam/depth-ask';
 import { textLineAt } from '@/envisix/components/cam/text-line';
 import { TransformPanel, type TransformTool } from '@/envisix/components/cam/transform-panel';
 import { useArtwork } from '@/envisix/components/cam/use-artwork';
@@ -97,6 +98,7 @@ export function CamWorkbench() {
   const [lineSelection, setLineSelection] = useState<ReadonlySet<number>>(new Set());
   const [hover, setHover] = useState<number | null>(null);
   const [showPath, setShowPath] = useState(false);
+  const [askDepth, setAskDepth] = useState<'preview' | 'job' | null>(null);
   /** Side view under the drawing (Estlcam Seitenansicht) and its height in pixels. */
   const [showSide, setShowSide] = useState(false);
   const [sideHeight, setSideHeight] = useState(240);
@@ -419,7 +421,11 @@ export function CamWorkbench() {
     if (t.status !== 'ready' || disabled[t.id]) return;
     switch (t.kind) {
       case 'toggle':
-        return t.id === 'side' ? setShowSide((v) => !v) : setShowPath((v) => !v);
+        if (t.id === 'side') return setShowSide((v) => !v);
+        if (!showPath && data?.shapes.some((s) => s.depthSource === 'missing')) {
+          return setAskDepth('preview');
+        }
+        return setShowPath((v) => !v);
       case 'panel':
         return setPanel((cur) =>
           cur === t.id ? null : (t.id as 'arrange' | TransformTool),
@@ -833,7 +839,10 @@ export function CamWorkbench() {
   }
 
   const hovered = hover === null ? null : (data.shapes[hover] ?? null);
-  const blocked = jobBlocked(model);
+  const blocked = jobBlocked(model, true);
+  /** Objects without a depth: the preview and the job ask for one first (Estlcam). */
+  const needsDepth = data.shapes.some((s) => s.depthSource === 'missing');
+  const createOrAsk = () => (needsDepth ? setAskDepth('job') : void model.createJob());
   const toggled = new Set<PaletteId>([
     ...(showPath ? (['preview'] as const) : []),
     ...(showSide ? (['side'] as const) : []),
@@ -1082,7 +1091,7 @@ export function CamWorkbench() {
           <Settings2 className="size-3.5" /> Job…
         </Button>
         <span title={blocked ?? (data.jobId ? 'The job follows this drawing' : undefined)}>
-          <Button size="sm" disabled={busy || Boolean(blocked)} onClick={() => void model.createJob()}>
+          <Button size="sm" disabled={busy || Boolean(blocked)} onClick={createOrAsk}>
             {(data.tools?.length ?? 0) > 1
               ? `${data.jobId || Object.keys(data.groupJobs ?? {}).length ? 'Update' : 'Create'} program (${data.tools!.length} tools)`
               : data.jobId
@@ -1093,6 +1102,20 @@ export function CamWorkbench() {
       </header>
 
       <div className="relative min-h-0 flex-1 overflow-hidden">
+        {askDepth && (
+          <DepthAsk
+            initial={data.depthMm ?? model.tool?.diameterMm ?? 3}
+            busy={busy}
+            onCancel={() => setAskDepth(null)}
+            onAnswer={(depthMm) => {
+              const then = askDepth;
+              setAskDepth(null);
+              void update({ depthMm }).then(() =>
+                then === 'job' ? model.createJob() : setShowPath(true),
+              );
+            }}
+          />
+        )}
         <CamCanvas
           data={data}
           groove={groove}
@@ -1621,7 +1644,7 @@ export function CamWorkbench() {
               <Button
                 size="sm"
                 disabled={busy || Boolean(blocked)}
-                onClick={() => void model.createJob()}
+                onClick={createOrAsk}
               >
                 {data.jobId ? 'Update job' : 'Create job'}
               </Button>

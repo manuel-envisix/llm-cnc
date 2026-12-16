@@ -37,7 +37,7 @@ listed at the end; this page is about CAM.
 | Work area 200 × 150, Zero point → Centre | workpiece size, origin `stock`; the white area shows where the G-code lies | same |
 | Move objects on the work area; it stays where it is | the workpiece is pinned once objects move; "Centre on workpiece" centres it again | same |
 | Zero point in the work area's centre | origin `stock-centre` | same |
-| Save CNC program asks for the depth of objects without one (20 mm on 19 mm) | job depth; may reach into the spoilboard allowance (B-41) | same |
+| Save CNC program asks for the depth of objects without one (20 mm on 19 mm) | Preview and Create job ask for the job depth when objects have none; it may reach into the spoilboard allowance (B-41) | same, replayed |
 | Preview, simulation | Preview panel: toolpaths, machining time, objects per tool change in cutting order, rapids on or off | same, replayed; Play draws the cut as it goes, faster, slower and step by step |
 | Save project (.E12) | every change is stored at once (B-33) | other way |
 
@@ -59,7 +59,7 @@ listed at the end; this page is about CAM.
 
 | Step | Envisix | Status |
 |---|---|---|
-| Circular pockets for felt pads, depth 1 | Circular pocket | same |
+| Circular pockets for felt pads, depth 1 | Circular pocket: like Estlcam's Helical drill it enters on a helix in the middle, clears ring by ring outwards and finishes the wall; Drill makes a hole of the tool size in the centre | same, replayed |
 | Text along a line: 18 mm, centred, italic, font Estlcam Geo1, depth 1 | a click on the line puts the text along it from the nearer end; Centre, italic, six single-stroke fonts (Sans is close to Geo1) | same, replayed |
 | QR code from a PNG | – | **missing** |
 | Drag with Move, snapping to the centre mark | Move: green frame with centre cross, borders and corner circles; snaps to centres and corners of other objects, else to the grid; X, Y and turn fields | same, replayed (the lab cannot drag; frame and fields compared) |

@@ -430,3 +430,26 @@ test('Toolpath to drawing: the part path becomes a drawn contour', async ({ page
     ((await act(request, 'get_artwork')).json.shapes as { mode: string }[]).map((s) => s.mode);
   await expect.poll(modes).toEqual(['skip', 'skip']);
 });
+
+test('Preview asks for a depth when objects have none, as Estlcam does', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const dxf = file(square('A', 0, 30));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Ask', dxf })).status).toBe(200);
+  // A pocket without its own depth and no job depth: yellow.
+  const set = await act(request, 'update_artwork', { modes: { '0': 'pocket' } });
+  expect(set.status, JSON.stringify(set.json)).toBe(200);
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(1, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-preview').click();
+  const ask = page.getByRole('dialog', { name: 'Cutting depth' });
+  await expect(ask).toBeVisible();
+  await ask.getByLabel('Cutting depth for the objects without one (mm)').fill('2');
+  await ask.getByRole('button', { name: 'OK' }).click();
+  await expect(ask).toHaveCount(0);
+  await expect.poll(async () => (await act(request, 'get_artwork')).json.depthMm).toBe(2);
+  await expect(page.getByTestId('cam-preview-time')).toBeVisible();
+});
