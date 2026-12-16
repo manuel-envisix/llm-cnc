@@ -800,6 +800,29 @@ describe('Peel pocketing (Estlcam Schälen)', () => {
   });
 });
 
+describe('Carve depth (Estlcam)', () => {
+  it('carves no deeper than the cone of the bit and clears the floor there', () => {
+    // Replayed: a 3 mm 90° bit on a 20 × 8 mm carve cuts 1.5 mm deep; the inside gets a floor.
+    const paths = artworkToolpaths(
+      artworkGeometry('<svg><rect x="0" y="0" width="20" height="8"/></svg>', 20),
+      {
+        tool: { type: 'v-bit', diameterMm: 3, angleDeg: 90 },
+        depthMm: 10,
+        depthPerPassMm: 10,
+        stepoverPercent: 40,
+        modes: ['vcarve'],
+        defaultMode: 'vcarve',
+      },
+    ).paths;
+    const deepest = Math.max(...paths.map((p) => p.depthMm));
+    expect(deepest).toBeCloseTo(1.5, 2);
+    // Rings at the floor depth reach the middle of the shape.
+    const floor = paths.filter((p) => Math.abs(p.depthMm - 1.5) < 1e-6);
+    const ys = floor.flatMap((p) => p.points.map(([, y]) => y));
+    expect(Math.min(...ys.map((y) => Math.abs(y - 4)))).toBeLessThan(0.6);
+  });
+});
+
 describe('Halfpipe (Estlcam)', () => {
   // Replayed in the lab: a 60 × 12 pocket gets a half round floor along its length, as deep as
   // half its width; the program has a roughing and a finishing step.

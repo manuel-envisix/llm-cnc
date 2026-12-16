@@ -1800,7 +1800,11 @@ export function artworkToolpaths(
       // Beyond the depth cap the bit clears a flat bottom: there the spacing is the stepover of
       // the tool (Estlcam Räumzustellung), else it keeps the ridges between neighbouring grooves
       // below ~0.15 mm.
-      const cap = tip / 2 + depthMm * k;
+      // The cone cuts no deeper than its own height (Estlcam, replayed: a 3 mm 90° bit carves an
+      // 8 mm wide shape 1.5 mm deep and clears the floor there).
+      const cone = (tool.diameterMm - tip) / 2 / k;
+      const deep = Math.min(depthMm, cone);
+      const cap = tip / 2 + deep * k;
       const flatStep = Math.max(step, options.vcarveFloorStepMm ?? tip + 2 * k * 0.15);
       const distances: number[] = [];
       for (let level = tip / 2 + step; level <= field.maxD + 1e-9;) {
@@ -1808,7 +1812,7 @@ export function artworkToolpaths(
         level += level >= cap ? flatStep : step;
       }
       levelLoops(field, distances).forEach((loops, l) => {
-        const depth = Math.min(depthMm, (distances[l]! - tip / 2) / k);
+        const depth = Math.min(deep, (distances[l]! - tip / 2) / k);
         for (const loop of loops) {
           paths.push({
             points: loop,
@@ -2957,7 +2961,16 @@ export function analyzeArtwork(
       else if (loss > 0.1)
         notes.push(`Pocket: ${Math.round(loss * 100)} % stays uncut (narrower than the tool).`);
     }
+    const cone = vbit ? vDepthForWidth(tool, tool.diameterMm) : Infinity;
     if (
+      (mode === 'vcarve' || (mode === 'pocket' && vbit)) &&
+      fullDepth !== null &&
+      fullDepth > cone + 1e-6
+    ) {
+      notes.push(
+        `V-carve: wider than the ${fmt(tool.diameterMm)} mm bit; it cuts at most ${fmt(cone)} mm deep and clears the floor there.`,
+      );
+    } else if (
       (mode === 'vcarve' || (mode === 'pocket' && vbit)) &&
       fullDepth !== null &&
       fullDepth > depthMm + 1e-6
@@ -2999,7 +3012,12 @@ export function analyzeArtwork(
     // Depth that V-carves ~75 % of the shapes completely; at least 0.3 mm.
     const full = regions.map((r) => r.vcarveFullDepthMm ?? 0).sort((a, b) => a - b);
     const p75 = full[Math.min(full.length - 1, Math.floor(full.length * 0.75))] ?? depthMm;
-    suggestedDepthMm = Math.max(0.3, Math.ceil(p75 * 10) / 10);
+    // Never deeper than the cone of the bit cuts.
+    const cone = vDepthForWidth(tool, tool.diameterMm);
+    suggestedDepthMm = Math.max(
+      0.3,
+      Math.min(Math.floor(cone * 10) / 10, Math.ceil(p75 * 10) / 10),
+    );
     recommendations.push(
       `V-bit ${fmt(tool.angleDeg ?? 0)}°: max depth ${fmt(suggestedDepthMm)} mm V-carves shapes up to ${fmt(grooveWidth(tool, suggestedDepthMm))} mm wide completely; wider shapes get a flat bottom.`,
     );

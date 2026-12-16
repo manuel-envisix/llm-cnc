@@ -131,10 +131,13 @@ describe('side view (Estlcam Seitenansicht)', () => {
     expect(set.status, JSON.stringify(set.json)).toBe(200);
     const view = (await h.act('get_side_view', {})).json;
     const carve = (view.tools[0].objects as Obj[]).find((o) => o.key === 's0')!;
-    // Deeper allowed than the V needs: the carve stops where the V is full width (8.05 mm).
+    // Deeper allowed than the V needs: the V would be full width at 8.05 mm, but the cone of
+    // the 6 mm 60° bit cuts at most 5.2 mm deep; Estlcam stops there too and clears the floor.
     const full = set.json.shapes[0].vcarveFullDepthMm as number;
     expect(full).toBeGreaterThan(4);
-    expect(Math.abs(carve.depthMm - full)).toBeLessThan(0.1);
+    const cone = (6 - 0.2) / 2 / Math.tan(Math.PI / 6);
+    expect(carve.depthMm).toBeLessThanOrEqual(cone + 0.05);
+    expect(carve.depthMm).toBeGreaterThan(cone - 0.3);
     expect(view.maxDepthMm).toBe(carve.depthMm);
     expect(view.deepestObject.key).toBe('s0');
   }, 60_000);

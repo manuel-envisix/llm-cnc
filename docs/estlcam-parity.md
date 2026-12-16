@@ -53,7 +53,9 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | Right and left of a closed contour follow its drawn direction: right of a counter-clockwise rectangle is outside with rounded corners, of a clockwise one inside | the same | same | `packages/cam/src/estlcam-parity.test.ts` |
 | Right and left of an open line are read from the end nearest the click; a second click from the other end adds a second engraving on the other side | the side is read the same way; a line keeps one engraving, so the second click turns it to the other side | other way | `e2e/cam-contours.spec.ts` |
 | A box dragged with an operation tool gives it to every contour inside | the same | not replayed yet: the lab cannot drag | – |
-| Carve on letters and logos | Carve with a V-bit | not replayed yet: the lab has no V-bit | – |
+| Carve on letters and logos | Carve with a V-bit | same, replayed (Estlcam takes a flat tool as a 90° bit after a warning) | `estlcam-parity.test.ts` |
+| A carve wider than the bit goes only as deep as the cone (3 mm 90° bit on an 8 mm wide shape: 1.5 mm); inside it the floor is cleared, in the preview as Linear pocketing plus a wall pass, and no depth is asked | the same depth limit, also in the suggested depth; the floor is cleared in rings at the floor stepover | differs: floor in rings | `estlcam-parity.test.ts`, `apps/server/src/side-view.test.ts` |
+| A carve with a high stepover (75 %) warns that the floor will be rough | no warning | differs (open question E12) | – |
 
 ## Tabs
 
@@ -125,7 +127,7 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | Behaviour in Estlcam | Envisix | Status | Test |
 |---|---|---|---|
 | Next to Pocketing the panel has a Tool: a bigger tool clears the pocket first, at the very start of the program; the object tool then cuts what it could not reach | the same; the object tool leaves out every pass whose tool disk the bigger tool has already cleared | same | `apps/server/src/finish-tool.test.ts` |
-| Estlcam allows it only with Linear pocketing and for carves | pockets with Linear or Parallel; not for carves yet | other way | `packages/cam/src/estlcam-parity.test.ts` |
+| Estlcam allows it only with Linear pocketing and for carves | pockets with any strategy; not for carves yet | other way | `packages/cam/src/estlcam-parity.test.ts` |
 
 ## Carve width
 
