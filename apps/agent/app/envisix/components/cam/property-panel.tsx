@@ -62,7 +62,7 @@ export interface SettingsChange {
   chamferToolId?: string | null;
   finishToolId?: string | null;
   pocketToolId?: string | null;
-  tabs?: Record<string, number> | null;
+  tabs?: Record<string, number | boolean> | null;
 }
 
 /**
@@ -110,6 +110,10 @@ export function SelectionPanel({
   const notes = selected.flatMap((s) => s.notes.map((n) => `${s.label}: ${n}`));
   const modes = allowedModes(data, vbit, mode === 'mixed' ? undefined : mode);
   const placed = selected.some((s) => (data.tabPoints[s.index]?.length ?? 0) > 0);
+  const held = (s: Shape) =>
+    THROUGH.includes(s.mode) && ((s.tabs?.count ?? 0) > 0 || (data.tabPoints[s.index]?.length ?? 0) > 0);
+  const tabbed = selected.length > 0 && selected.every(held);
+  const inverted = tabbed && selected.every((s) => s.ownTabs?.inverted === true);
 
   return (
     <section
@@ -202,10 +206,24 @@ export function SelectionPanel({
             onPick={onPick}
           />
         ))}
+        {tabbed && (
+          <button
+            type="button"
+            aria-pressed={inverted}
+            className={cn(
+              'ml-auto self-center rounded px-1 text-[11px] hover:underline',
+              inverted ? 'bg-teal/15 font-medium text-teal-ink' : 'text-teal-ink',
+            )}
+            title="Invert tabs (Estlcam Haltestege invertieren): the tool cuts only where the tabs were and leaves tabs where it cut. To finish a part whose clamps sat on generous tabs. Click again to go back."
+            onClick={() => onSettings({ tabs: { inverted: !inverted } })}
+          >
+            Invert tabs
+          </button>
+        )}
         {placed && (
           <button
             type="button"
-            className="ml-auto self-center text-[11px] text-teal-ink hover:underline"
+            className="self-center text-[11px] text-teal-ink hover:underline"
             title="Remove the placed tabs: the parts get evenly spaced tabs again"
             onClick={onEvenTabs}
           >

@@ -75,6 +75,11 @@ export interface TabSettings {
   heightMm: number;
   /** Rounded tabs: the tool rises and falls along a cosine instead of lifting straight. */
   round?: boolean;
+  /**
+   * Inverted tabs (Estlcam Haltestege invertieren): the tool cuts only where the tabs were and
+   * leaves tabs where it cut, to finish a part whose clamps sat on the tabs.
+   */
+  inverted?: boolean;
 }
 
 export interface ArtworkTool {
@@ -2388,7 +2393,21 @@ function tabIntervals(
   const first = intervals[0];
   const last = intervals[intervals.length - 1];
   if (intervals.length > 1 && last![1] - length > first![0] - 1e-6) intervals.pop();
-  return intervals;
+  return tabs.inverted ? invertedTabs(intervals, length) : intervals;
+}
+
+/**
+ * The stretches between the tabs, as tabs (Estlcam: invert tabs). The tool then cuts over each
+ * former tab span, which is tab length plus tool diameter, and lifts everywhere else.
+ */
+export function invertedTabs(intervals: [number, number][], length: number): [number, number][] {
+  if (!intervals.length) return [];
+  const out: [number, number][] = [];
+  intervals.forEach(([, b], i) => {
+    const next = i + 1 < intervals.length ? intervals[i + 1]![0] : intervals[0]![0] + length;
+    if (next - b > 1e-6) out.push([b % length, (b % length) + (next - b)]);
+  });
+  return out.sort((x, y) => x[0] - y[0]);
 }
 
 /** A tab: its centre on the tool path and the shape it holds (drawing coordinates, mm). */

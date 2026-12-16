@@ -1,6 +1,7 @@
 import { hasErrors, interpret } from '@envisix/gcode';
 import { describe, expect, it } from 'vitest';
 import {
+  invertedTabs,
   artworkGeometry,
   artworkToolpaths,
   autoOvercutCorners,
@@ -149,6 +150,33 @@ describe('holding tabs', () => {
     expect(r.summary.tabs?.every((t) => t.topZ === -6.5)).toBe(true);
   });
 
+  it('makes valid G-code with inverted tabs, cutting through only over the former tabs', () => {
+    const plain = part({ heightMm: 50 });
+    const r = generateJob(
+      job([
+        {
+          type: 'engrave-artwork',
+          svg: `<svg>${square(0, 0, 40)}</svg>`,
+          widthMm: 40,
+          depthMm: 1,
+          regionModes: ['part'],
+          tabs: { count: 2, widthMm: 6, heightMm: 50 },
+          regionTabs: { '0': { inverted: true } },
+          overcutMm: 0.5,
+        },
+      ]),
+    );
+    expect(r.ok).toBe(true);
+    const cut = (g: string[]) =>
+      interpret(g)
+        .segments.filter((s) => s.kind === 'feed' && s.from.z <= -9 && s.to.z <= -9)
+        .reduce((a, s) => a + Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y), 0);
+    expect(hasErrors(interpret(r.gcode))).toBe(false);
+    // The last pass now runs only over the two former tab spans of 6 + 3 mm.
+    expect(cut(r.gcode)).toBeGreaterThan(0);
+    expect(cut(r.gcode)).toBeLessThan(cut(plain.gcode) / 4);
+  });
+
   it("lifts to the stock top over a tab as high as the cut, Estlcam's Full", () => {
     const r = part({ heightMm: 50 });
     expect(r.ok).toBe(true);
@@ -172,6 +200,49 @@ describe('holding tabs', () => {
     );
     expect(rising.length).toBeGreaterThan(20);
     expect(Math.max(...rising.map((s) => s.to.z - s.from.z))).toBeLessThan(0.3);
+  });
+
+  it('inverts the tabs: cuts only over the former tab spans (Estlcam Invert tabs)', () => {
+    const run = (inverted: boolean) =>
+      artworkToolpaths(geo, {
+        tool: flat3,
+        depthMm: 1,
+        depthPerPassMm: 3,
+        stepoverPercent: 40,
+        modes: ['part'],
+        defaultMode: 'part',
+        throughDepthMm: 9.5,
+        stockThicknessMm: 9,
+        tabs: { count: 2, widthMm: 3, heightMm: 9 },
+        regionTabs: { 0: { inverted } },
+      }).paths.find((p) => p.tabs)!;
+    const plain = run(false);
+    const inv = run(true);
+    const length = pathLength(plain.points);
+    const sum = (t: [number, number][]) => t.reduce((n, [a, b]) => n + b - a, 0);
+    // Two tabs of 3 mm with a 3 mm tool: the tool lifts over 6 mm each, and cuts there inverted.
+    expect(sum(plain.tabs!)).toBeCloseTo(12, 6);
+    expect(inv.tabs).toHaveLength(2);
+    expect(sum(inv.tabs!)).toBeCloseTo(length - 12, 6);
+    // Each inverted tab starts where a former tab ended.
+    const ends = plain.tabs!.map(([, b]) => b % length).sort((a, b) => a - b);
+    expect(inv.tabs!.map(([a]) => a)).toEqual(ends.map((e) => expect.closeTo(e, 6)));
+  });
+
+  it('invertedTabs leaves a loop without tabs alone and wraps past the start', () => {
+    expect(invertedTabs([], 100)).toEqual([]);
+    expect(
+      invertedTabs(
+        [
+          [10, 20],
+          [90, 105],
+        ],
+        100,
+      ),
+    ).toEqual([
+      [5, 10],
+      [20, 90],
+    ]);
   });
 
   it('keeps a tab placed across the contour start instead of moving it', () => {

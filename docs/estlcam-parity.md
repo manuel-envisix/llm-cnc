@@ -241,7 +241,7 @@ Replayed on a circle inside a square, with and without a thread mill in the tool
 |---|---|---|---|
 | Copy, Paste, Delete, Group, Ungroup | in the edit bar | same | `e2e/cam-contours.spec.ts` |
 | Lock / Hide and Unlock all: locked objects are pale and ignored by selection, but still cut | not built | missing | – |
-| Invert tabs: cut where the tabs were and leave tabs where it cut, to finish a part under clamps | not built | missing | – |
+| Invert tabs: cut only over the former tab spans (tab length plus tool diameter) and stay above the material elsewhere, to finish a part under clamps; again goes back | the same, as the Invert tabs toggle next to the path edits of selected parts with tabs | same | `estlcam-parity.test.ts`, `e2e/cam-estlcam.spec.ts` |
 | Mark tabs: a program that stops above each tab, to place clamps | not built | missing | – |
 | Chamfer only: a program with the chamfers alone | not built; chamfers are a job of their own in the program | missing | – |
 | Toolpath to drawing: the toolpaths of the selection become drawing lines | not built | missing | – |

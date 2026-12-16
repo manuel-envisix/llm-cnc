@@ -983,6 +983,12 @@ export const ACTIONS = {
                 widthMm: z.number().positive().max(50).optional(),
                 heightMm: z.number().positive().max(50).optional(),
                 round: z.boolean().optional(),
+                inverted: z
+                  .boolean()
+                  .optional()
+                  .describe(
+                    'Estlcam Invert tabs: the tool cuts only where the tabs were and leaves tabs where it cut. For finishing a part whose clamps sat on generous tabs; false goes back.',
+                  ),
               })
               .nullable()
               .optional(),

@@ -231,6 +231,7 @@ export const OperationSchema = z.discriminatedUnion('type', [
           widthMm: positiveMm.max(50).optional(),
           heightMm: positiveMm.max(50).optional(),
           round: z.boolean().optional(),
+          inverted: z.boolean().optional(),
         }),
       )
       .default({}),

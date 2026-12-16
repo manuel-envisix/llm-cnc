@@ -48,6 +48,8 @@ export interface Tabs {
   heightMm: number;
   /** Rounded tabs: the tool rises and falls along a curve over the tab. */
   round?: boolean;
+  /** Inverted (Estlcam): cut only where the tabs were, leave tabs where it cut. */
+  inverted?: boolean;
 }
 
 /** An added shape: a copy of a drawing shape, or a contour drawn on the CAM page. */
