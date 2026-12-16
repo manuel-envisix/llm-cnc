@@ -1,4 +1,5 @@
 import { chamferBand, grooveCentre, grooveWidth } from './side-band';
+import { NO_GRID, gridOn, type Grid } from '@/envisix/components/cam/grid';
 import {
   type ReactNode,
   useMemo,
@@ -88,7 +89,7 @@ export function CamCanvas({
   onLineClick,
   onBackgroundClick,
   onPoint,
-  gridMm = 0,
+  gridMm = NO_GRID,
   editTabs = false,
   onTabRemove,
   onTabMove,
@@ -128,7 +129,7 @@ export function CamCanvas({
    */
   onPoint(x: number, y: number, right?: boolean): void;
   /** Grid spacing in mm; 0 = about 20 lines across the drawing. */
-  gridMm?: number;
+  gridMm?: Grid;
   /** Tabs tool active: tab marks can be clicked (remove) and dragged (move). */
   editTabs?: boolean;
   onTabRemove?(region: number, at: [number, number]): void;
@@ -182,7 +183,11 @@ export function CamCanvas({
   // Right and middle button pan, the wheel zooms; the left button selects (Estlcam).
   const zoom = useZoomPan(zoomBase, data.artworkId, true, [1, 2]);
   const mark = Math.max(3, Math.max(widthMm, heightMm) / 30);
-  const grid = gridMm > 0 ? gridMm : gridStep(Math.max(area.w, area.h));
+  // The grid lines: the edit panel's grid through the job's zero, else round automatic lines.
+  const auto = gridStep(Math.max(area.w, area.h));
+  const grid = gridOn(gridMm)
+    ? { x: gridMm.x, y: gridMm.y, at: gridMm.at ?? [0, 0] }
+    : { x: auto, y: auto, at: [0, 0] };
 
   /** The selection box: start and current point, in SVG user units. */
   const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
@@ -401,9 +406,16 @@ export function CamCanvas({
         data-testid="cam-canvas"
       >
         <defs>
-          <pattern id="cam-grid" width={grid} height={grid} patternUnits="userSpaceOnUse">
+          <pattern
+            id="cam-grid"
+            x={grid.at[0]}
+            y={grid.at[1]}
+            width={grid.x}
+            height={grid.y}
+            patternUnits="userSpaceOnUse"
+          >
             <path
-              d={`M${grid},0L0,0L0,${grid}`}
+              d={`M${grid.x},0L0,0L0,${grid.y}`}
               fill="none"
               stroke="oklch(0.9 0.005 250)"
               strokeWidth={1}

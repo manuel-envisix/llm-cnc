@@ -1,3 +1,5 @@
+import { NO_GRID, gridOn, gridPoint, type Grid } from '@/envisix/components/cam/grid';
+
 /**
  * Picking a point for the zero, as Estlcam's point functions do it (Punktsammelfunktionen):
  * - Automatic snaps to distinctive points of the drawing: corners, the ends of lines and arcs,
@@ -99,7 +101,7 @@ export function snapPoint(
   points: readonly Pt[],
   p: Pt,
   tolMm: number,
-  gridMm = 0,
+  grid: Grid = NO_GRID,
 ): { at: Pt; kind: 'point' | 'grid' | 'free' } {
   let best: Pt | null = null;
   let bestD = tolMm;
@@ -111,12 +113,7 @@ export function snapPoint(
     }
   }
   if (best) return { at: best, kind: 'point' };
-  if (gridMm > 0) {
-    return {
-      at: [Math.round(p[0] / gridMm) * gridMm, Math.round(p[1] / gridMm) * gridMm],
-      kind: 'grid',
-    };
-  }
+  if (gridOn(grid)) return { at: gridPoint(p, grid), kind: 'grid' };
   return { at: p, kind: 'free' };
 }
 

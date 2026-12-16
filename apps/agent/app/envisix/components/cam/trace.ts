@@ -132,14 +132,6 @@ export function snap(g: TraceGraph, p: Pt, tolMm: number): Snap | null {
 
 const round = (v: number) => Math.round(v * 100) / 100;
 
-/**
- * The grid point nearest to `p` (Estlcam: Raster). Manual contours snap to it where no drawing
- * point is in reach; a spacing of 0 leaves the point free.
- */
-export function gridPoint(p: Pt, gridMm: number): Pt {
-  if (!(gridMm > 0)) return p;
-  return [round(Math.round(p[0] / gridMm) * gridMm), round(Math.round(p[1] / gridMm) * gridMm)];
-}
 
 /** Start points of a snap with their distance (a segment point reaches both ends). */
 function ends(g: TraceGraph, s: Snap): [number, number][] {

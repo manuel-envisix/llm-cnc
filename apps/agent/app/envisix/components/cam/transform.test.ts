@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { squareGrid } from './grid';
 import {
   mirrorLayout,
   movedLayout,
@@ -160,7 +161,7 @@ describe('dragging the selection (Estlcam Schieben)', () => {
   });
 
   it('puts the centre on the grid when no target is near', () => {
-    expect(snapDrag(box, [7.3, 3.1], [], 1, 1).delta).toEqual([7, 3]);
+    expect(snapDrag(box, [7.3, 3.1], [], 1, squareGrid(1)).delta).toEqual([7, 3]);
   });
 
   it('moves every selected placement by the same distance', () => {

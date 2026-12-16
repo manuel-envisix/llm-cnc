@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildGraph, closes, enclosedArea, gridPoint, route, snap, type Pt } from './trace';
+import { buildGraph, closes, enclosedArea, route, snap, type Pt } from './trace';
 
 // A 10 × 10 square as four separate lines (as DXF LINE entities), and a diagonal from the
 // lower-left corner to a point outside the square.
@@ -158,17 +158,5 @@ describe('manual contour route', () => {
     expect(closes(pts, [0.2, 0.1], 0.5)).toBe(true);
     expect(closes(pts.slice(0, 2), [0, 0], 0.5)).toBe(false);
     expect(enclosedArea(pts)).toBe(100);
-  });
-});
-
-describe('grid snapping (Estlcam Raster)', () => {
-  it('puts a free point on the nearest grid point', () => {
-    expect(gridPoint([12.4, 7.6], 1)).toEqual([12, 8]);
-    expect(gridPoint([12.4, -7.6], 0.5)).toEqual([12.5, -7.5]);
-    expect(gridPoint([0.33, 0.67], 0.1)).toEqual([0.3, 0.7]);
-  });
-
-  it('leaves the point free without a grid', () => {
-    expect(gridPoint([12.4, 7.6], 0)).toEqual([12.4, 7.6]);
   });
 });

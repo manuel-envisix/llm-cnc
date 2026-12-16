@@ -1,4 +1,5 @@
 import { FileDiff, ImageIcon, ImagePlus, RefreshCw, Settings2, X } from 'lucide-react';
+import { NO_GRID, gridOn, squareGrid, type Grid } from '@/envisix/components/cam/grid';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/envisix/components/ui/button';
 import { api } from '@/envisix/lib/api';
@@ -107,7 +108,14 @@ export function CamWorkbench() {
   const [tilePreview, setTilePreview] = useState<TileCell[] | null>(null);
   // Tile in a circle: the centre picked with the point column next to Tile.
   const [tileCentre, setTileCentre] = useState<Pt | null>(null);
-  const [grid, setGrid] = useState(0);
+  // Grid spacing X and Y (Estlcam's two fields); 0 in either turns it off.
+  const [grid, setGrid] = useState<[number, number]>([0, 0]);
+  const zeroAt = data?.zeroMm;
+  /** The grid through the job's zero, as Estlcam aligns it. */
+  const gridSpec = useMemo<Grid>(
+    () => ({ x: grid[0], y: grid[1], at: zeroAt }),
+    [grid, zeroAt],
+  );
   /** The selection being dragged with Move open (Estlcam Schieben): move so far and snap target. */
   const [drag, setDrag] = useState<{ delta: Pt; at: Pt | null; turnDeg?: number } | null>(null);
   // Move: steps of the grid (1 mm without one) and turns in 15° steps, as Estlcam's checkbox.
@@ -163,14 +171,14 @@ export function CamWorkbench() {
   const tilePick = useZeroPick({
     data,
     activeId,
-    gridMm: grid,
+    gridMm: gridSpec,
     base: 'tile',
     onSet: (at) => setTileCentre(at),
   });
   const refPick = useZeroPick({
     data,
     activeId,
-    gridMm: grid,
+    gridMm: gridSpec,
     base: 'ref',
     onSet: (at) => {
       setRefAt(at);
@@ -186,7 +194,7 @@ export function CamWorkbench() {
   const drillPick = useZeroPick({
     data,
     activeId: activeId === 'drill-plain' ? drillPoint : activeId,
-    gridMm: grid,
+    gridMm: gridSpec,
     base: 'drill',
     onSet: (at) => void drillAt(at),
   });
@@ -206,7 +214,7 @@ export function CamWorkbench() {
   const stampPick = useZeroPick({
     data,
     activeId,
-    gridMm: grid,
+    gridMm: gridSpec,
     base: 'stamp',
     onSet: (at) => draw.stamp(at),
   });
@@ -214,7 +222,7 @@ export function CamWorkbench() {
     data,
     tool: active,
     selection,
-    gridMm: grid,
+    gridMm: gridSpec,
     stampTarget: stampPick.target,
     refAt,
     onCommit: async (change, select) => {
@@ -227,14 +235,14 @@ export function CamWorkbench() {
   const zero = useZeroPick({
     data,
     activeId,
-    gridMm: grid,
+    gridMm: gridSpec,
     onSet: (at) => void update({ origin: 'stock', stockAtMm: at }),
   });
   // The start of a new text is picked with the same point functions (Estlcam).
   const textPick = useZeroPick({
     data,
     activeId,
-    gridMm: grid,
+    gridMm: gridSpec,
     base: 'text',
     onSet: (at) => setTextAt(at),
   });
@@ -883,7 +891,8 @@ export function CamWorkbench() {
               .filter((s) => !selection.has(s.index) && s.loops[0])
               .flatMap((s) => snapPointsOf(s.bounds)),
           ];
-          const step = alignGrid ? grid || 1 : 0;
+          // Without a grid the steps are 1 mm (Estlcam).
+          const step = !alignGrid ? NO_GRID : gridOn(gridSpec) ? gridSpec : { ...squareGrid(1), at: zeroAt };
           const snapped = snapDrag(dragBox, along, targets, 10 * mmPerPx, step);
           const next =
             handle === 'x'
@@ -1070,7 +1079,7 @@ export function CamWorkbench() {
           hover={hover}
           toolpath={showPath ? toolpath : null}
           toolAt={showPath && played?.at ? [played.at[0], played.at[1]] : null}
-          gridMm={grid}
+          gridMm={gridSpec}
           editTabs={activeId === 'tabs'}
           onHover={setHover}
           onObjectClick={clickObject}

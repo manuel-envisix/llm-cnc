@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { NO_GRID, gridOn, gridPoint, type Grid } from '@/envisix/components/cam/grid';
 import type { AddedShape, Artwork, Mode } from '@/envisix/components/artwork/model';
 import { NumberField } from '@/envisix/components/cam/number-field';
 import type { PaletteTool } from '@/envisix/components/cam/operations';
@@ -6,7 +7,6 @@ import {
   buildGraph,
   closes,
   enclosedArea,
-  gridPoint,
   route,
   snap,
   type Pt,
@@ -45,7 +45,7 @@ export function useDrawTools({
   data,
   tool,
   selection,
-  gridMm = 0,
+  gridMm = NO_GRID,
   stampTarget = null,
   refAt = null,
   onCommit,
@@ -54,7 +54,7 @@ export function useDrawTools({
   tool: PaletteTool;
   selection: ReadonlySet<number>;
   /** Grid spacing set by the operator; manual contours snap to it (0: no grid snapping). */
-  gridMm?: number;
+  gridMm?: Grid;
   /**
    * Where the stamp lands, from the point column (Automatic snaps it): the preview follows it
    * and the reference dot is blue when it snapped, red when free (Estlcam). Null: the pointer.
@@ -95,7 +95,7 @@ export function useDrawTools({
     [graph, cursor, tol],
   );
   // Drawing points win; elsewhere the point lands on the grid (Estlcam: Raster 1 × 1 mm).
-  const onGrid = !snapped && cursor && gridMm > 0 ? gridPoint(cursor, gridMm) : null;
+  const onGrid = !snapped && cursor && gridOn(gridMm) ? gridPoint(cursor, gridMm) : null;
   const target: Pt | null = snapped?.at ?? onGrid ?? cursor;
   const suggestion = useMemo(
     () => (graph && trace?.last && snapped ? route(graph, trace.last, snapped) : null),

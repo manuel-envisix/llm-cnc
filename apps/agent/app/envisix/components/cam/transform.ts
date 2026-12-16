@@ -1,4 +1,5 @@
 import type { AddedShape } from '@/envisix/components/artwork/model';
+import { NO_GRID, gridOn, gridPoint, type Grid } from '@/envisix/components/cam/grid';
 
 /**
  * Placement of a shape about its pivot (the centre of the shape as drawn): mirrored left to
@@ -229,7 +230,7 @@ export function snapDrag(
   delta: Pt,
   targets: readonly Pt[],
   tolMm: number,
-  gridMm = 0,
+  grid: Grid = NO_GRID,
 ): { delta: Pt; at: Pt | null } {
   const points = snapPointsOf(moving);
   let best: { d: number; delta: Pt; at: Pt } | null = null;
@@ -243,11 +244,11 @@ export function snapDrag(
     }
   }
   if (best) return { delta: best.delta, at: best.at };
-  if (gridMm > 0) {
+  if (gridOn(grid)) {
     // The selection's centre on the grid.
     const [cx, cy] = points[0]!;
-    const g = (v: number) => Math.round(v / gridMm) * gridMm;
-    return { delta: [r2(g(cx + delta[0]) - cx), r2(g(cy + delta[1]) - cy)], at: null };
+    const [gx, gy] = gridPoint([cx + delta[0], cy + delta[1]], grid);
+    return { delta: [r2(gx - cx), r2(gy - cy)], at: null };
   }
   return { delta: [r2(delta[0]), r2(delta[1])], at: null };
 }

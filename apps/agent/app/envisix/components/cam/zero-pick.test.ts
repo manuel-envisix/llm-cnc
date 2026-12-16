@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { evalNumber } from '@/envisix/lib/calc';
+import { squareGrid } from './grid';
 import {
   circleOf,
   circleThrough,
@@ -69,7 +70,7 @@ describe('zero point picking (Estlcam point functions)', () => {
   it('snaps to the nearest point in reach, else to the grid, else stays free', () => {
     const pts: Pt[] = [[10, 10]];
     expect(snapPoint(pts, [10.4, 9.8], 1)).toEqual({ at: [10, 10], kind: 'point' });
-    expect(snapPoint(pts, [13.4, 9.8], 1, 1)).toEqual({ at: [13, 10], kind: 'grid' });
+    expect(snapPoint(pts, [13.4, 9.8], 1, squareGrid(1))).toEqual({ at: [13, 10], kind: 'grid' });
     expect(snapPoint(pts, [13.4, 9.8], 1)).toEqual({ at: [13.4, 9.8], kind: 'free' });
   });
 

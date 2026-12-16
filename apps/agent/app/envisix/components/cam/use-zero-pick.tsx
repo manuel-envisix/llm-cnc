@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { NO_GRID, type Grid } from '@/envisix/components/cam/grid';
 import type { Artwork } from '@/envisix/components/artwork/model';
 import type { PaletteId } from '@/envisix/components/cam/operations';
 import {
@@ -48,7 +49,7 @@ export function useZeroPick({
 }: {
   data: Artwork | null;
   activeId: PaletteId;
-  gridMm: number;
+  gridMm: Grid;
   onSet(at: Pt): void;
   /** Which tool's point column this serves; Text and Stamp pick their point the same way. */
   base?: PointBase;
@@ -93,7 +94,7 @@ export function useZeroPick({
   );
   const tol = SNAP_PX * mmPerPx;
   const target =
-    mode === 'auto' && cursor ? snapPoint(free ? [] : marks, cursor, tol, free ? 0 : gridMm) : null;
+    mode === 'auto' && cursor ? snapPoint(free ? [] : marks, cursor, tol, free ? NO_GRID : gridMm) : null;
   const hoverLine = mode === 'intersect' && cursor ? lineAt(polylines, cursor, tol) : null;
   const crossing = lines[0] && hoverLine ? intersection(lines[0], hoverLine) : null;
   const circle =
@@ -108,7 +109,7 @@ export function useZeroPick({
     if (!mode) return false;
     const p: Pt = [x, y];
     if (mode === 'auto') {
-      set(snapPoint(free ? [] : marks, p, tol, free ? 0 : gridMm).at);
+      set(snapPoint(free ? [] : marks, p, tol, free ? NO_GRID : gridMm).at);
     } else if (mode === 'intersect') {
       const l = lineAt(polylines, p, tol);
       if (!l) return true;

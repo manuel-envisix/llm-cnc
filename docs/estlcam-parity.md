@@ -218,11 +218,18 @@ Replayed on a circle inside a square, with and without a thread mill in the tool
 | The X deletes a tool, the empty last row adds one | Adding and deleting tools stays on the Tools page, which also records the installed tool | differs | |
 | Values are the tool's | A depth per pass or feed set for the job in the Job dialog shows with a star and is not edited in the table | differs | |
 
+## Edit panel
+
+| Behaviour in Estlcam | Envisix | Status | Test |
+|---|---|---|---|
+| The grid has a field for X and one for Y; 0 in either turns it off | the same | same | `grid.test.ts` |
+| The grid lines run through the workpiece zero and follow it when the zero moves | the same, for drawing, points and moves | same | `grid.test.ts` |
+
 ## Not replayed yet
 
 Select filters,
-the property panel fields, the edit panel (grid, work
-area, copy, paste, delete, group) and undo. Estlcam's Part flyout holds only Auto and Manual;
+the property panel fields, the rest of the edit panel (work
+area, delete) and undo. Estlcam's Part flyout holds only Auto and Manual;
 the Envisix entry "Open holes" was removed from the palette, since Part on the outline and Hole
 on each hole give the same cut. The rows of
 `docs/estlcam-tutorial-parity.md` that have no row here have not been replayed in the lab.

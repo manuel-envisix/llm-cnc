@@ -76,8 +76,9 @@ export function EditPanel({
   onUndo,
   onRedo,
 }: {
-  grid: number;
-  onGrid(mm: number): void;
+  /** Spacing X and Y in mm; 0 in either is off. */
+  grid: [number, number];
+  onGrid(mm: [number, number]): void;
   workArea: WorkArea | null;
   onWorkArea(area: WorkArea): void;
   selected: number;
@@ -103,15 +104,17 @@ export function EditPanel({
     >
       <div className="grid grid-cols-[auto_1fr_1fr] items-center gap-1 text-xs">
         <Grid3x3 className="size-4 text-muted-foreground" aria-label="Grid" />
-        <NumberField
-          aria-label="Grid spacing (mm, 0 = automatic)"
-          title="Grid spacing in mm (Raster). Manual contours snap to it where no drawing point is near. 0 = automatic lines, no snapping."
-          value={grid}
-          min={0}
-          onCommit={(v) => onGrid(v ?? 0)}
-          className="h-6 bg-white"
-        />
-        <span className="text-[10px] text-muted-foreground">grid mm</span>
+        {([0, 1] as const).map((axis) => (
+          <NumberField
+            key={axis}
+            aria-label={`Grid spacing ${axis ? 'Y' : 'X'} (mm, 0 = off)`}
+            title="Grid spacing X and Y in mm (Raster), through the job's X0 Y0. Points, manual contours and moves snap to it where no drawing point is near. 0 in either field turns it off."
+            value={grid[axis]}
+            min={0}
+            onCommit={(v) => onGrid(axis ? [grid[0], v ?? 0] : [v ?? 0, grid[1]])}
+            className="h-6 bg-white"
+          />
+        ))}
         <Square className="size-4 text-muted-foreground" aria-label="Work area" />
         {(['widthMm', 'depthMm'] as const).map((k) => (
           <NumberField
