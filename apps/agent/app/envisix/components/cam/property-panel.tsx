@@ -436,6 +436,7 @@ function FieldRow({
         <option value="peel">Peel</option>
         <option value="peel-inside">Peel from inside</option>
         <option value="peel-outside">Peel from outside</option>
+        <option value="halfpipe">Halfpipe</option>
       </select>,
     );
   }

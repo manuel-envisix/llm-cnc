@@ -1522,6 +1522,7 @@ export const POCKET_STRATEGIES = [
   'peel',
   'peel-inside',
   'peel-outside',
+  'halfpipe',
 ] as const;
 export type PocketStrategy = (typeof POCKET_STRATEGIES)[number];
 
@@ -1895,7 +1896,66 @@ export function artworkToolpaths(
         region: region.index,
       });
     }
-    if (rings) {
+    if (strategy === 'halfpipe') {
+      // Estlcam Halfpipe: a half round floor whose radius is half the pocket width (the depth
+      // follows from the width), roughed out in depth passes, then finished in rings that follow
+      // the round at a close spacing. The tool never cuts below the round: a flat end mill
+      // stops where its edge meets it, a ball end mill where its ball does.
+      const R = field.maxD;
+      const ball = tool.type === 'ball-end-mill';
+      /** Depth of the round at distance d from the wall. */
+      const round = (d: number) => (d <= 0 ? 0 : d >= R ? R : Math.sqrt(2 * R * d - d * d));
+      /** Depth of the tool tip with its centre at distance l from the wall. */
+      const tip = (l: number) => {
+        if (!ball) return round(l - r);
+        const c = R - l;
+        const rr = R - r;
+        return rr > Math.abs(c) ? Math.sqrt(rr * rr - c * c) + r : 0;
+      };
+      const rough = 0.3;
+      const roughLevels = depthLevels(options.depthPerPassMm, R);
+      roughLevels.forEach((z, p) => {
+        // At depth z the tool centre stays where the round lies deeper than z everywhere under
+        // it, plus a little for the finish.
+        const lo = R - Math.sqrt(Math.max(0, R * R - z * z)) + r + rough;
+        // From the centre out; the contours want rising levels.
+        const at: number[] = [];
+        for (let l = R; l >= lo - 1e-9; l -= step) at.unshift(l);
+        let entered = false;
+        levelLoops(field, at)
+          .reverse()
+          .forEach((loops, l) => {
+            for (const loop of loops) {
+              paths.push({
+                points: loop,
+                closed: true,
+                depthMm: z,
+                stage: base + p * 1e4 + l,
+                singlePass: true,
+                ...entry(entered ? 1 : 0, roughLevels[p - 1]),
+              });
+              entered = true;
+            }
+          });
+      });
+      const fine = Math.min(step, Math.max(field.cell * 2, R / 40));
+      const at: number[] = [];
+      for (let l = r; l <= R + 1e-9; l += fine) at.push(l);
+      levelLoops(field, at).forEach((loops, l) => {
+        // A grid cell nearer the wall: the rings are drawn to about a cell.
+        const z = tip(at[l]! - field.cell);
+        if (z <= 1e-3) return;
+        for (const loop of loops) {
+          paths.push({
+            points: loop,
+            closed: true,
+            depthMm: Math.min(R, z),
+            stage: base + 9e6 + l,
+            singlePass: true,
+          });
+        }
+      });
+    } else if (rings) {
       const parts = left
         ? rings.rings.flatMap((ring) =>
             ring.closed
@@ -2004,7 +2064,7 @@ export function artworkToolpaths(
           });
       });
     // The finishing pass cuts the wall to size at full depth.
-    if (first > r) {
+    if (first > r && strategy !== 'halfpipe') {
       for (const loop of finishWall) {
         paths.push({
           points: loop,

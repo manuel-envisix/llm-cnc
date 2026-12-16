@@ -800,6 +800,50 @@ describe('Peel pocketing (Estlcam Schälen)', () => {
   });
 });
 
+describe('Halfpipe (Estlcam)', () => {
+  // Replayed in the lab: a 60 × 12 pocket gets a half round floor along its length, as deep as
+  // half its width; the program has a roughing and a finishing step.
+  const cut = (type: 'flat-end-mill' | 'ball-end-mill') =>
+    artworkToolpaths(artworkGeometry('<svg><rect x="0" y="0" width="60" height="12"/></svg>', 60), {
+      tool: { type, diameterMm: 3 },
+      depthMm: 2,
+      depthPerPassMm: 1,
+      stepoverPercent: 40,
+      modes: ['pocket'],
+      defaultMode: 'pocket',
+      regionPocketing: { 0: 'halfpipe' },
+    }).paths;
+
+  it('cuts a half round as deep as half the width, never below it', () => {
+    for (const type of ['flat-end-mill', 'ball-end-mill'] as const) {
+      const paths = cut(type);
+      const deepest = Math.max(...paths.map((p) => p.depthMm));
+      expect(deepest).toBeLessThanOrEqual(6 + 1e-6);
+      expect(deepest).toBeGreaterThan(5.5);
+      // Under every tool position the round lies at or below the tool.
+      const round = (y: number) => {
+        const c = Math.abs(y - 6);
+        return c >= 6 ? 0 : Math.sqrt(36 - c * c);
+      };
+      for (const p of paths)
+        for (const [, y] of p.points) {
+          for (let dy = -1.5; dy <= 1.5; dy += 0.1) {
+            // Height of the tool's bottom over its centre: flat, or the ball.
+            const lift = type === 'ball-end-mill' ? 1.5 - Math.sqrt(2.25 - dy * dy) : 0;
+            expect(p.depthMm - lift).toBeLessThanOrEqual(round(y + dy) + 0.05);
+          }
+        }
+    }
+  });
+
+  it('roughs in depth passes, then finishes in rings that follow the round', () => {
+    const paths = cut('ball-end-mill');
+    expect(paths.some((p) => p.entryRamp)).toBe(true);
+    const depths = [...new Set(paths.map((p) => p.depthMm.toFixed(2)))];
+    expect(depths.length).toBeGreaterThan(10);
+  });
+});
+
 describe('Linear pocketing (Estlcam Ausräumstrategie Linear)', () => {
   // Replayed in the lab: Linear is Estlcam's default; the pocket shows lines across it and the
   // path along the wall.

@@ -8,7 +8,8 @@ export type PocketStrategy =
   | 'parallel'
   | 'peel'
   | 'peel-inside'
-  | 'peel-outside';
+  | 'peel-outside'
+  | 'halfpipe';
 
 export type Mode =
   | 'outline'
