@@ -822,6 +822,68 @@ export function overcutLoop(loop: Pt[], corners: readonly Pt[] | undefined, r: n
   return next;
 }
 
+/** Estlcam "Automatic → Add corner overcuts": the range of corner angles that get one. */
+export interface AutoOvercutSettings {
+  minAngleDeg: number;
+  maxAngleDeg: number;
+}
+
+/** Objects whose corners can take an overcut (Estlcam: parts, holes and pockets). */
+export const OVERCUT_MODES: readonly RegionMode[] = ['part', 'part-open', 'cutout', 'pocket'];
+
+/**
+ * The corners Estlcam's automatic overcuts pick (replayed in the lab): on each of `shapes`, every
+ * corner the tool cannot reach, so one that points into the material, whose angle lies between
+ * the minimum and the maximum. A square hole gets all four, the outer corners of a part none.
+ */
+export function autoOvercutCorners(
+  geometry: ArtworkGeometry,
+  modes: readonly (RegionMode | undefined)[],
+  defaultMode: RegionMode,
+  shapes: readonly number[],
+  settings: AutoOvercutSettings,
+): Record<number, Pt[]> {
+  const out: Record<number, Pt[]> = {};
+  for (const region of geometry.regions) {
+    if (!shapes.includes(region.index)) continue;
+    const mode = modes[region.index] ?? defaultMode;
+    if (!OVERCUT_MODES.includes(mode)) continue;
+    const corners: Pt[] = [];
+    region.loops.forEach((loop, l) => {
+      // Points closer than a micrometre count as one, the closing point too.
+      const near = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6;
+      const ring = loop.filter((p, i) => i === 0 || !near(p, loop[i - 1]!));
+      while (ring.length > 1 && near(ring[0]!, ring[ring.length - 1]!)) ring.pop();
+      if (ring.length < 3) return;
+      // The tool runs inside holes, cut-outs and pockets, outside the outline of a part.
+      const toolInside = l > 0 || (mode !== 'part' && mode !== 'part-open');
+      ring.forEach((v, i) => {
+        const a = ring[(i + ring.length - 1) % ring.length]!;
+        const b = ring[(i + 1) % ring.length]!;
+        const la = Math.hypot(a[0] - v[0], a[1] - v[1]);
+        const lb = Math.hypot(b[0] - v[0], b[1] - v[1]);
+        if (la < 1e-9 || lb < 1e-9) return;
+        const ua: Pt = [(a[0] - v[0]) / la, (a[1] - v[1]) / la];
+        const ub: Pt = [(b[0] - v[0]) / lb, (b[1] - v[1]) / lb];
+        const cos = Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]));
+        const angle = (Math.acos(cos) * 180) / Math.PI;
+        if (angle < settings.minAngleDeg || angle > settings.maxAngleDeg) return;
+        const bx = ua[0] + ub[0];
+        const by = ua[1] + ub[1];
+        const len = Math.hypot(bx, by);
+        if (len < 1e-9) return;
+        // The wedge between the two edges must be on the tool side: then the corner points
+        // into the material and the round tool leaves material in it.
+        const probe: Pt = [v[0] + (bx / len) * 1e-3, v[1] + (by / len) * 1e-3];
+        if (pointInPolygon(probe, ring) !== toolInside) return;
+        corners.push([Math.round(v[0] * 100) / 100, Math.round(v[1] * 100) / 100]);
+      });
+    });
+    out[region.index] = corners;
+  }
+  return out;
+}
+
 function samePoint(a: Pt, b: Pt): boolean {
   return Math.abs(a[0] - b[0]) < 1e-9 && Math.abs(a[1] - b[1]) < 1e-9;
 }

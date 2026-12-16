@@ -83,7 +83,9 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | With an object selected, Overcut takes clicks on its corners; a click on an overcut corner removes it | the same; without a selection every part, hole and pocket counts | same | `e2e/cam-contours.spec.ts` |
 | The tool runs into the corner along the bisector until its edge reaches the sharp corner (a dog bone), drawn as a red bump past the corner | the same, drawn as the tool circle at that point | same | `estlcam-parity.test.ts`, `contour-pick.test.ts` |
 | Works on holes, pockets and the inside corners of parts | the same; outside corners are left alone | same | `estlcam-parity.test.ts` |
-| Automatic → Add corner overcuts places them on many objects by corner angle | not done | differs | – |
+| Automatic → Add corner overcuts: a dialog with the smallest and largest corner angle, 70° and 110° by default; it works on the selection and says that nothing is selected without one | a panel with the Overcut tool, the same two angles and defaults; its button stays off and reads "Nothing is selected" without a selection | same | `e2e/cam-contours.spec.ts`, `apps/server/src/corner-overcuts.test.ts` |
+| The automatic overcuts go into every inside corner in the range: all four corners of a square hole, none on the outer corners of a part | the same (`autoOvercuts`), added to the overcuts already there | same | `estlcam-parity.test.ts` |
+| The dialog previews the corners it will take as green circles | no preview: the overcuts show once added | differs | – |
 
 ## Thread
 

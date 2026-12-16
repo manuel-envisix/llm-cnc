@@ -8,6 +8,7 @@ import { MODE_LABEL, THROUGH, type Mode, type Shape } from '@/envisix/components
 import { SideViewPanel, allSegments, useSideView } from './side-view';
 import { useImageOpen } from '@/envisix/components/artwork/use-image-open';
 import { CamCanvas } from '@/envisix/components/cam/canvas';
+import { AutoOvercutsPanel } from '@/envisix/components/cam/auto-overcuts';
 import { AutoTabsPanel } from '@/envisix/components/cam/auto-tabs';
 import { useDrawTools } from '@/envisix/components/cam/draw-tools';
 import { EditPanel, type WorkArea } from '@/envisix/components/cam/edit-panel';
@@ -1213,6 +1214,13 @@ export function CamWorkbench() {
                   },
                 })
               }
+            />
+          )}
+          {activeId === 'overcut' && (
+            <AutoOvercutsPanel
+              selected={selection.size}
+              busy={busy}
+              onAdd={(range) => void edit({ autoOvercuts: { ...range, shapes: [...selection] } })}
             />
           )}
           {arrange && (

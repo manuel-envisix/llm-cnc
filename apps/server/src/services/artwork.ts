@@ -3,6 +3,7 @@ import {
   analyzeArtwork,
   artworkGeometry,
   artworkTabMarks,
+  autoOvercutCorners,
   autoTabPoints,
   addedRegion,
   layoutGeometry,
@@ -600,6 +601,7 @@ export class ArtworkService {
       partOrder?: number[] | undefined;
       tabPoints?: Record<string, [number, number][]> | undefined;
       cornerOvercuts?: Record<string, [number, number][]> | undefined;
+      autoOvercuts?: { shapes: number[]; minAngleDeg: number; maxAngleDeg: number } | undefined;
       copies?: AddedShape[] | undefined;
       texts?: ArtworkText[] | undefined;
       drawnLines?: [number, number][][] | undefined;
@@ -933,6 +935,30 @@ export class ArtworkService {
         else delete points[k];
       }
       item.tabPoints = points;
+    }
+    if (change.autoOvercuts) {
+      const { shapes, ...range } = change.autoOvercuts;
+      for (const i of shapes) {
+        if (i >= geometry.regions.length) {
+          throw new ArtworkError(
+            'SHAPE_UNKNOWN',
+            `Shape ${i} does not exist (0..${geometry.regions.length - 1})`,
+          );
+        }
+      }
+      if (range.minAngleDeg > range.maxAngleDeg) {
+        throw new ArtworkError('ANGLE_RANGE', 'The minimum angle is above the maximum angle');
+      }
+      const found = autoOvercutCorners(geometry, next, this.defaultMode(tool, item), shapes, range);
+      const overcuts = { ...(item.cornerOvercuts ?? {}) };
+      for (const [k, corners] of Object.entries(found)) {
+        const had = overcuts[k] ?? [];
+        const added = corners.filter((c) =>
+          had.every((p) => Math.hypot(p[0] - c[0], p[1] - c[1]) > 1e-3),
+        );
+        if (had.length + added.length) overcuts[k] = [...had, ...added];
+      }
+      item.cornerOvercuts = overcuts;
     }
     // Estlcam Nullpunkt → Center or Margin: last, so operations set in the same call count.
     if (change.zeroCentre || change.zeroMargin) {

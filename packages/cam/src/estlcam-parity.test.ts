@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   artworkGeometry,
   artworkToolpaths,
+  autoOvercutCorners,
   autoTabPoints,
   layoutGeometry,
   overcutLoop,
@@ -534,6 +535,44 @@ describe('corner overcut (Freifräsen)', () => {
         1.5,
       ),
     ).toHaveLength(5);
+  });
+});
+
+describe('automatic corner overcuts (Automatic → Add corner overcuts)', () => {
+  // Replayed in the lab: a square hole in a square part, 70° to 110°; the hole got all four
+  // corners, the outer corners of the part none.
+  const svg = `<svg>${square(0, 0, 100)}<polygon points="20,20 50,20 50,50 20,50"/></svg>`;
+  const geo = artworkGeometry(svg, 100);
+  const range = { minAngleDeg: 70, maxAngleDeg: 110 };
+
+  it('takes the inside corners of holes and leaves the outside corners of parts', () => {
+    const corners = autoOvercutCorners(geo, ['part'], 'part', [0], range)[0]!;
+    expect(corners).toHaveLength(4);
+    for (const [x, y] of corners) {
+      // SVG y points down: the hole spans y 50 to 80 in drawing coordinates.
+      expect([20, 50]).toContain(x);
+      expect([50, 80]).toContain(y);
+    }
+  });
+
+  it('takes the corners of a pocket or cut-out, and only within the angle range', () => {
+    const square40 = artworkGeometry(`<svg>${square(0, 0, 40)}</svg>`, 40);
+    expect(autoOvercutCorners(square40, ['pocket'], 'pocket', [0], range)[0]).toHaveLength(4);
+    expect(autoOvercutCorners(square40, ['cutout'], 'cutout', [0], range)[0]).toHaveLength(4);
+    expect(
+      autoOvercutCorners(square40, ['pocket'], 'pocket', [0], {
+        minAngleDeg: 100,
+        maxAngleDeg: 170,
+      })[0],
+    ).toHaveLength(0);
+    // Engravings and shapes that are not listed get none.
+    expect(autoOvercutCorners(square40, ['outline'], 'outline', [0], range)[0]).toBeUndefined();
+    expect(autoOvercutCorners(square40, ['pocket'], 'pocket', [], range)[0]).toBeUndefined();
+  });
+
+  it('takes the inside corner of an L-shaped part', () => {
+    const l = artworkGeometry('<svg><polygon points="0,0 40,0 40,20 20,20 20,40 0,40"/></svg>', 40);
+    expect(autoOvercutCorners(l, ['part'], 'part', [0], range)[0]).toEqual([[20, 20]]);
   });
 });
 

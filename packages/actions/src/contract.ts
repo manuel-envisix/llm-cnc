@@ -808,6 +808,16 @@ export const ACTIONS = {
         .describe(
           'Corner overcuts (Estlcam Freifräsen) per shape, {"<shape index>": [[x, y], ...]}: inside corners of the drawing in mm. At each one the tool runs into the corner along its bisector until its edge reaches the sharp corner, so a square counterpart fits into a hole or pocket. Works on parts, cut-outs, holes and pockets; outside corners are left alone. The list replaces the shape\'s corners; an empty list removes them.',
         ),
+      autoOvercuts: z
+        .object({
+          shapes: z.array(z.number().int().min(0)).min(1).max(2000),
+          minAngleDeg: z.number().min(1).max(179).default(70),
+          maxAngleDeg: z.number().min(1).max(179).default(110),
+        })
+        .optional()
+        .describe(
+          'Adds corner overcuts like Automatic → Add corner overcuts in Estlcam: on the listed shapes (the selection; Estlcam refuses without one) every inside corner whose angle lies between minAngleDeg and maxAngleDeg gets one, added to cornerOvercuts. Parts, cut-outs, holes and pockets only; outside corners are left alone.',
+        ),
       depthPerPassMm: z
         .number()
         .positive()

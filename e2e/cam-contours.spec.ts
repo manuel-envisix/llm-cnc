@@ -197,7 +197,7 @@ test('Island: the selected outer object becomes a pocket, the objects inside sta
   await expect(page.locator('[data-testid="cam-object"][data-selected]')).toHaveCount(2);
 });
 
-test('Corner overcut: a click on an inside corner adds it, a second click removes it', async ({
+test('Corner overcut: a click on an inside corner adds it, a second click removes it, Automatic adds all', async ({
   page,
   request,
 }) => {
@@ -233,6 +233,12 @@ test('Corner overcut: a click on an inside corner adds it, a second click remove
   await page.mouse.click(near.x, near.y);
   await expect.poll(overcuts).toEqual({});
   await expect(page.getByTestId('cam-overcut')).toHaveCount(0);
+
+  // Automatic → Add corner overcuts: every corner of the selection from 70° to 110°.
+  const panel = page.getByRole('region', { name: 'Automatic corner overcuts' });
+  await panel.getByRole('button', { name: 'Add to the selection' }).click();
+  await expect.poll(async () => (await overcuts())['0']?.length ?? 0).toBe(4);
+  await expect(page.getByTestId('cam-overcut')).toHaveCount(4);
 });
 
 test('Start point on an open engraving: only an end, every pass from there', async ({

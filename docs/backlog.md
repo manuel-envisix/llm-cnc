@@ -358,8 +358,8 @@ Envisix; `docs/estlcam-parity.md` holds the result per behaviour.
   Tile in a circle; tab height "Full"; Island on an existing pocket breaks it up again; corner
   overcut by click (`cornerOvercuts`); Preview with machining time, cutting order and rapids;
   start point on open engravings (`lineStarts`); a lead-in takes the tabs away; Thread with a
-  thread mill (inside, right-hand).
-- Open: Group, Text styles, outside and left-hand threads, automatic corner overcuts, Preview playback, the property
+  thread mill (inside, right-hand); automatic corner overcuts by angle.
+- Open: Group, Text styles, outside and left-hand threads, Preview playback, the property
   fields, the tool table and the edit panel.
 - Acceptance: each row of `docs/estlcam-parity.md` says same or why it differs, with a test.
 
