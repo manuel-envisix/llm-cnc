@@ -965,6 +965,106 @@ function peelPaths(
   return { ring, chains: chains.filter((c) => c.length > 1) };
 }
 
+/**
+ * Estlcam Peel from inside or outside: the tool starts where there is no material (inside the
+ * holes of the pocket, or outside its outline) and works across the pocket in rings at the
+ * stepover, each the same distance from that boundary, so each cuts one stepover wide. Rings
+ * are cut open where the tool would come nearer than `first` to a wall that stays; those walls
+ * get their pass after. Null when the pocket has no hole to start from (inside).
+ */
+function peelRings(
+  loops: Pt[][],
+  cell: number,
+  first: number,
+  r: number,
+  step: number,
+  from: 'inside' | 'outside',
+): { rings: { points: Pt[]; closed: boolean }[]; walls: Pt[][] } | null {
+  const [outer, ...holes] = loops;
+  if (!outer || (from === 'inside' && !holes.length)) return null;
+  // One grid for every field: a box round the pocket with room for the tool outside it.
+  const b = bbox(outer);
+  const pad = 2 * first + 4 * cell;
+  const box: Pt[] = close([
+    [b.minX - pad, b.minY - pad],
+    [b.maxX + pad, b.minY - pad],
+    [b.maxX + pad, b.maxY + pad],
+    [b.minX - pad, b.maxY + pad],
+  ]);
+  // Distance from the air into the material, and into the air (negative).
+  // Masks on one grid (the even-odd fill of [box, box, ...] is the inside of what follows).
+  const inOuter = regionField([box, box, outer], cell);
+  const inHoles = regionField([box, box, ...holes], cell);
+  const { w, h } = inOuter;
+  const n = w * h;
+  const isAir = new Uint8Array(n);
+  const isStay = new Uint8Array(n);
+  const isMaterial = new Uint8Array(n);
+  for (let k = 0; k < n; k++) {
+    const o = inOuter.d[k]! > 0;
+    const hole = holes.length > 0 && inHoles.d[k]! > 0;
+    isMaterial[k] = o && !hole ? 1 : 0;
+    if (from === 'inside') {
+      isAir[k] = hole ? 1 : 0;
+      isStay[k] = o ? 0 : 1;
+    } else {
+      isAir[k] = o ? 0 : 1;
+      isStay[k] = hole ? 1 : 0;
+    }
+  }
+  const dist = (mask: Uint8Array, inverse: boolean) => {
+    const sq = edt(mask, w, h, (set) => ((inverse ? !set : set) ? 0 : INF));
+    return sq;
+  };
+  const toAirSq = dist(isAir, false);
+  const inAirSq = dist(isAir, true);
+  const staySq = dist(isStay, false);
+  const signed = new Float32Array(n);
+  const reachD = new Float32Array(n);
+  let far = 0;
+  for (let k = 0; k < n; k++) {
+    const v = isAir[k] ? -Math.sqrt(inAirSq[k]!) * cell : Math.sqrt(toAirSq[k]!) * cell;
+    signed[k] = v;
+    if (isMaterial[k] && v > far) far = v;
+    reachD[k] = Math.sqrt(staySq[k]!) * cell - cell / 2;
+  }
+  const reach: RegionField = { ...inOuter, d: reachD };
+  const field: RegionField = { ...inOuter, d: signed };
+  const levels: number[] = [];
+  for (let t = step - r; t <= far - r + 1e-9; t += step) levels.push(t);
+  const ok = (p: Pt) => fieldAt(reach, p) >= first - cell / 2;
+  const rings: { points: Pt[]; closed: boolean }[] = [];
+  for (const ringLoops of levelLoops(field, levels)) {
+    for (const loop of ringLoops) {
+      const pts = loop.slice(0, -1);
+      const keep = pts.map(ok);
+      if (keep.every(Boolean)) {
+        rings.push({ points: loop, closed: true });
+        continue;
+      }
+      if (!keep.some(Boolean)) continue;
+      // Runs that stay clear of the walls, starting after a gap.
+      const gap = keep.indexOf(false);
+      let run: Pt[] = [];
+      for (let q = 1; q <= pts.length; q++) {
+        const i = (gap + q) % pts.length;
+        if (keep[i]) run.push(pts[i]!);
+        else if (run.length) {
+          if (run.length > 1) rings.push({ points: run, closed: false });
+          run = [];
+        }
+      }
+      if (run.length > 1) rings.push({ points: run, closed: false });
+    }
+  }
+  const walls = (levelLoops(reach, [first])[0] ?? []).filter((loop) => {
+    // Not the loop round the grid box.
+    const lb = bbox(loop);
+    return lb.minX > b.minX - pad / 2 && lb.maxX < b.maxX + pad / 2;
+  });
+  return { rings, walls };
+}
+
 /** Share of the region's area a flat tool of radius r cannot reach when pocketing. */
 function pocketLoss(field: RegionField, r: number): number {
   const centres = new Uint8Array(field.d.length);
@@ -1420,6 +1520,8 @@ export const POCKET_STRATEGIES = [
   'linear-m45',
   'parallel',
   'peel',
+  'peel-inside',
+  'peel-outside',
 ] as const;
 export type PocketStrategy = (typeof POCKET_STRATEGIES)[number];
 
@@ -1774,7 +1876,56 @@ export function artworkToolpaths(
       strategy === 'peel'
         ? peelPaths(field, first, r, Math.min(step, tool.diameterMm * 0.45))
         : null;
-    if (peel) {
+    const rings =
+      strategy === 'peel-inside' || strategy === 'peel-outside'
+        ? peelRings(
+            withIslands(region),
+            field.cell,
+            first,
+            r,
+            Math.min(step, tool.diameterMm * 0.45),
+            strategy === 'peel-inside' ? 'inside' : 'outside',
+          )
+        : null;
+    if ((strategy === 'peel-inside' || strategy === 'peel-outside') && !rings) {
+      diagnostics.push({
+        severity: 'warning',
+        code: 'PEEL_NEEDS_HOLE',
+        message: `Shape ${region.index + 1}: Peel from inside needs an island to start in; it is cleared with Parallel instead`,
+        region: region.index,
+      });
+    }
+    if (rings) {
+      const parts = left
+        ? rings.rings.flatMap((ring) =>
+            ring.closed
+              ? left.loop(ring.points)
+                ? [ring]
+                : []
+              : left.open(ring.points).map((points) => ({ points, closed: false })),
+          )
+        : rings.rings;
+      depthLevels(options.depthPerPassMm, depthMm).forEach((depth, p) => {
+        parts.forEach((ring, l) =>
+          paths.push({
+            points: ring.points,
+            closed: ring.closed,
+            depthMm: depth,
+            stage: base + p * 1e4 + l,
+            singlePass: true,
+          }),
+        );
+        for (const loop of rings.walls) {
+          paths.push({
+            points: overcutLoop(loop, corners, r),
+            closed: true,
+            depthMm: depth,
+            stage: base + p * 1e4 + parts.length,
+            singlePass: true,
+          });
+        }
+      });
+    } else if (peel) {
       const walls = levels[0]!;
       const chains = left ? peel.chains.flatMap(left.open) : peel.chains;
       const ring = !left || left.loop(peel.ring) ? [peel.ring] : [];

@@ -722,6 +722,60 @@ describe('Peel pocketing (Estlcam Schälen)', () => {
     }
   });
 
+  it('Peel from inside starts at the island and from outside at the outline, one stepover wide', () => {
+    const cut = (svg: string, strategy: PocketStrategy) =>
+      artworkToolpaths(artworkGeometry(svg, 40), {
+        tool: flat3,
+        depthMm: 1,
+        depthPerPassMm: 1,
+        stepoverPercent: 40,
+        modes: ['pocket'],
+        defaultMode: 'pocket',
+        regionPocketing: { 0: strategy },
+      });
+    const ring =
+      '<svg><path d="M0 0 H40 V40 H0 Z M15 15 H25 V25 H15 Z" fill-rule="evenodd"/></svg>';
+    const inside = cut(ring, 'peel-inside').paths;
+    // The first ring runs inside the island, where there is no material.
+    const [x0, y0] = inside[0]!.points[0]!;
+    expect(x0 > 14 && x0 < 26 && y0 > 14 && y0 < 26).toBe(true);
+    const air = (x: number, y: number) => !(x > 15 && x < 25 && y > 15 && y < 25);
+    // The first ring runs round the corners of the island, where the material wraps round the
+    // tool; from the second ring on the cut is one stepover. The wall pass at the end meets what
+    // the rings left in the corners, a little more.
+    const mi = widest(inside, 40, 40, 1, air);
+    expect(mi.worst).toBeLessThan(1.2 * 1.4);
+    expect(mi.rest).toBeLessThan(0.003);
+    expect(widest(inside, 40, 40, 0, air).worst).toBeLessThan(3);
+
+    const outside = cut(`<svg>${square(0, 0, 40)}</svg>`, 'peel-outside').paths;
+    // It starts outside the outline and works inwards.
+    const [x1, y1] = outside[0]!.points[0]!;
+    expect(x1 < 1.5 || x1 > 38.5 || y1 < 1.5 || y1 > 38.5).toBe(true);
+    const mo = widest(outside, 40, 40, 0);
+    expect(mo.worst).toBeLessThan(1.2 * 1.4);
+    expect(mo.rest).toBeLessThan(0.003);
+    // The tool stays a radius off the island walls when it peels from outside.
+    const fromIsland = ([x, y]: [number, number]) =>
+      Math.hypot(Math.max(15 - x, 0, x - 25), Math.max(15 - y, 0, y - 25));
+    for (const p of cut(ring, 'peel-outside').paths)
+      for (const q of p.points) expect(fromIsland(q)).toBeGreaterThan(1.4);
+  });
+
+  it('Peel from inside without an island warns and clears with Parallel', () => {
+    const r = artworkToolpaths(artworkGeometry(`<svg>${square(0, 0, 40)}</svg>`, 40), {
+      tool: flat3,
+      depthMm: 1,
+      depthPerPassMm: 1,
+      stepoverPercent: 40,
+      modes: ['pocket'],
+      defaultMode: 'pocket',
+      regionPocketing: { 0: 'peel-inside' },
+    });
+    expect(r.diagnostics.map((d) => d.code)).toContain('PEEL_NEEDS_HOLE');
+    expect(r.paths.every((p) => p.closed)).toBe(true);
+  });
+
   it('gives valid G-code that stays inside the pocket', () => {
     const r = generateJob(
       job([

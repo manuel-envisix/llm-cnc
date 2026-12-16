@@ -915,7 +915,7 @@ export const ACTIONS = {
               .nullable()
               .optional()
               .describe(
-                'How a pocket is cleared (Estlcam Ausräumstrategie): linear in lines along its longer side, then along the wall; linear-0, linear-90, linear-45 and linear-m45 in lines at that angle, counted clockwise as in Estlcam (45 falls to the right, m45 is −45 and rises); parallel (the default) in offset rings from the inside out; peel in arcs that never cut wider than the stepover (for hard materials, allows a bigger depth per pass).',
+                'How a pocket is cleared (Estlcam Ausräumstrategie): linear in lines along its longer side, then along the wall; linear-0, linear-90, linear-45 and linear-m45 in lines at that angle, counted clockwise as in Estlcam (45 falls to the right, m45 is −45 and rises); parallel (the default) in offset rings from the inside out; peel in arcs that never cut wider than the stepover (for hard materials, allows a bigger depth per pass). peel-inside starts in the island of the pocket (it must be cut through already) and works out in rings one stepover apart; peel-outside starts outside the outline and works in.',
               ),
             thread: z
               .enum(['inside-right', 'inside-left', 'outside-right', 'outside-left'])

@@ -434,6 +434,8 @@ function FieldRow({
         <option value="linear-m45">Linear −45°</option>
         <option value="parallel">Parallel</option>
         <option value="peel">Peel</option>
+        <option value="peel-inside">Peel from inside</option>
+        <option value="peel-outside">Peel from outside</option>
       </select>,
     );
   }

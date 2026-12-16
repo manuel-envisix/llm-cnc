@@ -6,7 +6,9 @@ export type PocketStrategy =
   | 'linear-45'
   | 'linear-m45'
   | 'parallel'
-  | 'peel';
+  | 'peel'
+  | 'peel-inside'
+  | 'peel-outside';
 
 export type Mode =
   | 'outline'
