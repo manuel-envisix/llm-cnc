@@ -354,10 +354,10 @@ Envisix; `docs/estlcam-parity.md` holds the result per behaviour.
 - Done: Zero with its point column, Center and Margin; Part, Hole and Engraving per contour;
   tabs placed by hand with a dot on the path; Drill on circles and on picked points; Pocket and
   Island (selected islands too); Text start point; Flip, Resize, Tile, Move (frame and fields),
-  Stamp with snapping; colours by depth; engravings grey out the edits they cannot use.
-- Open: tab height "Full", Island on an existing pocket, Tile in a circle and Group, Text styles,
-  Ref, Thread, Overcut, Preview with order and time, Start point and Lead in in detail, the
-  property fields, the tool table and the edit panel.
+  Stamp with snapping; colours by depth; engravings grey out the edits they cannot use; Ref;
+  Tile in a circle; tab height "Full"; Island on an existing pocket breaks it up again.
+- Open: Group, Text styles, Thread, Overcut, Preview with order and time, Start point and
+  Lead in in detail, the property fields, the tool table and the edit panel.
 - Acceptance: each row of `docs/estlcam-parity.md` says same or why it differs, with a test.
 
 ### B-41 DXF to G-code like Estlcam: the operator's own drawings — partly done

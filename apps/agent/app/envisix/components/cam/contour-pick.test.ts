@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { contourAt, islandPlan, onLoop, type Pt } from './contour-pick';
+import { contourAt, dissolvePlan, islandPlan, onLoop, type Pt } from './contour-pick';
 
 const rect = (x0: number, y0: number, x1: number, y1: number): Pt[] => [
   [x0, y0],
@@ -53,6 +53,27 @@ describe('islandPlan (Estlcam Island)', () => {
     // Without a choice both objects inside stay standing; with 4 chosen, 1 is cleared over.
     expect(islandPlan(more, [0])).toEqual({ pockets: [0], islands: [1, 4] });
     expect(islandPlan(more, [0, 4])).toEqual({ pockets: [0], islands: [4] });
+  });
+});
+
+describe('dissolvePlan (Island on a pocket with islands)', () => {
+  const objects = [
+    { index: 0, mode: 'pocket', loops: [rect(0, 0, 60, 40)] },
+    { index: 1, mode: 'island', loops: [rect(15, 10, 45, 30)] },
+    { index: 2, mode: 'island', loops: [rect(80, 0, 90, 10)] },
+    { index: 3, mode: 'pocket', loops: [rect(100, 0, 110, 10)] },
+  ];
+  it('gives the pocket and its islands back their operation and selects them', () => {
+    expect(dissolvePlan(objects, [0], { 0: 'cutout', 1: 'part' })).toEqual({
+      modes: { 0: 'cutout', 1: 'part' },
+      select: [0, 1],
+    });
+  });
+  it('falls back to Hole when the operation before is not known', () => {
+    expect(dissolvePlan(objects, [0])?.modes).toEqual({ 0: 'cutout', 1: 'cutout' });
+  });
+  it('leaves a pocket without islands to Island', () => {
+    expect(dissolvePlan(objects, [3])).toBeNull();
   });
 });
 

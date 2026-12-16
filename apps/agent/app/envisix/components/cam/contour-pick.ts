@@ -110,6 +110,32 @@ export function islandPlan(
 }
 
 /**
+ * Estlcam's Island on a pocket that already has islands breaks it up again: the pocket and its
+ * islands get back the operation they had before (`before`), or Hole when that is not known.
+ * Returns null when no selected object is such a pocket, so Island makes a new one.
+ */
+export function dissolvePlan(
+  shapes: readonly { index: number; mode: string; loops: readonly (readonly Pt[])[] }[],
+  selected: readonly number[],
+  before: Readonly<Record<number, string>> = {},
+): { modes: Record<string, string>; select: number[] } | null {
+  const byIndex = new Map(shapes.map((s) => [s.index, s]));
+  const pockets = selected.filter((i) => byIndex.get(i)?.mode === 'pocket');
+  const islandsIn = (o: number) => {
+    const outer = byIndex.get(o)?.loops[0];
+    return shapes
+      .filter((s) => s.mode === 'island' && s.index !== o && outer?.length && s.loops[0]?.length)
+      .filter((s) => s.loops[0]!.every((p) => inside(p, outer!)))
+      .map((s) => s.index);
+  };
+  const groups = pockets.map((o) => [o, ...islandsIn(o)]).filter((g) => g.length > 1);
+  if (!groups.length) return null;
+  const select = [...new Set(groups.flat())];
+  const modes = Object.fromEntries(select.map((i) => [String(i), before[i] ?? 'cutout']));
+  return { modes, select };
+}
+
+/**
  * The point of a closed loop nearest `p`, moved off the line by `offset` (positive: away from
  * the inside of the loop). Places the tab dot on the tool path: outside a part, inside a hole.
  */

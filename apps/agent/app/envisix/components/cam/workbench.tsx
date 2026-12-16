@@ -1,5 +1,5 @@
 import { FileDiff, ImageIcon, ImagePlus, RefreshCw, Settings2, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/envisix/components/ui/button';
 import { api } from '@/envisix/lib/api';
 import { cn } from '@/envisix/lib/utils';
@@ -31,7 +31,7 @@ import { TextPanel } from '@/envisix/components/cam/text-panel';
 import { TransformPanel, type TransformTool } from '@/envisix/components/cam/transform-panel';
 import { useArtwork } from '@/envisix/components/cam/use-artwork';
 import { useZeroPick } from '@/envisix/components/cam/use-zero-pick';
-import { DRILL_PICK_PX, contourAt, islandPlan } from '@/envisix/components/cam/contour-pick';
+import { DRILL_PICK_PX, contourAt, dissolvePlan, islandPlan } from '@/envisix/components/cam/contour-pick';
 import { circleOf } from '@/envisix/components/cam/zero-pick';
 import { mirrorLayout } from '@/envisix/components/cam/transform';
 import { ZeroControls } from '@/envisix/components/cam/zero-controls';
@@ -190,6 +190,7 @@ export function CamWorkbench() {
   useEffect(() => {
     setSelection(new Set());
     setLineSelection(new Set());
+    beforeIsland.current = {};
     setMainId('select');
     setActiveId('select');
   }, [artworkId]);
@@ -249,11 +250,23 @@ export function CamWorkbench() {
 
   /**
    * Island as in Estlcam: the selected outer object becomes a pocket and every object inside it
-   * stays standing as an island.
+   * stays standing as an island. Island on such a pocket breaks it up again: the objects get
+   * back the operation they had before and stay selected.
    */
-  const island = () => {
+  const beforeIsland = useRef<Record<number, Mode>>({});
+  const island = async () => {
     if (!data) return;
+    const undo = dissolvePlan(data.shapes, [...selection], beforeIsland.current);
+    if (undo) {
+      await edit({ modes: undo.modes as Record<string, Mode> });
+      setSelection(new Set(undo.select));
+      return;
+    }
     const { pockets, islands } = islandPlan(data.shapes, [...selection]);
+    for (const i of [...pockets, ...islands]) {
+      const mode = data.shapes[i]?.mode;
+      if (mode && mode !== 'pocket' && mode !== 'island') beforeIsland.current[i] = mode;
+    }
     const modes = {
       ...Object.fromEntries(pockets.map((i) => [String(i), 'pocket' as Mode])),
       ...Object.fromEntries(islands.map((i) => [String(i), 'island' as Mode])),
@@ -329,7 +342,7 @@ export function CamWorkbench() {
         setActiveId('drill-plain');
         return;
       case 'apply':
-        if (t.id === 'island') return island();
+        if (t.id === 'island') return void island();
         if (t.mode) setModes([...selection], t.mode);
         return;
     }

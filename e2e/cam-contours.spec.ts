@@ -190,6 +190,11 @@ test('Island: the selected outer object becomes a pocket, the objects inside sta
   await expect(page.locator('[data-testid="cam-object"][data-selected]')).toHaveCount(1);
   await page.getByTestId('cam-tool-island').click();
   await expect.poll(async () => (await shapes()).map((s) => s.mode)).toEqual(['pocket', 'island']);
+
+  // Island on the pocket breaks it up again: part and hole as before, both selected.
+  await page.getByTestId('cam-tool-island').click();
+  await expect.poll(async () => (await shapes()).map((s) => s.mode)).toEqual(['part', 'cutout']);
+  await expect(page.locator('[data-testid="cam-object"][data-selected]')).toHaveCount(2);
 });
 
 test('Text: the start point snaps like the zero point', async ({ page, request }) => {
