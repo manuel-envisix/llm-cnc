@@ -1806,11 +1806,38 @@ export function artworkToolpaths(
       const deep = Math.min(depthMm, cone);
       const cap = tip / 2 + deep * k;
       const flatStep = Math.max(step, options.vcarveFloorStepMm ?? tip + 2 * k * 0.15);
+      // The V up to the depth cap in close rings.
       const distances: number[] = [];
-      for (let level = tip / 2 + step; level <= field.maxD + 1e-9;) {
+      for (
+        let level = tip / 2 + step;
+        level < cap - 1e-9 && level <= field.maxD + 1e-9;
+        level += step
+      )
         distances.push(level);
-        level += level >= cap ? flatStep : step;
+      // Beyond it a flat floor, cleared first as in Estlcam's preview: Linear lines along the
+      // longer side at the floor stepover, then once round the floor's wall, then the V.
+      const floorWalls = field.maxD >= cap ? (levelLoops(field, [cap])[0] ?? []) : [];
+      if (floorWalls.length) {
+        const lines = linearChains(
+          floorWalls,
+          field,
+          flatStep,
+          cap,
+          linearAngle('linear', floorWalls),
+        );
+        lines.forEach((points, l) =>
+          paths.push({ points, closed: false, depthMm: deep, stage: base + l, singlePass: true }),
+        );
+        for (const loop of floorWalls)
+          paths.push({
+            points: loop,
+            closed: true,
+            depthMm: deep,
+            stage: base + lines.length,
+            singlePass: true,
+          });
       }
+      const after = base + 1e4;
       levelLoops(field, distances).forEach((loops, l) => {
         const depth = Math.min(deep, (distances[l]! - tip / 2) / k);
         for (const loop of loops) {
@@ -1818,12 +1845,12 @@ export function artworkToolpaths(
             points: loop,
             closed: true,
             depthMm: depth,
-            stage: base + l,
+            stage: after + l,
             singlePass: true,
           });
         }
       });
-      if (distances.length === 0) {
+      if (distances.length === 0 && !floorWalls.length) {
         diagnostics.push({
           severity: 'warning',
           code: 'SHAPE_TOO_THIN',

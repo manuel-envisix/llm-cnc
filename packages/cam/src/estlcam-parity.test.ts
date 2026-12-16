@@ -816,10 +816,15 @@ describe('Carve depth (Estlcam)', () => {
     ).paths;
     const deepest = Math.max(...paths.map((p) => p.depthMm));
     expect(deepest).toBeCloseTo(1.5, 2);
-    // Rings at the floor depth reach the middle of the shape.
+    // As in Estlcam's preview: the floor first in Linear lines along the longer side, then once
+    // round its wall, then the V in rings.
     const floor = paths.filter((p) => Math.abs(p.depthMm - 1.5) < 1e-6);
-    const ys = floor.flatMap((p) => p.points.map(([, y]) => y));
-    expect(Math.min(...ys.map((y) => Math.abs(y - 4)))).toBeLessThan(0.6);
+    expect(paths[0]!.closed).toBe(false);
+    expect(paths[0]!.depthMm).toBeCloseTo(1.5, 6);
+    const line = paths[0]!.points;
+    expect(Math.abs(line[1]![1] - line[0]![1])).toBeLessThan(1e-6);
+    expect(floor.some((p) => p.closed)).toBe(true);
+    expect(paths[paths.length - 1]!.closed).toBe(true);
   });
 });
 

@@ -54,7 +54,7 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | Right and left of an open line are read from the end nearest the click; a second click from the other end adds a second engraving on the other side | the side is read the same way; a line keeps one engraving, so the second click turns it to the other side | other way | `e2e/cam-contours.spec.ts` |
 | A box dragged with an operation tool gives it to every contour inside | the same | not replayed yet: the lab cannot drag | – |
 | Carve on letters and logos | Carve with a V-bit | same, replayed (Estlcam takes a flat tool as a 90° bit after a warning) | `estlcam-parity.test.ts` |
-| A carve wider than the bit goes only as deep as the cone (3 mm 90° bit on an 8 mm wide shape: 1.5 mm); inside it the floor is cleared, in the preview as Linear pocketing plus a wall pass, and no depth is asked | the same depth limit, also in the suggested depth; the floor is cleared in rings at the floor stepover | differs: floor in rings | `estlcam-parity.test.ts`, `apps/server/src/side-view.test.ts` |
+| A carve wider than the bit goes only as deep as the cone (3 mm 90° bit on an 8 mm wide shape: 1.5 mm); inside it the floor is cleared, in the preview as Linear pocketing plus a wall pass, and no depth is asked | the same depth limit, also in the suggested depth; the floor first in Linear rows at the floor stepover, then round its wall, then the V in rings | same | `estlcam-parity.test.ts`, `apps/server/src/side-view.test.ts` |
 | A carve with a high stepover (75 %) warns that the floor will be rough | no warning | differs (open question E12) | – |
 
 ## Tabs

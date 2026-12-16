@@ -85,7 +85,7 @@ listed at the end; this page is about CAM.
 | V-bit 12.7 mm, 90° | V-bit tool | same |
 | Carve: click letters and logo | Carve | same, replayed |
 | Side view shows the maximum carve depth (4.85 mm) | Side view under the drawing: the G-code from the front or the side with workpiece, spoilboard, safety height, tabs and the deepest cut; depth per object, a click selects it (`get_side_view`). A carve goes no deeper than the cone of the bit, as in Estlcam | same, replayed (the depth limit) |
-| Depth 2 mm caps the carve; the floor is cleared | V-carve depth cap | same, replayed (Estlcam clears the floor with Linear lines and a wall pass, Envisix in rings) |
+| Depth 2 mm caps the carve; the floor is cleared | V-carve depth cap | same, replayed (the floor in Linear rows and a wall pass, then the V) |
 | Räumzustellung 0.5 mm for the cleared floor | the stepover of the job or tool spaces the floor rings | same |
 | Engrave lines with the V-bit at 1 mm; the shown width follows the depth | depth per line as in the Unterteil | same: the band of a line is as wide as the V-bit cuts at the line's own depth |
 | Safety height in the basic settings | Job panel, Cutting data: safety height per job, empty = machine profile | same |

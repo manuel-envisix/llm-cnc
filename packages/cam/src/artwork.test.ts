@@ -83,7 +83,7 @@ describe('artwork toolpaths', () => {
   });
 
   it('spaces the flat floor of a wide V-carve by the stepover (Estlcam Räumzustellung)', () => {
-    // 20 mm wide, capped at 1 mm: the floor is cleared with flat rings.
+    // 20 mm wide, capped at 1 mm: the floor is cleared in Linear rows (Estlcam's preview).
     const geo = artworkGeometry(svg(rect(0, 0, 100, 20)), 100);
     const levels = (vcarveFloorStepMm?: number) => {
       const { paths } = artworkToolpaths(geo, {
@@ -93,7 +93,10 @@ describe('artwork toolpaths', () => {
         defaultMode: 'vcarve',
         ...(vcarveFloorStepMm !== undefined ? { vcarveFloorStepMm } : {}),
       });
-      return new Set(paths.filter((p) => p.depthMm > 0.999).map((p) => p.stage)).size;
+      const rows = paths
+        .filter((p) => p.depthMm > 0.999 && !p.closed)
+        .flatMap((p) => p.points.map(([, y]) => y.toFixed(3)));
+      return new Set(rows).size;
     };
     const fine = levels(0.5);
     const coarse = levels(2);
