@@ -60,7 +60,7 @@ listed at the end; this page is about CAM.
 | Step | Envisix | Status |
 |---|---|---|
 | Circular pockets for felt pads, depth 1 | Circular pocket | same |
-| Text along a line: 18 mm, centred, italic, font Estlcam Geo1, depth 1 | text along a line, six single-stroke fonts (Sans is close to Geo1), italic | same |
+| Text along a line: 18 mm, centred, italic, font Estlcam Geo1, depth 1 | a click on the line puts the text along it from the nearer end; Centre, italic, six single-stroke fonts (Sans is close to Geo1) | same, replayed |
 | QR code from a PNG | – | **missing** |
 | Drag with Move, snapping to the centre mark | Move: green frame with centre cross, borders and corner circles; snaps to centres and corners of other objects, else to the grid; X, Y and turn fields | same, replayed (the lab cannot drag; frame and fields compared) |
 | Zero at the crossing of the left and front edge | Zero → Crossing, or origin `front-left` | same, replayed |

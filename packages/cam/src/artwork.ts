@@ -1,4 +1,4 @@
-import { layoutText, type FontId } from './stroke-font.ts';
+import { layoutText, textGaps, type FontId } from './stroke-font.ts';
 import { isoContoursMulti, signedArea, simplifyClosed, type Pt } from './contour.ts';
 import {
   arcPositionOf,
@@ -216,16 +216,25 @@ export interface ArtworkText {
   font?: FontId | undefined;
   /** Slanted by 12° (Estlcam: kursiv). */
   italic?: boolean | undefined;
+  /**
+   * Alignment (Estlcam's four buttons): free text hangs left, centre or right of its point; along
+   * a line it starts at the line's start, sits in the middle, ends at its end, or justify spreads
+   * it over the whole line. Missing: left for free text, centre along a line.
+   */
+  align?: TextAlign | undefined;
+  /** Along a line: run from the line's end backwards (Estlcam: from the end nearest the click). */
+  reverse?: boolean | undefined;
 }
+
+export const TEXT_ALIGNS = ['left', 'centre', 'right', 'justify'] as const;
+export type TextAlign = (typeof TEXT_ALIGNS)[number];
 
 /** The strokes of one text in drawing mm. */
 export function textStrokes(text: ArtworkText, lines: readonly Pt[][]): Pt[][] {
-  const laid = layoutText(text.text, {
-    heightMm: text.heightMm,
-    font: text.font,
-    italic: text.italic,
-  });
-  const path = text.line !== undefined ? lines[text.line] : undefined;
+  const style = { heightMm: text.heightMm, font: text.font, italic: text.italic };
+  let laid = layoutText(text.text, style);
+  const drawn = text.line !== undefined ? lines[text.line] : undefined;
+  const path = drawn && text.reverse ? [...drawn].reverse() : drawn;
   if (path && path.length >= 2) {
     const seg: { a: Pt; len: number; at: number; ux: number; uy: number }[] = [];
     let total = 0;
@@ -238,7 +247,22 @@ export function textStrokes(text: ArtworkText, lines: readonly Pt[][]): Pt[][] {
       total += len;
     }
     if (seg.length) {
-      const start = (total - laid.widthMm) / 2;
+      const align = text.align ?? 'centre';
+      const gaps = textGaps(text.text, text.font);
+      if (align === 'justify' && gaps > 0 && laid.widthMm < total) {
+        // Spread over the whole line: the spare length goes between the characters.
+        const plain = layoutText(text.text, { ...style, letterSpacing: 0 });
+        laid = layoutText(text.text, {
+          ...style,
+          letterSpacing: (total - plain.widthMm) / gaps / text.heightMm,
+        });
+      }
+      const start =
+        align === 'left' || align === 'justify'
+          ? 0
+          : align === 'right'
+            ? total - laid.widthMm
+            : (total - laid.widthMm) / 2;
       const off = text.offsetMm ?? 0;
       const place = ([u, v]: Pt): Pt => {
         const d = start + u;
@@ -254,8 +278,11 @@ export function textStrokes(text: ArtworkText, lines: readonly Pt[][]): Pt[][] {
   const a = ((text.angleDeg ?? 0) * Math.PI) / 180;
   const c = Math.cos(a);
   const sn = Math.sin(a);
-  const x0 = text.xMm ?? 0;
-  const y0 = text.yMm ?? 0;
+  // Free text hangs from its point by its alignment; justify needs a line.
+  const shift =
+    text.align === 'centre' ? laid.widthMm / 2 : text.align === 'right' ? laid.widthMm : 0;
+  const x0 = (text.xMm ?? 0) - shift * c;
+  const y0 = (text.yMm ?? 0) - shift * sn;
   return laid.strokes.map((stroke) =>
     stroke.map(([u, v]): Pt => [x0 + u * c - v * sn, y0 + u * sn + v * c]),
   );

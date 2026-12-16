@@ -157,7 +157,11 @@ Replayed on a circle inside a square, with and without a thread mill in the tool
 |---|---|---|---|
 | The start point is picked with Automatic, crossing of two lines or circle centre, as for Zero | the same | same | `e2e/cam-contours.spec.ts` |
 | Text styles: outer shape, inner shape, pocket outside or inside, engraving, carve outside or inside, frame | engraving only | differs | – |
-| Bold, italic, left, centre, right, justified | italic and alignment | not replayed yet | – |
+| A click on an open line puts the text along it; it starts at the end of the line nearest to the click, so a click near the far end gives text reading backwards, upside down below the line | the same; the panel shows the line and "From the end" | same | `text-line.test.ts`, `e2e/cam-contours.spec.ts` |
+| Left, centre, right, justify; left is chosen at the start. Along a line left starts at the line's start, justify spreads the text over the whole line; free text hangs from its point | the same | same | `contour-objects.test.ts` |
+| Italic | the same, 12° | same | – |
+| Bold: not available for single-stroke fonts | all Envisix fonts are single-stroke, so there is no bold | same | – |
+| A text is a group of objects with its own depth | the strokes are open lines, engraved at the job depth or the depth of each line | differs | – |
 
 ## Select flyout: Flip and Resize
 

@@ -1,5 +1,6 @@
-import { X } from 'lucide-react';
-import { useState } from 'react';
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { cn } from '@/envisix/lib/utils';
 import { Button } from '@/envisix/components/ui/button';
 import { Input } from '@/envisix/components/ui/input';
 import {
@@ -18,6 +19,7 @@ import { NumberField } from '@/envisix/components/cam/number-field';
 export function TextPanel({
   data,
   at,
+  picked,
   busy,
   className,
   onChange,
@@ -25,6 +27,8 @@ export function TextPanel({
 }: {
   data: Artwork;
   at: [number, number] | null;
+  /** The open line the text click landed on, and whether the text starts at its end. */
+  picked: { line: number; reverse: boolean } | null;
   busy: boolean;
   className?: string;
   onChange(texts: ArtworkText[]): void;
@@ -37,13 +41,26 @@ export function TextPanel({
   const [line, setLine] = useState('');
   const [font, setFont] = useState<TextFont>('sans');
   const [italic, setItalic] = useState(false);
+  // Estlcam starts left aligned, at the end of the line nearest the click.
+  const [align, setAlign] = useState<NonNullable<ArtworkText['align']>>('left');
+  const [reverse, setReverse] = useState(false);
+  useEffect(() => {
+    setLine(picked ? String(picked.line) : '');
+    setReverse(picked?.reverse ?? false);
+  }, [picked]);
   // Lines of the drawing itself (text lines come after them).
   const own = (data.openLines ?? []).filter((l) => l.fromText === undefined);
   const add = () => {
     if (!text.trim() || !height) return;
-    const style = { font, ...(italic ? { italic } : {}) };
+    const style = { font, ...(italic ? { italic } : {}), align };
     const entry: ArtworkText = line
-      ? { text: text.trim(), heightMm: height, line: Number(line), ...style }
+      ? {
+          text: text.trim(),
+          heightMm: height,
+          line: Number(line),
+          ...style,
+          ...(reverse ? { reverse } : {}),
+        }
       : {
           text: text.trim(),
           heightMm: height,
@@ -107,7 +124,10 @@ export function TextPanel({
           aria-label="Text along an open line"
           className="h-7 rounded border px-1 text-xs"
           value={line}
-          onChange={(e) => setLine(e.target.value)}
+          onChange={(e) => {
+            setLine(e.target.value);
+            setReverse(false);
+          }}
         >
           <option value="">Straight, from the clicked point</option>
           {own.map((l) => (
@@ -116,6 +136,47 @@ export function TextPanel({
             </option>
           ))}
         </select>
+        <span>Align</span>
+        <div className="flex items-center gap-1" role="group" aria-label="Text alignment">
+          {(
+            [
+              ['left', AlignLeft, 'Left: from the point, or from the start of the line'],
+              ['centre', AlignCenter, 'Centred on the point or the line'],
+              ['right', AlignRight, 'Right: ending at the point, or at the end of the line'],
+              ['justify', AlignJustify, 'Justify: spread over the whole line (only along a line)'],
+            ] as const
+          ).map(([id, Icon, hint]) => (
+            <button
+              key={id}
+              type="button"
+              aria-label={`Align ${id}`}
+              aria-pressed={align === id}
+              title={hint}
+              disabled={id === 'justify' && !line}
+              onClick={() => setAlign(id)}
+              className={cn(
+                'flex size-7 items-center justify-center rounded border disabled:opacity-40',
+                align === id ? 'border-teal-ink bg-teal/15' : 'bg-white',
+              )}
+            >
+              <Icon className="size-4" aria-hidden />
+            </button>
+          ))}
+          {line && (
+            <label
+              className="ml-2 flex items-center gap-1"
+              title="Run the text from the end of the line backwards: it reads the other way and sits on the other side. A click on the line picks the end nearest to it (Estlcam)."
+            >
+              <input
+                type="checkbox"
+                aria-label="From the end of the line"
+                checked={reverse}
+                onChange={(e) => setReverse(e.target.checked)}
+              />
+              From the end
+            </label>
+          )}
+        </div>
         {!line && (
           <>
             <span>Angle °</span>

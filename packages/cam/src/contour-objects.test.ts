@@ -337,6 +337,51 @@ describe('text (Estlcam Text, text along a line)', () => {
   });
 });
 
+describe('text alignment and direction (Estlcam, replayed)', () => {
+  const line: [number, number][] = [
+    [0, 20],
+    [100, 20],
+  ];
+  const xs = (strokes: [number, number][][]) => strokes.flat().map((p) => p[0]);
+  const ys = (strokes: [number, number][][]) => strokes.flat().map((p) => p[1]);
+  const on = (extra: object) =>
+    textStrokes({ text: 'HELLO', heightMm: 10, line: 0, font: 'sans', ...extra }, [line]);
+
+  // Glyphs keep their side bearing, about 0.2 of the height, at either end.
+  it('starts at the line start, ends at its end, or sits in the middle', () => {
+    const left = xs(on({ align: 'left' }));
+    const right = xs(on({ align: 'right' }));
+    const centre = xs(on({}));
+    expect(Math.min(...left)).toBeLessThan(3);
+    expect(Math.max(...right)).toBeGreaterThan(97);
+    expect((Math.min(...centre) + Math.max(...centre)) / 2).toBeCloseTo(50, 0);
+  });
+
+  it('justify spreads the text over the whole line', () => {
+    const j = xs(on({ align: 'justify' }));
+    expect(Math.min(...j)).toBeLessThan(3);
+    expect(Math.max(...j)).toBeGreaterThan(97);
+  });
+
+  it('from the end nearest the click: reads backwards, below the line', () => {
+    const back = on({ align: 'left', reverse: true });
+    // It starts at x 100 and the letters hang below the line, upside down.
+    expect(Math.max(...xs(back))).toBeGreaterThan(97);
+    expect(Math.max(...ys(back))).toBeLessThanOrEqual(20.01);
+    expect(Math.min(...ys(back))).toBeLessThan(11);
+    expect(Math.min(...ys(on({ align: 'left' })))).toBeGreaterThanOrEqual(19.99);
+  });
+
+  it('free text hangs left, centre or right of its point', () => {
+    const at = (align?: 'left' | 'centre' | 'right') =>
+      xs(textStrokes({ text: 'HELLO', heightMm: 10, xMm: 50, yMm: 0, font: 'sans', align }, []));
+    expect(Math.min(...at())).toBeGreaterThanOrEqual(49.9);
+    expect(Math.max(...at('right'))).toBeLessThanOrEqual(50.1);
+    const c = at('centre');
+    expect((Math.min(...c) + Math.max(...c)) / 2).toBeCloseTo(50, 0);
+  });
+});
+
 describe('tiles: a job larger than the machine (B-36)', () => {
   // Drawing 160 mm wide, centred on a 200 mm board: drawing X 0 is board X 20.
   const spec = (shapes: string[], tile: MachiningSpecInput['tile']): MachiningSpecInput => ({

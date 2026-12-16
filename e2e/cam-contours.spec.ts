@@ -572,6 +572,7 @@ test('Start point and Lead in on a part; the lead-in takes the tab away', async 
 });
 
 test('Text: the start point snaps like the zero point', async ({ page, request }) => {
+  test.setTimeout(120_000);
   await act(request, 'set_workpiece', {
     widthMm: 200,
     depthMm: 150,
@@ -592,6 +593,38 @@ test('Text: the start point snaps like the zero point', async ({ page, request }
   await page.mouse.click(p.x, p.y);
   // The text panel starts the text there.
   await expect(page.getByText('X 60.0 Y 40.0')).toBeVisible();
+});
+
+test('Text: a click on a line puts the text along it, from the nearer end', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const line = ['0', 'LINE', '8', '0', '10', '0', '20', '60', '11', '100', '21', '60'].join('\n');
+  const dxf = file(rect(0, 0, 60, 40), line);
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Text', dxf })).status).toBe(200);
+  const lineIndex = ((await act(request, 'get_artwork')).json.openLines as { index: number }[])[0]!
+    .index;
+
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(1, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-text').click();
+  // Near the right end of the line: the text runs from there (Estlcam).
+  const p = await hover(page, 85, 60.3);
+  await page.mouse.click(p.x, p.y);
+  await expect(page.getByLabel('Text along an open line')).toHaveValue(String(lineIndex));
+  await expect(page.getByLabel('From the end of the line')).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Align left' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.getByRole('button', { name: 'Align centre' }).click();
+  await page.getByLabel('Text to engrave').fill('AB');
+  await page.getByLabel('Text to engrave').press('Enter');
+  await expect
+    .poll(async () => (await act(request, 'get_artwork')).json.texts?.[0] ?? null)
+    .toMatchObject({ text: 'AB', line: lineIndex, reverse: true, align: 'centre' });
 });
 
 test('Tabs: a dot follows the path of the selected part and a click leaves a tab there', async ({

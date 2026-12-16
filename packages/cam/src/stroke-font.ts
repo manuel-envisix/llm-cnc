@@ -464,6 +464,11 @@ export interface LaidOutText {
 /** Slant of italic text: x moves by this share of y. */
 export const ITALIC_SLANT = Math.tan(12 * DEG);
 
+/** The gaps between the characters of `text`, where justified text spreads out. */
+export function textGaps(text: string, fontId?: FontId): number {
+  return Math.max(0, charsOf(text, font(fontId)).length - 1);
+}
+
 /** Width of `text` in cap-height units. */
 export function textWidthUnits(text: string, letterSpacing?: number, fontId?: FontId): number {
   const f = font(fontId);

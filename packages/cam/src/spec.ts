@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { POCKET_STRATEGIES } from './artwork.ts';
+import { POCKET_STRATEGIES, TEXT_ALIGNS } from './artwork.ts';
 import { FONT_IDS } from './stroke-font.ts';
 
 /**
@@ -172,6 +172,8 @@ export const OperationSchema = z.discriminatedUnion('type', [
           offsetMm: z.number().min(-500).max(500).optional(),
           font: z.enum(FONT_IDS).optional(),
           italic: z.boolean().optional(),
+          align: z.enum(TEXT_ALIGNS).optional(),
+          reverse: z.boolean().optional(),
         }),
       )
       .max(50)

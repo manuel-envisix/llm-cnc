@@ -288,4 +288,8 @@ export interface ArtworkText {
   offsetMm?: number;
   font?: TextFont;
   italic?: boolean;
+  /** Estlcam's alignment; missing: left for free text, centre along a line. */
+  align?: 'left' | 'centre' | 'right' | 'justify';
+  /** Along a line: from its end backwards (the end nearest the click). */
+  reverse?: boolean;
 }

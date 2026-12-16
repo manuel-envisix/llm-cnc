@@ -38,6 +38,7 @@ import { ToolTable } from '@/envisix/components/cam/tool-table';
 import { usersOf } from '@/envisix/components/cam/tool-edit';
 import { SavedDrawings } from '@/envisix/components/cam/saved-drawings';
 import { TextPanel } from '@/envisix/components/cam/text-panel';
+import { textLineAt } from '@/envisix/components/cam/text-line';
 import { TransformPanel, type TransformTool } from '@/envisix/components/cam/transform-panel';
 import { useArtwork } from '@/envisix/components/cam/use-artwork';
 import { useZeroPick } from '@/envisix/components/cam/use-zero-pick';
@@ -104,6 +105,7 @@ export function CamWorkbench() {
   const arrange = panel === 'arrange';
   const [jobOpen, setJobOpen] = useState(false);
   const [textAt, setTextAt] = useState<[number, number] | null>(null);
+  const [textLine, setTextLine] = useState<{ line: number; reverse: boolean } | null>(null);
   /** Tile panel: moves of the copies, drawn in blue until they are made (Estlcam). */
   const [tilePreview, setTilePreview] = useState<TileCell[] | null>(null);
   // Tile in a circle: the centre picked with the point column next to Tile.
@@ -244,7 +246,19 @@ export function CamWorkbench() {
     activeId,
     gridMm: gridSpec,
     base: 'text',
-    onSet: (at) => setTextAt(at),
+    onSet: (at) => {
+      setTextAt(at);
+      // A click on an open line puts the text along it, from the nearer end (Estlcam).
+      const own = (data?.openLines ?? []).filter((l) => l.fromText === undefined);
+      const tolerance = Math.max(1, 0.015 * Math.max(data?.widthMm ?? 0, data?.heightMm ?? 0));
+      setTextLine(
+        textLineAt(
+          own.map((l) => ({ index: l.index, points: data?.lines?.[l.index] ?? [] })),
+          at,
+          tolerance,
+        ),
+      );
+    },
   });
   const zeroControls = (
     <ZeroControls
@@ -1406,6 +1420,7 @@ export function CamWorkbench() {
             <TextPanel
               data={data}
               at={textAt}
+              picked={textLine}
               busy={busy}
               className={cn(CARD, 'w-[30rem] p-2')}
               onChange={(texts) => void edit({ texts })}
