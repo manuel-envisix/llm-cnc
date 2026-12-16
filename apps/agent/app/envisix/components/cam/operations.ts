@@ -109,6 +109,9 @@ export type PaletteId =
   | 'stamp-auto'
   | 'stamp-intersect'
   | 'stamp-circle'
+  | 'ref-auto'
+  | 'ref-intersect'
+  | 'ref-circle'
   // path edits (selection panel)
   | 'tabs'
   | 'start'
@@ -138,6 +141,8 @@ export interface PaletteTool {
   kind: PaletteKind;
   /** For `assign`, `trace` and `apply` tools: the operation the contours get. */
   mode?: Mode;
+  /** A point function shown next to the Select flyout only while this tool is active. */
+  pointsOf?: 'stamp' | 'ref';
   /** `planned` tools are listed in place but disabled until they are built. */
   status: 'ready' | 'planned';
 }
@@ -338,10 +343,9 @@ export const PALETTE: readonly PaletteTool[] = [
     id: 'ref',
     label: 'Ref',
     estlcam: 'Ref',
-    hint: 'Reference point for rotating, mirroring and stamping.',
+    hint: 'Click the point that turning, flipping and stamping go about, instead of the centre of the selection. It stays until you set another one.',
     icon: Plus,
     kind: 'place',
-    status: 'planned',
   }),
   // Select flyout, column 2: what a click selects.
   ...FILTERS.map(([id, label, estlcam, hint, icon, status]) =>
@@ -429,6 +433,7 @@ export const PALETTE: readonly PaletteTool[] = [
     icon: Magnet,
     kind: 'stamp',
     column: 2,
+    pointsOf: 'stamp',
   }),
   fly('select', {
     id: 'stamp-intersect',
@@ -438,6 +443,7 @@ export const PALETTE: readonly PaletteTool[] = [
     icon: X,
     kind: 'stamp',
     column: 2,
+    pointsOf: 'stamp',
   }),
   fly('select', {
     id: 'stamp-circle',
@@ -447,6 +453,38 @@ export const PALETTE: readonly PaletteTool[] = [
     icon: CircleDot,
     kind: 'stamp',
     column: 2,
+    pointsOf: 'stamp',
+  }),
+  // Ref: the point is picked like the zero point (Estlcam).
+  fly('select', {
+    id: 'ref-auto',
+    label: 'Automatic',
+    estlcam: 'Automatisch',
+    hint: 'Click the reference point: it snaps to corners, line ends, circle centres and the grid; hold Ctrl to place it freely.',
+    icon: Magnet,
+    kind: 'place',
+    column: 2,
+    pointsOf: 'ref',
+  }),
+  fly('select', {
+    id: 'ref-intersect',
+    label: 'Crossing',
+    estlcam: 'Schnittpunkt von 2 Linien',
+    hint: 'Click two straight lines: the reference point goes where they cross.',
+    icon: X,
+    kind: 'place',
+    column: 2,
+    pointsOf: 'ref',
+  }),
+  fly('select', {
+    id: 'ref-circle',
+    label: 'Circle centre',
+    estlcam: 'Kreismittelpunkt',
+    hint: 'Click three points along a circle: the reference point goes to its centre.',
+    icon: CircleDot,
+    kind: 'place',
+    column: 2,
+    pointsOf: 'ref',
   }),
   // Drill: where a hole goes when no circle is in reach, picked like the zero point (Estlcam).
   fly('drill', {

@@ -94,6 +94,20 @@ export function CamWorkbench() {
   const toolpath = useMemo(() => allSegments(side.view), [side.view]);
   const warned = data?.shapes.filter((s) => s.warning) ?? [];
   const active = toolById(activeId);
+  // Ref (Estlcam): the point turning, flipping and stamping go about; null = selection centre.
+  const [refAt, setRefAt] = useState<Pt | null>(null);
+  useEffect(() => setRefAt(null), [data?.artworkId]);
+  const refPick = useZeroPick({
+    data,
+    activeId,
+    gridMm: grid,
+    base: 'ref',
+    onSet: (at) => {
+      setRefAt(at);
+      // Estlcam goes back to Select once the point is set.
+      setActiveId('select-plain');
+    },
+  });
   // Drill's point function (Estlcam: next to Drill), and whether a circle is in its reach.
   const [drillPoint, setDrillPoint] = useState<PaletteId>('drill-auto');
   const [drillCircle, setDrillCircle] = useState(false);
@@ -130,6 +144,7 @@ export function CamWorkbench() {
     selection,
     gridMm: grid,
     stampTarget: stampPick.target,
+    refAt,
     onCommit: async (change, select) => {
       await edit(change);
       if (select) setSelection(new Set(select));
@@ -246,7 +261,7 @@ export function CamWorkbench() {
     const y0 = Math.min(...chosen.map((sh) => sh.bounds[1]));
     const x1 = Math.max(...chosen.map((sh) => sh.bounds[2]));
     const y1 = Math.max(...chosen.map((sh) => sh.bounds[3]));
-    const [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
+    const [cx, cy] = refAt ?? [(x0 + x1) / 2, (y0 + y1) / 2];
     const far = 10 * Math.max(data.widthMm, data.heightMm, 100);
     const axis = (id: 'h' | 'v', d: string, label: string) => (
       <g key={id}>
@@ -267,7 +282,7 @@ export function CamWorkbench() {
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
-            void edit({ layout: mirrorLayout(chosen, data.layout, id) });
+            void edit({ layout: mirrorLayout(chosen, data.layout, id, refAt) });
           }}
         >
           <title>{label}</title>
@@ -409,6 +424,7 @@ export function CamWorkbench() {
     if (!data) return;
     if (!right && selection.size > 0 && stampPick.click(x, y)) return;
     if (!right && drillPick.click(x, y)) return;
+    if (!right && refPick.click(x, y)) return;
     if (draw.point(x, y, right)) return;
     if (right) return;
     if (textPick.click(x, y)) return;
@@ -491,6 +507,7 @@ export function CamWorkbench() {
     if (textPick.mode) textPick.reset();
     if (stampPick.mode) stampPick.reset();
     if (drillPick.mode) drillPick.reset();
+    if (refPick.mode) refPick.reset();
     if (activeId !== 'select') {
       setActiveId('select');
       setMainId('select');
@@ -601,6 +618,9 @@ export function CamWorkbench() {
   const dragCentre: Pt | null = dragBox
     ? [(dragBox[0] + dragBox[2]) / 2, (dragBox[1] + dragBox[3]) / 2]
     : null;
+  // Turns go about the reference point when Ref set one (Estlcam).
+  const turnPivot: Pt | null = refAt ?? dragCentre;
+  const refMark = Math.max(2, Math.max(data.widthMm, data.heightMm) / 40);
   const dragCorners: Pt[] = dragBox
     ? [
         [dragBox[0], dragBox[1]],
@@ -616,11 +636,11 @@ export function CamWorkbench() {
       ? (raw: [number, number], done: boolean, mmPerPx: number, handle: string) => {
           if (handle.startsWith('turn-')) {
             const corner = dragCorners[Number(handle.slice(5))] ?? dragCorners[0]!;
-            const turnDeg = dragTurnDeg(dragCentre, corner, raw, alignGrid ? 15 : 0);
+            const turnDeg = dragTurnDeg(turnPivot!, corner, raw, alignGrid ? 15 : 0);
             if (!done) return setDrag({ delta: [0, 0], at: null, turnDeg });
             setDrag(null);
             if (turnDeg === 0) return;
-            void edit({ layout: turnLayout(dragged, data.layout, turnDeg) });
+            void edit({ layout: turnLayout(dragged, data.layout, turnDeg, refAt) });
             return;
           }
           const along: Pt =
@@ -650,13 +670,13 @@ export function CamWorkbench() {
   /** A drawing point as the drag preview shows it: moved, or turned about the centre. */
   const dragged2 = (x: number, y: number): Pt => {
     if (!drag) return [x, y];
-    if (drag.turnDeg && dragCentre) {
+    if (drag.turnDeg && turnPivot) {
       const a = (drag.turnDeg * Math.PI) / 180;
-      const u = x - dragCentre[0];
-      const v = y - dragCentre[1];
+      const u = x - turnPivot[0];
+      const v = y - turnPivot[1];
       return [
-        dragCentre[0] + u * Math.cos(a) - v * Math.sin(a),
-        dragCentre[1] + u * Math.sin(a) + v * Math.cos(a),
+        turnPivot[0] + u * Math.cos(a) - v * Math.sin(a),
+        turnPivot[1] + u * Math.sin(a) + v * Math.cos(a),
       ];
     }
     return [x + drag.delta[0], y + drag.delta[1]];
@@ -839,6 +859,7 @@ export function CamWorkbench() {
             zero.cursor(at, mmPerPx);
             stampPick.cursor(at, mmPerPx);
             drillPick.cursor(at, mmPerPx);
+            refPick.cursor(at, mmPerPx);
             if (activeId === 'drill-plain' && drillPoint === 'drill-auto') {
               const near =
                 !!at &&
@@ -854,6 +875,17 @@ export function CamWorkbench() {
               {zero.overlay}
               {textPick.overlay}
               {stampPick.overlay}
+              {refPick.overlay}
+              {refAt && (
+                <path
+                  data-testid="cam-ref"
+                  d={`M${refAt[0] - refMark},${refAt[1]}h${2 * refMark}M${refAt[0]},${refAt[1] - refMark}v${2 * refMark}`}
+                  stroke="oklch(0.62 0.19 145)"
+                  strokeWidth={2}
+                  vectorEffect="non-scaling-stroke"
+                  pointerEvents="none"
+                />
+              )}
               {!(drillPoint === 'drill-auto' && drillCircle) && drillPick.overlay}
               {panel === 'mirror' && mirrorAxes}
               {tilePreview && panel === 'tile' && (
@@ -956,7 +988,20 @@ export function CamWorkbench() {
               filter={filter}
               toggled={toggled}
               disabled={disabled}
-              aside={mainId === 'zero' ? zeroControls : undefined}
+              aside={
+                mainId === 'zero' ? (
+                  zeroControls
+                ) : refPick.mode && refAt ? (
+                  <button
+                    type="button"
+                    className="pointer-events-auto rounded-md border border-line-strong bg-white px-2 py-1 text-xs shadow-sm"
+                    title="Turn, flip and stamp about the centre of the selection again."
+                    onClick={() => setRefAt(null)}
+                  >
+                    Back to the centre
+                  </button>
+                ) : undefined
+              }
               onPick={pick}
             />
           </div>
@@ -1020,7 +1065,7 @@ export function CamWorkbench() {
               alignGrid={alignGrid}
               onAlignGrid={setAlignGrid}
               onMove={(delta) => void edit({ layout: movedLayout(selection, data.layout, delta) })}
-              onTurn={(deg) => void edit({ layout: turnLayout(dragged, data.layout, deg) })}
+              onTurn={(deg) => void edit({ layout: turnLayout(dragged, data.layout, deg, refAt) })}
               onClose={() => setPanel(null)}
             />
           )}
@@ -1049,6 +1094,7 @@ export function CamWorkbench() {
               onClose={() => setPanel(null)}
               groove={groove}
               onPreview={setTilePreview}
+              refAt={refAt}
             />
           )}
           {selected.length > 0 ? (

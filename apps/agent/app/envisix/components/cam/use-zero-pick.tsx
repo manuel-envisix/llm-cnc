@@ -22,7 +22,7 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 type ZeroMode = 'auto' | 'intersect' | 'circle';
 
 /** Tools with Estlcam's point column (Zero, Text, Stamp, Drill). */
-export type PointBase = 'zero' | 'text' | 'stamp' | 'drill';
+export type PointBase = 'zero' | 'text' | 'stamp' | 'drill' | 'ref';
 
 /** The point function of a tool with the point column: `<base>-auto` and so on. */
 const modeOf = (id: PaletteId, base: PointBase): ZeroMode | null =>

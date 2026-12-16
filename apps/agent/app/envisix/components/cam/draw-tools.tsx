@@ -47,6 +47,7 @@ export function useDrawTools({
   selection,
   gridMm = 0,
   stampTarget = null,
+  refAt = null,
   onCommit,
 }: {
   data: Artwork | null;
@@ -59,6 +60,8 @@ export function useDrawTools({
    * and the reference dot is blue when it snapped, red when free (Estlcam). Null: the pointer.
    */
   stampTarget?: { at: Pt; kind: 'point' | 'grid' | 'free' } | null;
+  /** The reference point set with Ref: the copies are placed by it instead of the centre. */
+  refAt?: Pt | null;
   /** Saves the added shapes and selects `select` (null: the selection stays). */
   onCommit(change: DrawChange, select: number[] | null): Promise<void>;
 }) {
@@ -166,8 +169,8 @@ export function useDrawTools({
       ],
       [Infinity, Infinity, -Infinity, -Infinity],
     );
-    return { shapes, centre: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] as Pt };
-  }, [data, selection]);
+    return { shapes, centre: refAt ?? ([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] as Pt) };
+  }, [data, selection, refAt]);
 
   const stampTurn = turned + stampAngle;
 

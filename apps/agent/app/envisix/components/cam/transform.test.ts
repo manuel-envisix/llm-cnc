@@ -97,6 +97,16 @@ describe('transforms of the selection', () => {
     expect(next.rotateDeg).toBe(90);
   });
 
+  it('flips and turns about the reference point when one is set', () => {
+    const p: Placement = { dxMm: 0, dyMm: 0, rotateDeg: 0 };
+    const s = placed(p);
+    const ref: Pt = [40, 0];
+    const flipped = mirrorLayout([s], { '0': p }, 'h', ref)['0']!;
+    close(apply(tip, pivot, flipped), [2 * ref[0] - tip[0], tip[1]]);
+    const turned = turnLayout([s], { '0': p }, 180, ref)['0']!;
+    close(apply(tip, pivot, turned), [2 * ref[0] - tip[0], 2 * ref[1] - tip[1]]);
+  });
+
   it('turns by the angle a corner handle is dragged, in 15° steps when aligned', () => {
     // A corner at (10, 0) from the centre dragged up by 10: 45°.
     expect(dragTurnDeg([0, 0], [10, 0], [0, 10])).toBeCloseTo(45, 6);

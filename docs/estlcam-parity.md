@@ -76,7 +76,8 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 |---|---|---|---|
 | Flip draws a horizontal and a vertical green line through the selection; a click on one flips about it | the same; two buttons do the same for the keyboard | same | `e2e/cam-contours.spec.ts` |
 | Resize shows width, height and factor of the selection; a new value scales it, the others follow | the same | same | `e2e/cam-contours.spec.ts` |
-| Ref sets another centre for flip, turn and stamp | planned | differs | – |
+| Ref picks a point with the point column (Automatic, Crossing, Circle centre), shown as a green cross; Estlcam goes back to Select | the same | same | `e2e/cam-contours.spec.ts` |
+| Flip, turn and stamp go about the reference point; it stays when the selection changes and until another is set (a right click does not clear it) | the same; "Back to the centre" next to the point column clears it | same | `e2e/cam-contours.spec.ts`, `transform.test.ts` |
 
 ## Select flyout: Tile
 

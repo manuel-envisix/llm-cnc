@@ -35,6 +35,7 @@ export function TransformPanel({
   onClose,
   groove = 0,
   onPreview,
+  refAt = null,
 }: {
   tool: TransformTool;
   data: Artwork;
@@ -48,6 +49,8 @@ export function TransformPanel({
   groove?: number;
   /** Tile: the moves of the copies while the panel is open, drawn as a preview; null = none. */
   onPreview?(cells: Pt[] | null): void;
+  /** The reference point set with Ref; flipping goes about it instead of the centre. */
+  refAt?: Pt | null;
 }) {
   const [columns, setColumns] = useState(2);
   const [rows, setRows] = useState(1);
@@ -93,7 +96,7 @@ export function TransformPanel({
             size="sm"
             variant="outline"
             disabled={wait || none}
-            onClick={() => void onChange({ layout: mirrorLayout(shapes, data.layout, 'h') })}
+            onClick={() => void onChange({ layout: mirrorLayout(shapes, data.layout, 'h', refAt) })}
           >
             <FlipHorizontal2 /> Left to right
           </Button>
@@ -101,7 +104,7 @@ export function TransformPanel({
             size="sm"
             variant="outline"
             disabled={wait || none}
-            onClick={() => void onChange({ layout: mirrorLayout(shapes, data.layout, 'v') })}
+            onClick={() => void onChange({ layout: mirrorLayout(shapes, data.layout, 'v', refAt) })}
           >
             <FlipVertical2 /> Top to bottom
           </Button>

@@ -68,7 +68,8 @@ function place(s: Placed, p: Placement, centre: Pt, extra: Partial<Placement>): 
 }
 
 /**
- * Mirrors the shapes about the centre of the selection (Estlcam Spiegeln): `h` left to right,
+ * Mirrors the shapes about the centre of the selection, or about `about` (the reference point
+ * set with Ref), as Estlcam's Spiegeln: `h` left to right,
  * `v` top to bottom. Mirroring after a turn by θ equals a mirror first and a turn by −θ
  * (left to right) or 180° − θ (top to bottom).
  */
@@ -76,8 +77,9 @@ export function mirrorLayout(
   shapes: readonly Placed[],
   layout: Readonly<Record<string, Placement>>,
   axis: 'h' | 'v',
+  about?: Pt | null,
 ): Record<string, Placement> {
-  const c = centreOf(shapes);
+  const c = about ?? centreOf(shapes);
   return Object.fromEntries(
     shapes.map((s) => {
       const p = layout[String(s.index)] ?? NEUTRAL;
@@ -264,13 +266,17 @@ export function movedLayout(
   return out;
 }
 
-/** Each shape turned by `turnDeg` about the centre of the selection (Move: rotation). */
+/**
+ * Each shape turned by `turnDeg` about the centre of the selection, or about `about` (the
+ * reference point set with Ref), as Move's rotation.
+ */
 export function turnLayout(
   shapes: readonly Placed[],
   layout: Readonly<Record<string, Placement>>,
   turnDeg: number,
+  about?: Pt | null,
 ): Record<string, Placement> {
-  const c = centreOf(shapes);
+  const c = about ?? centreOf(shapes);
   return Object.fromEntries(
     shapes.map((s) => {
       const p = layout[String(s.index)] ?? NEUTRAL;

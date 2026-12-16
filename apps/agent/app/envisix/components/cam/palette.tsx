@@ -102,17 +102,20 @@ export function Palette({
   onPick(tool: PaletteTool): void;
 }) {
   const first = flyout(mainId, 1);
-  // While Stamp is active its point column takes the place of the selection filters (Estlcam).
-  const stamping = activeId === 'stamp' || activeId.startsWith('stamp-');
-  const second = flyout(mainId, 2).filter((t) => (t.kind === 'stamp') === stamping);
+  // While Stamp or Ref is active its point column takes the place of the selection filters
+  // (Estlcam).
+  const owner = (['stamp', 'ref'] as const).find(
+    (id) => activeId === id || activeId.startsWith(`${id}-`),
+  );
+  const second = flyout(mainId, 2).filter((t) => t.pointsOf === owner);
   const offset = Math.max(0, MAIN_TOOLS.findIndex((t) => t.id === mainId)) * ROW_REM;
   const on = (t: PaletteTool) =>
     t.kind === 'filter'
       ? t.id === filter
       : t.id === activeId ||
         toggled.has(t.id) ||
-        (t.id === 'stamp' && stamping) ||
-        (t.id === 'stamp-auto' && activeId === 'stamp');
+        (t.id === owner && activeId !== t.id) ||
+        (t.id === `${owner}-auto` && activeId === owner);
   return (
     // The nav stretches with the panel below it; only the columns take clicks, the rest is drawing.
     <nav aria-label="CAM tools" className="pointer-events-none flex items-start gap-1">

@@ -443,3 +443,38 @@ test('an engraving greys out Start point, Lead in, Pocket and Island', async ({
   await page.mouse.click(again.x, again.y);
   await expect(page.getByTestId('cam-tool-start')).toBeEnabled();
 });
+
+test('Ref: flipping goes about the picked reference point until another is set', async ({
+  page,
+  request,
+}) => {
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+    spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+  });
+  const dxf = file(rect(0, 0, 40, 20), rect(50, 30, 70, 50));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Ref', dxf })).status).toBe(200);
+  await act(request, 'update_artwork', { allModes: 'part' });
+  const layout = async () => (await act(request, 'get_artwork')).json.layout?.['0'];
+
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(2, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-select').click();
+  const edge = await hover(page, 20, 0.3);
+  await page.mouse.click(edge.x, edge.y);
+  await page.getByTestId('cam-tool-ref').click();
+  await expect(page.getByTestId('cam-tool-ref-intersect')).toBeVisible();
+  // The top left corner of the other square, picked with Automatic.
+  const corner = await hover(page, 50.4, 49.6);
+  await page.mouse.click(corner.x, corner.y);
+  await expect(page.getByTestId('cam-ref')).toBeVisible();
+
+  // Flip: the vertical green line now runs through x 50; the square lands on 60..100.
+  await page.getByTestId('cam-tool-mirror').click();
+  const axis = await toScreen(page, 50, 60);
+  await page.mouse.click(axis.x, axis.y);
+  await expect.poll(layout).toMatchObject({ dxMm: 60, mirror: true });
+});
