@@ -244,6 +244,10 @@ export const OperationSchema = z.discriminatedUnion('type', [
     regionStartDepthMm: z.record(z.string(), z.number().min(0).max(50)).default({}),
     /** Pocketing strategy per shape index (Estlcam Linear or Parallel). */
     regionPocketing: z.record(z.string(), z.enum(['linear', 'parallel'])).default({}),
+    /** Thread variant per shape index (Estlcam's four thread buttons). */
+    regionThread: z
+      .record(z.string(), z.enum(['inside-right', 'inside-left', 'outside-right', 'outside-left']))
+      .default({}),
     /** Shapes cut along their outer outline only (their holes are left alone). */
     outerOnly: z.array(z.number().int().min(0)).max(2000).default([]),
     /** Open lines of the drawing (by index) that are not engraved. */

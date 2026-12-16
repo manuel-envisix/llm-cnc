@@ -917,6 +917,13 @@ export const ACTIONS = {
               .describe(
                 'How a pocket is cleared (Estlcam Ausräumstrategie): linear in lines across it, then along the wall; parallel (the default) in offset rings from the inside out.',
               ),
+            thread: z
+              .enum(['inside-right', 'inside-left', 'outside-right', 'outside-left'])
+              .nullable()
+              .optional()
+              .describe(
+                "Thread variant of a thread object (Estlcam's four thread buttons): inside-right (the default, a tapped hole), inside-left, outside-right or outside-left (a stud: the circle is its outside, the thread mill cuts down to the ISO core diameter).",
+              ),
             tabs: z
               .object({
                 count: z.number().int().min(0).max(20).optional(),

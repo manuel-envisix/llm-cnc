@@ -13,6 +13,7 @@ export type FieldId =
   | 'chamfer'
   | 'chamferTool'
   | 'clearing'
+  | 'thread'
   | 'finishTool';
 
 export interface PropertyField {
@@ -154,6 +155,15 @@ export const FIELDS: readonly PropertyField[] = [
     estlcam: 'Ausräumen',
     hint: 'How the pocket is cleared. Linear: lines across it, then once along the wall; fast, the tool cuts at full width in places. Parallel: rings from the inside out, at most 45 % stepover.',
     appliesTo: ['pocket'],
+    tone: 'finish',
+    status: 'ready',
+  },
+  {
+    id: 'thread',
+    label: 'Thread',
+    estlcam: 'Gewinde',
+    hint: 'Inside (a tapped hole) or outside (a stud: the circle is its outside), right- or left-hand. Pitch and size come from the thread mill.',
+    appliesTo: ['thread'],
     tone: 'finish',
     status: 'ready',
   },

@@ -61,7 +61,7 @@ export interface CutPath {
   /** A drilled hole: one point, pecked, retracting between pecks. */
   drill?: boolean;
   /** An inside thread at the point: down in the tap hole, out to the radius, up in a helix. */
-  thread?: { radiusMm: number; pitchMm: number };
+  thread?: { radiusMm: number; pitchMm: number; outside?: boolean; left?: boolean };
   /**
    * Area (work coordinates) in which the tool centre only removes waste of one hole. Paths with
    * the same area id that follow each other are joined at depth without lifting.
@@ -380,6 +380,9 @@ function operationPaths(
         ),
         regionPocketing: Object.fromEntries(
           Object.entries(op.regionPocketing).map(([k, v]) => [Number(k), v]),
+        ),
+        regionThread: Object.fromEntries(
+          Object.entries(op.regionThread).map(([k, v]) => [Number(k), v]),
         ),
         outerOnly: op.outerOnly,
         skipLines: op.skipLines,
@@ -947,21 +950,27 @@ export function generateJob(input: MachiningSpecInput): CamResult {
       }
     }
     if (path.thread) {
-      // Inside right-hand thread, climb milling with a clockwise spindle: down in the tap hole,
-      // straight out to the thread radius, then counter-clockwise turns rising one pitch each.
-      const { radiusMm: tr, pitchMm: pitch } = path.thread;
-      const [cx, cy] = start;
+      // Climb milling with a clockwise spindle: inside the tool turns counter-clockwise (G3),
+      // outside clockwise (G2). A right-hand thread then rises inside and falls outside; a
+      // left-hand one the other way. Each turn moves one pitch; a falling helix starts above the
+      // top so that it ends at the depth.
+      const { radiusMm: tr, pitchMm: pitch, outside = false, left = false } = path.thread;
+      const [cx, cy] = pts[pts.length - 1]!;
       const bottom = path.depthMm;
       const turns = Math.max(1, Math.ceil((bottom - from) / pitch));
-      lines.push(`G1 Z${fmt(-bottom)} F${fmt(cutting.plungeRateMmPerMin)}`);
-      plungeLength += bottom - from + (from === 0 ? Math.min(1, safe) : 0);
+      const rising = outside === left;
+      const top = bottom - turns * pitch;
+      lines.push(`G1 Z${fmt(-(rising ? bottom : top))} F${fmt(cutting.plungeRateMmPerMin)}`);
+      plungeLength +=
+        Math.max(0, (rising ? bottom : top) - from) + (from === 0 ? Math.min(1, safe) : 0);
       lines.push(`G1 X${fmt(cx + tr)} Y${fmt(cy)} F${fmt(cutting.feedRateMmPerMin)}`);
       for (let k = 1; k <= turns; k++) {
+        const z = rising ? bottom - k * pitch : top + k * pitch;
         lines.push(
-          `G3 X${fmt(cx + tr)} Y${fmt(cy)} Z${fmt(-(bottom - k * pitch))} I${fmt(-tr)} J0`,
+          `${outside ? 'G2' : 'G3'} X${fmt(cx + tr)} Y${fmt(cy)} Z${fmt(-z)} I${fmt(-tr)} J0`,
         );
       }
-      lines.push(`G1 X${fmt(cx)} Y${fmt(cy)}`);
+      lines.push(`G1 X${fmt(start[0])} Y${fmt(start[1])}`);
       cutLength += 2 * tr + turns * Math.hypot(2 * Math.PI * tr, pitch);
       passes++;
     }

@@ -5,6 +5,7 @@ import {
   artworkTabMarks,
   autoOvercutCorners,
   type PocketStrategy,
+  type ThreadKind,
   autoTabPoints,
   addedRegion,
   layoutGeometry,
@@ -41,6 +42,8 @@ export interface ShapeSettings {
   toolId?: string;
   /** How a pocket is cleared (Estlcam "Ausräumstrategie"); missing = parallel. */
   pocketing?: PocketStrategy;
+  /** Thread variant (Estlcam's four thread buttons); missing = inside right-hand. */
+  thread?: ThreadKind;
   tabs?: Partial<TabSettings>;
 }
 
@@ -52,6 +55,7 @@ export interface ShapeSettingsChange {
   holes?: boolean | null | undefined;
   toolId?: string | null | undefined;
   pocketing?: PocketStrategy | null | undefined;
+  thread?: ThreadKind | null | undefined;
   tabs?:
     | {
         count?: number | undefined;
@@ -417,6 +421,14 @@ export class ArtworkService {
   }
 
   /** Own start depths per shape index (for the CAM). */
+  shapeThreads(item: StagedArtwork): Record<string, ThreadKind> {
+    const out: Record<string, ThreadKind> = {};
+    for (const [k, v] of Object.entries(item.shapeSettings ?? {})) {
+      if (v.thread) out[k] = v.thread;
+    }
+    return out;
+  }
+
   shapePocketing(item: StagedArtwork): Record<string, PocketStrategy> {
     const out: Record<string, PocketStrategy> = {};
     for (const [k, v] of Object.entries(item.shapeSettings ?? {})) {
@@ -843,6 +855,8 @@ export class ArtworkService {
         else if (set.toolId !== undefined) current.toolId = set.toolId;
         if (set.pocketing === null || set.pocketing === 'parallel') delete current.pocketing;
         else if (set.pocketing !== undefined) current.pocketing = set.pocketing;
+        if (set.thread === null || set.thread === 'inside-right') delete current.thread;
+        else if (set.thread !== undefined) current.thread = set.thread;
         if (set.tabs === null) delete current.tabs;
         else if (set.tabs !== undefined) {
           const fields = Object.fromEntries(
@@ -1353,6 +1367,13 @@ export class ArtworkService {
             ? item.shapeSettings?.[String(region.copyOf)]?.pocketing
             : undefined) ??
           'parallel',
+        /** Thread variant: inside or outside, right- or left-hand (Estlcam). */
+        thread:
+          item.shapeSettings?.[String(index)]?.thread ??
+          (region.copyOf !== undefined
+            ? item.shapeSettings?.[String(region.copyOf)]?.thread
+            : undefined) ??
+          'inside-right',
         /** false: cut along the outer outline only, the holes are left alone. */
         cutsHoles: !bareShapes.has(index),
         /** Its tool (own or the drawing's); null = the installed tool. */
@@ -1667,6 +1688,7 @@ export class ArtworkService {
           regionFinishMm: this.shapeFinish(item),
           regionStartDepthMm: this.shapeStartDepths(item),
           regionPocketing: this.shapePocketing(item),
+          regionThread: this.shapeThreads(item),
           outerOnly: this.outerOnly(item, analyzed.geometry),
           skipLines: linesHere ? (item.skipLines ?? []) : analyzed.geometry.lines.map((_, i) => i),
           lineDepthMm: item.lineDepths ?? {},

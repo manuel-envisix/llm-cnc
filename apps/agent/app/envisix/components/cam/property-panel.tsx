@@ -11,6 +11,7 @@ import {
   type Artwork,
   type Mode,
   type Shape,
+  type ThreadKind,
 } from '@/envisix/components/artwork/model';
 import { fmt } from '@/envisix/components/artwork/cutting-controls';
 import { NumberField } from '@/envisix/components/cam/number-field';
@@ -51,6 +52,7 @@ export interface SettingsChange {
   holes?: boolean | null;
   toolId?: string | null;
   pocketing?: 'linear' | 'parallel' | null;
+  thread?: ThreadKind | null;
   tabs?: Record<string, number> | null;
 }
 
@@ -315,6 +317,33 @@ function FieldRow({
         {own === 'mixed' && <option value="">mixed</option>}
         <option value="linear">Linear</option>
         <option value="parallel">Parallel</option>
+      </select>,
+    );
+  }
+
+  if (field.id === 'thread') {
+    if (!appliesToAll(field, selected)) return na();
+    const own = common(selected, (s) => s.thread ?? 'inside-right');
+    const labels: Record<ThreadKind, string> = {
+      'inside-right': 'Inside, right',
+      'inside-left': 'Inside, left',
+      'outside-right': 'Outside, right',
+      'outside-left': 'Outside, left',
+    };
+    return row(
+      <select
+        id={id}
+        aria-label="Thread of the selected objects"
+        className={cn('h-7 rounded border px-1 text-xs', TONE[field.tone])}
+        value={own === 'mixed' || own === undefined ? '' : own}
+        onChange={(e) => e.target.value && onSettings({ thread: e.target.value as ThreadKind })}
+      >
+        {own === 'mixed' && <option value="">mixed</option>}
+        {(Object.keys(labels) as ThreadKind[]).map((k) => (
+          <option key={k} value={k}>
+            {labels[k]}
+          </option>
+        ))}
       </select>,
     );
   }

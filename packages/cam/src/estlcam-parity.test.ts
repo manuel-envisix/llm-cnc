@@ -683,7 +683,7 @@ describe('start point of an open engraving (Startpunkt)', () => {
   });
 });
 
-describe('thread (Estlcam Gewinde, inside right-hand)', () => {
+describe('thread (Estlcam Gewinde)', () => {
   // A 5 mm tap hole for M6 × 1, with a 3 mm thread mill.
   const hole = '<svg><circle cx="10" cy="10" r="2.5"/></svg>';
   const m6 = { type: 'thread-mill' as const, diameterMm: 3, pitchMm: 1, threadDiameterMm: 6 };
@@ -715,5 +715,44 @@ describe('thread (Estlcam Gewinde, inside right-hand)', () => {
   it('refuses a tap hole the thread mill does not fit into', () => {
     const r = cut({ ...m6, diameterMm: 5.5, threadDiameterMm: 8 });
     expect(r.diagnostics.map((d) => d.code)).toContain('THREAD_HOLE_TOO_SMALL');
+  });
+
+  // Estlcam's other three thread buttons: inside left, outside right, outside left.
+  const variant = (kind: 'inside-left' | 'outside-right' | 'outside-left', svg = hole) => {
+    const r = generateJob({
+      ...job([
+        {
+          type: 'engrave-artwork',
+          svg,
+          widthMm: svg === hole ? 5 : 6,
+          depthMm: 3,
+          regionModes: ['thread'],
+          regionThread: { '0': kind },
+        },
+      ]),
+      tool: m6,
+    });
+    expect(r.ok, JSON.stringify(r.diagnostics)).toBe(true);
+    expect(hasErrors(interpret(r.gcode))).toBe(false);
+    const arcs = r.gcode.filter((l) => /^G[23] /.test(l));
+    return { arcs, z: arcs.map((l) => Number(/Z(-?[\d.]+)/.exec(l)![1])), gcode: r.gcode };
+  };
+  const stud = '<svg><circle cx="10" cy="10" r="3"/></svg>';
+
+  it('inside left-hand: the same arcs, falling from the top to the depth', () => {
+    const { arcs, z } = variant('inside-left');
+    expect(arcs.every((l) => l.startsWith('G3'))).toBe(true);
+    expect(z).toEqual([-1, -2, -3]);
+  });
+
+  it('outside: clockwise round the stud down to its core, right-hand falling, left-hand rising', () => {
+    const right = variant('outside-right', stud);
+    expect(right.arcs.every((l) => l.startsWith('G2'))).toBe(true);
+    expect(right.z).toEqual([-1, -2, -3]);
+    // Core 6 − 1.22687 = 4.773 mm: the tool centre runs 4.773 / 2 + 1.5 = 3.887 mm out.
+    expect(right.arcs[0]).toContain('I-3.887 J0');
+    const left = variant('outside-left', stud);
+    expect(left.arcs.every((l) => l.startsWith('G2'))).toBe(true);
+    expect(left.z).toEqual([-2, -1, 0]);
   });
 });

@@ -93,5 +93,22 @@ describe('thread milling (Estlcam)', () => {
     const arcs = gcode.split('\n').filter((l) => /^G3 /.test(l));
     expect(arcs.length).toBeGreaterThan(0);
     for (const arc of arcs) expect(arc).toContain('I-1.5 J0');
+
+    // Outside, right-hand (Estlcam's third thread button): clockwise round the circle.
+    const outside = await h.act('update_artwork', {
+      shapeSettings: { '1': { thread: 'outside-right' } },
+    });
+    expect(outside.status, JSON.stringify(outside.json)).toBe(200);
+    const shapes = (await h.act('get_artwork', {})).json.shapes as { thread: string }[];
+    expect(shapes[1]!.thread).toBe('outside-right');
+    const again = await h.act('create_engraving_job', { toolId: 'tm-3' }, { as: 'agent' });
+    expect(again.status, JSON.stringify(again.json)).toBe(200);
+    const g2 = (
+      (await h.act('get_job', { jobId: again.json.jobId })).json as { gcode: string }
+    ).gcode
+      .split('\n')
+      .filter((l) => /^G[23] /.test(l));
+    expect(g2.length).toBeGreaterThan(0);
+    expect(g2.every((l) => l.startsWith('G2 '))).toBe(true);
   }, 60_000);
 });

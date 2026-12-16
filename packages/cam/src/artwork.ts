@@ -379,7 +379,11 @@ export interface ArtworkPath {
    * An inside thread milled at the point (Estlcam Gewinde): the tool goes down in the tap hole,
    * out to `radiusMm` and up in a helix of one `pitchMm` per turn.
    */
-  thread?: { radiusMm: number; pitchMm: number };
+  /**
+   * A thread milled on a helix (Estlcam Gewinde): points are the entry (the centre inside, a point
+   * beside the stud outside) and the centre.
+   */
+  thread?: ThreadPath;
   /**
    * The area in which the tool centre may move while this path belongs to the clearing of one
    * hole: consecutive paths of the same area are joined at depth, with no lift in between.
@@ -786,6 +790,8 @@ export interface ArtworkCutOptions {
    * parallel lines and then runs along the wall; parallel (the default) in offset rings.
    */
   regionPocketing?: Readonly<Record<number, PocketStrategy>>;
+  /** Thread variant per shape index; missing = inside right-hand. */
+  regionThread?: Readonly<Record<number, ThreadKind>>;
   /** Shapes cut along their outer outline only: their holes are neither cut nor kept. */
   outerOnly?: readonly number[];
   /** Open lines of the drawing (by index) that are not engraved. */
@@ -913,6 +919,22 @@ export function overcutLoop(loop: Pt[], corners: readonly Pt[] | undefined, r: n
   // A loop that starts in an overcut corner ends there: the move out comes first.
   if (closes) next.push(next[0]!);
   return next;
+}
+
+/** Estlcam's four thread buttons: inside or outside, right- or left-hand. */
+export type ThreadKind = 'inside-right' | 'inside-left' | 'outside-right' | 'outside-left';
+export const THREAD_KINDS: readonly ThreadKind[] = [
+  'inside-right',
+  'inside-left',
+  'outside-right',
+  'outside-left',
+];
+
+export interface ThreadPath {
+  radiusMm: number;
+  pitchMm: number;
+  outside?: boolean;
+  left?: boolean;
 }
 
 /** How a pocket is cleared: Estlcam Linear or Parallel. */
@@ -1348,6 +1370,37 @@ function threadAt(
   }
   const pitch = tool.pitchMm ?? 0;
   const major = tool.threadDiameterMm ?? 0;
+  const kind = regionSetting(options.regionThread, region) ?? 'inside-right';
+  const outside = kind.startsWith('outside');
+  const left = kind.endsWith('left');
+  const centre: Pt = [(region.minX + region.maxX) / 2, (region.minY + region.maxY) / 2];
+  const size = Math.min(region.maxX - region.minX, region.maxY - region.minY);
+  if (outside) {
+    // Outside the tool cuts down to the core of the stud: ISO metric d3 = d − 1.22687 P.
+    const core = major - 1.22687 * pitch;
+    const radiusMm = core / 2 + tool.diameterMm / 2;
+    if (!(pitch > 0) || !(core > 0)) {
+      fail('THREAD_TOOL_INVALID', `${name}: the thread mill needs a pitch and a thread diameter`);
+      return;
+    }
+    if (size < core) {
+      diagnostics.push({
+        severity: 'warning',
+        code: 'THREAD_STUD_TOO_THIN',
+        message: `${name} is ${fmt(size)} mm wide, thinner than the ${fmt(core)} mm core of the thread: the thread mill cuts no thread there`,
+        region: region.index,
+      });
+    }
+    paths.push({
+      points: [[centre[0] + radiusMm + tool.diameterMm, centre[1]], centre],
+      closed: false,
+      depthMm,
+      stage: base,
+      singlePass: true,
+      thread: { radiusMm, pitchMm: pitch, outside: true, ...(left ? { left: true } : {}) },
+    });
+    return;
+  }
   const radiusMm = (major - tool.diameterMm) / 2;
   if (!(pitch > 0) || !(radiusMm > 0)) {
     fail(
@@ -1356,7 +1409,7 @@ function threadAt(
     );
     return;
   }
-  const hole = Math.min(region.maxX - region.minX, region.maxY - region.minY);
+  const hole = size;
   if (hole < tool.diameterMm) {
     fail(
       'THREAD_HOLE_TOO_SMALL',
@@ -1373,12 +1426,12 @@ function threadAt(
     });
   }
   paths.push({
-    points: [[(region.minX + region.maxX) / 2, (region.minY + region.maxY) / 2]],
+    points: [centre],
     closed: false,
     depthMm,
     stage: base,
     singlePass: true,
-    thread: { radiusMm, pitchMm: pitch },
+    thread: { radiusMm, pitchMm: pitch, ...(left ? { left: true } : {}) },
   });
 }
 

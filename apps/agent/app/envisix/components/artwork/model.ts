@@ -80,6 +80,8 @@ export interface Shape {
   ownToolId?: string | null;
   /** How a pocket is cleared (Estlcam): lines across it, or offset rings. */
   pocketing?: 'linear' | 'parallel';
+  /** Thread variant (Estlcam's four thread buttons). */
+  thread?: ThreadKind;
   /** A problem the job would refuse, shown at once (a circular pocket smaller than its tool). */
   warning?: string;
   /** Each hole as [centre x, centre y, width, height] in drawing mm. */
@@ -87,6 +89,8 @@ export interface Shape {
 }
 
 /** Per-object settings stored with the artwork (keys: shape index). */
+export type ThreadKind = 'inside-right' | 'inside-left' | 'outside-right' | 'outside-left';
+
 export interface ShapeSettings {
   depthMm?: number;
   finishMm?: number;
@@ -94,6 +98,7 @@ export interface ShapeSettings {
   holes?: boolean;
   toolId?: string;
   pocketing?: 'linear' | 'parallel';
+  thread?: ThreadKind;
   tabs?: Partial<Tabs>;
 }
 
