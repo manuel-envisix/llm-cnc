@@ -51,6 +51,7 @@ import {
   snapPointsOf,
   turnLayout,
 } from '@/envisix/components/cam/transform';
+import { PreviewPanel } from '@/envisix/components/cam/preview-panel';
 import { MovePanel } from '@/envisix/components/cam/move-panel';
 
 type Pt = [number, number];
@@ -102,7 +103,16 @@ export function CamWorkbench() {
   useEffect(() => setLeadShape(null), [activeId]);
   // The G-code the drawing would give now, for the toolpath overlay and the side view.
   const side = useSideView(showPath || showSide, data);
-  const toolpath = useMemo(() => allSegments(side.view), [side.view]);
+  // Estlcam Preview: "Show rapid moves" hides the rapids (kind 0) of the toolpath.
+  const [showRapids, setShowRapids] = useState(true);
+  const toolpath = useMemo(() => {
+    const all = allSegments(side.view);
+    if (!all || showRapids) return all;
+    const segments: number[] = [];
+    for (let i = 0; i < all.segments.length; i += 8)
+      if (all.segments[i] !== 0) segments.push(...all.segments.slice(i, i + 8));
+    return { ...all, segments };
+  }, [side.view, showRapids]);
   const warned = data?.shapes.filter((s) => s.warning) ?? [];
   const active = toolById(activeId);
   // Ref (Estlcam): the point turning, flipping and stamping go about; null = selection centre.
@@ -483,6 +493,18 @@ export function CamWorkbench() {
       return at ? [{ shape: shape.index, corner: c, at }] : [];
     });
   });
+
+  /** Selects an object of the side view or the preview by key (`s3` shape, `l0` open line). */
+  const selectKey = (key: string, add: boolean) => {
+    const i = Number(key.slice(1));
+    if (key.startsWith('s')) {
+      if (!add) setLineSelection(new Set());
+      setSelection((cur) => new Set([...(add ? cur : []), i]));
+    } else if (key.startsWith('l')) {
+      if (!add) setSelection(new Set());
+      setLineSelection((cur) => new Set([...(add ? cur : []), i]));
+    }
+  };
 
   /** A click with Tabs, Start point or Zero point. */
   const placeAt = (x: number, y: number, right = false) => {
@@ -1198,6 +1220,19 @@ export function CamWorkbench() {
               }}
             />
           )}
+          {showPath && data && (
+            <PreviewPanel
+              className={cn(CARD, 'w-[22rem]')}
+              view={side.view}
+              data={data}
+              loading={side.loading}
+              error={side.error}
+              selected={selection}
+              showRapids={showRapids}
+              onShowRapids={setShowRapids}
+              onSelect={selectKey}
+            />
+          )}
           {selected.length > 0 ? (
             <SelectionPanel
               data={data}
@@ -1272,16 +1307,7 @@ export function CamWorkbench() {
             selectedLines={lineSelection}
             hover={hover}
             onHover={(key) => setHover(key?.startsWith('s') ? Number(key.slice(1)) : null)}
-            onSelect={(key, add) => {
-              const i = Number(key.slice(1));
-              if (key.startsWith('s')) {
-                if (!add) setLineSelection(new Set());
-                setSelection((cur) => new Set([...(add ? cur : []), i]));
-              } else if (key.startsWith('l')) {
-                if (!add) setSelection(new Set());
-                setLineSelection((cur) => new Set([...(add ? cur : []), i]));
-              }
-            }}
+            onSelect={selectKey}
           />
         </div>
       )}

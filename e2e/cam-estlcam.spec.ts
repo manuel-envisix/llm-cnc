@@ -228,4 +228,17 @@ test('the side view shows the depth of every object and the tabs, and selects fr
   // The toolpath preview in the drawing shows the same G-code, before any job exists.
   await page.getByRole('button', { name: /^Preview/ }).click();
   await expect(page.locator('g[aria-label="Toolpath"] path').nth(1)).not.toHaveAttribute('d', '');
+
+  // Estlcam Preview: machining time, the objects in cutting order, rapids on and off.
+  await expect(page.getByTestId('cam-preview-time')).toContainText(
+    /Machining time about \d\d:\d\d:\d\d/,
+  );
+  const order = page.getByTestId('cam-preview-object');
+  await expect(order).toHaveCount(2);
+  await expect(order.last()).toContainText(/^Part/);
+  const rapids = page.locator('g[aria-label="Toolpath"] path').first();
+  await expect(rapids).not.toHaveAttribute('d', '');
+  await page.getByLabel('Show rapid moves').uncheck();
+  await expect(rapids).toHaveAttribute('d', '');
+  await page.screenshot({ path: process.env.PREVIEW_SHOT ?? 'test-results/preview.png' });
 });

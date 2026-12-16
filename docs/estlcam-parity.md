@@ -26,7 +26,10 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | The selection is red | the same | same | `e2e/cam-contours.spec.ts` |
 | Ctrl+A selects every object with an operation, not the plain drawing lines | the same | same | – |
 | Delete takes the operation from the selected objects; the drawing lines stay | the same | same | – |
-| Preview first asks for a depth for the yellow objects, then shows the toolpaths with rapids in red, the machining time and the operations in order (drill, pocket, engraving, part) | the toolpath preview on the drawing; the job asks for missing depths | not compared in detail yet | – |
+| Preview first asks for a depth for the yellow objects | the preview leaves objects without a depth out; the job asks for missing depths | differs | – |
+| Preview shows the toolpaths with dashed rapids, the machining time, and per tool change the operations in cutting order | the same in a Preview panel; a click on an operation selects its object | same | `e2e/cam-estlcam.spec.ts`, `apps/server/src/side-view.test.ts` |
+| "Show rapid moves" hides the rapids | the same | same | `e2e/cam-estlcam.spec.ts` |
+| Playback buttons step through the program and turn the view | not done: the side view shows the depth instead | differs | – |
 
 ## Operation tools: Part, Hole, Engraving, Drill
 

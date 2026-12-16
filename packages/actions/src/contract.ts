@@ -1014,7 +1014,7 @@ export const ACTIONS = {
     name: 'get_side_view',
     title: 'Side view',
     description:
-      "Side view of the drawing's G-code as it would be made now, without creating a job (Estlcam Seitenansicht): the workpiece thickness, spoilboard and its allowance, safety height, the deepest cut (maxDepthMm), and per tool in program order its deepest cut, tabs (top Z) and per object (key s<shape> or l<line>, label) how deep it cuts and whether tabs hold it. Use it to tell the operator how deep a carve goes or whether a part is cut through. includeSegments adds the moves (stride 8: kind 0 rapid / 1 feed, from xyz, to xyz, G-code line; work coordinates) for drawing.",
+      "Side view of the drawing's G-code as it would be made now, without creating a job (Estlcam Seitenansicht): the workpiece thickness, spoilboard and its allowance, safety height, the deepest cut (maxDepthMm), and the machining time (estimatedSeconds, in total and per tool), per tool in program order its deepest cut, tabs (top Z) and per object (in cutting order) (key s<shape> or l<line>, label) how deep it cuts and whether tabs hold it. Use it to tell the operator how deep a carve goes or whether a part is cut through. includeSegments adds the moves (stride 8: kind 0 rapid / 1 feed, from xyz, to xyz, G-code line; work coordinates) for drawing.",
     safety: 'read',
     schema: z.object({
       artworkId: z.uuid().optional(),

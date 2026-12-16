@@ -75,6 +75,7 @@ export function buildSideView(input: SideViewInput) {
         objects: [] as SideViewObject[],
         tabs: [] as { x: number; y: number; topZ: number }[],
         lines: 0,
+        estimatedSeconds: 0,
       };
     }
     const { segments } = interpret(result.gcode);
@@ -144,6 +145,8 @@ export function buildSideView(input: SideViewInput) {
       objects,
       tabs: result.summary.tabs ?? [],
       lines: result.gcode.length,
+      /** Machining time of this tool's program (Estlcam Vorschau: Bearbeitungszeit). */
+      estimatedSeconds: Math.round(result.summary.estimatedSeconds),
       ...(input.includeSegments ? { segmentStride: 8, segments: flat } : {}),
     };
   });
@@ -159,6 +162,7 @@ export function buildSideView(input: SideViewInput) {
     maxDepthMm,
     deepestObject: deepest ? { key: deepest.key, label: deepest.label } : null,
     throughStock: maxDepthMm > stock.thicknessMm + 1e-6,
+    estimatedSeconds: tools.reduce((sum, t) => sum + t.estimatedSeconds, 0),
     tools,
   };
 }

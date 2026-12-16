@@ -203,6 +203,8 @@ export interface SideView {
   maxDepthMm: number;
   deepestObject: { key: string; label: string } | null;
   throughStock: boolean;
+  /** Machining time of all tools' programs. */
+  estimatedSeconds?: number;
   tools: {
     toolId: string;
     name: string;
@@ -215,6 +217,7 @@ export interface SideView {
     objects: SideViewObject[];
     tabs: { x: number; y: number; topZ: number }[];
     lines: number;
+    estimatedSeconds?: number;
     segmentStride?: number;
     segments?: number[];
   }[];

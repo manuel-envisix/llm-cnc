@@ -112,6 +112,10 @@ describe('side view (Estlcam Seitenansicht)', () => {
     expect(view.tools[0].depthMm).toBeCloseTo(1.5, 3);
     expect(view.tools[1].objects).toHaveLength(8);
     expect(view.deepestObject.key).not.toBe('s0');
+    // Estlcam Preview: the machining time of every tool and in total.
+    const times = view.tools.map((t: { estimatedSeconds: number }) => t.estimatedSeconds);
+    expect(times.every((t: number) => t > 0)).toBe(true);
+    expect(view.estimatedSeconds).toBe(times[0] + times[1]);
   }, 60_000);
   it('shows how deep a V-carve goes (Estlcam: the side view shows the carve depth)', async () => {
     const h = harness();
