@@ -20,7 +20,7 @@ listed at the end; this page is about CAM.
 | Detail view: rounded tabs ("Anbindungen verrunden") | `tabs.round` on the job | other way |
 | Detail view: V-bit with tip angle | tool type V-bit, `angleDeg` | same |
 | Räumzustellung in % or as "0,5mm" | stepover % in the tool and per job (B-41); "0,5mm" is turned into % of the diameter | same |
-| Number fields calculate ("0,5/12,7*100") | calculating number fields | same |
+| Number fields calculate ("0,5/12,7*100") | calculating number fields, comma or point | same, replayed |
 | Help on hover, F1 only as option | tooltips | other way |
 
 ## Spielfiguren (9:15–17:56)
@@ -71,8 +71,8 @@ listed at the end; this page is about CAM.
 |---|---|---|
 | Tool 8 mm, depth per pass 8 | Tools | same |
 | Big pocket 14 mm with the 8 mm tool | Pocket, tool per object | same |
-| Circular pocket with 8 mm on a 5 mm circle: Estlcam complains at once | a warning over the drawing as soon as the mode or tool is set; the job refuses it | same |
-| Click the 3.175 mm tool: "apply to the selected circular pocket?" | a tool click with objects selected asks: selected objects or whole drawing | same |
+| Circular pocket with 8 mm on a 5 mm circle: Estlcam complains at once | a warning over the drawing as soon as the mode or tool is set; the job refuses it | same, replayed (Estlcam writes "too tight for the selected tool" at the object and cuts along the line uncompensated; Envisix refuses) |
+| Click the 3.175 mm tool: "apply to the selected circular pocket?" | a tool click with objects selected asks: selected objects or whole drawing | same, replayed (Estlcam asks "change tool for selected objects?") |
 | Grip pockets through a helper contour beyond the edge | Cut-out, Pocket on the helper contour | same |
 | Manual contour with a 1 × 1 mm grid | manual contour snaps to the drawing, elsewhere to the grid set in the edit panel | same |
 | Drawing update keeps the objects | replace the drawing (B-32) | same |
