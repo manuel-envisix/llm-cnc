@@ -1470,15 +1470,16 @@ function cutOut(
   const releaseStage = RELEASE_STAGE + (rank + 1) * 1e7;
   const thickness = options.stockThicknessMm ?? through;
   const tabs = tabsFor(region, options) ?? { count: 0, widthMm: 0, heightMm: 0 };
-  // Estlcam measures the tab height from the final depth of the cut (`Z_Anbindung`).
-  const tabTop = through - tabs.heightMm;
+  // Estlcam measures the tab height from the final depth of the cut (`Z_Anbindung`). A tab as
+  // high as the cut or higher is Estlcam's "Full": the tool rises to the stock top over it.
+  const tabTop = Math.max(0, through - tabs.heightMm);
   /** Placed tabs count even when the part's tab count is 0. */
   const held = tabs.count > 0 || Boolean(options.tabPoints?.[region.index]?.length);
-  if (held && (tabs.heightMm <= 0 || tabTop <= 0)) {
+  if (held && tabs.heightMm <= 0) {
     diagnostics.push({
       severity: 'error',
       code: 'TAB_HEIGHT_INVALID',
-      message: `Tab height ${fmt(tabs.heightMm)} mm must be above 0 and below the cut depth ${fmt(through)} mm (stock ${fmt(thickness)} mm plus the cut into the spoilboard)`,
+      message: `Tab height ${fmt(tabs.heightMm)} mm must be above 0 (stock ${fmt(thickness)} mm, cut depth ${fmt(through)} mm)`,
       region: region.index,
     });
     return;

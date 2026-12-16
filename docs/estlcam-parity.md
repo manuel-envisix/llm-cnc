@@ -105,7 +105,7 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | Behaviour in Estlcam | Envisix | Status | Test |
 |---|---|---|---|
 | Cutting depth "Ask": the depth is asked for when the program is saved | parts go through the stock; other objects need a depth before a job | differs on purpose: a through cut is known from the workpiece, so Envisix does not ask | – |
-| Tab length 3 mm, tab height "Full" (as high as the material) | 6 mm long, 3 mm high | differs: the CAM cannot leave a tab of full height yet | – |
+| Tab length 3 mm, tab height "Full" (as high as the material) | 6 mm long, 3 mm high; a height at or above the cut depth gives a tab as high as the material | differs in the default only; full height works | `estlcam-parity.test.ts` |
 
 ## Zero
 

@@ -95,7 +95,7 @@ export const FIELDS: readonly PropertyField[] = [
     id: 'tabHeight',
     label: 'Height',
     estlcam: 'Höhe',
-    hint: 'How much material a tab leaves standing above the bottom of the cut.',
+    hint: 'How much material a tab leaves standing above the bottom of the cut. A height at or above the cut depth keeps the tab as high as the material, like Estlcam\'s Full.',
     unit: 'mm',
     hotkey: 'H',
     appliesTo: THROUGH,

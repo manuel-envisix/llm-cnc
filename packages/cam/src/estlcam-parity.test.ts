@@ -145,6 +145,15 @@ describe('holding tabs', () => {
     expect(r.summary.tabs?.every((t) => t.topZ === -6.5)).toBe(true);
   });
 
+  it("lifts to the stock top over a tab as high as the cut, Estlcam's Full", () => {
+    const r = part({ heightMm: 50 });
+    expect(r.ok).toBe(true);
+    expect(r.summary.tabs?.every((t) => t.topZ === 0)).toBe(true);
+    const seg = interpret(r.gcode).segments.filter((s) => s.kind === 'feed');
+    // The deep passes climb back to the stock top over the tabs.
+    expect(seg.filter((s) => s.to.z === 0 && s.from.z <= -9).length).toBeGreaterThan(0);
+  });
+
   it('rounds tabs along a cosine up to the tab top', () => {
     const r = part({ round: true });
     expect(r.ok).toBe(true);
