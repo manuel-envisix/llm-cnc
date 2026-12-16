@@ -274,6 +274,64 @@ test('Pocketing: Linear clears in lines and then along the wall', async ({ page,
   await expect.poll(pocketing).toBe('linear');
 });
 
+test('Chamfer: a width and a V-bit per object, shown as a grey band on the edge', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+    spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+  });
+  await act(request, 'save_tool', {
+    id: 'e2e-chamfer',
+    name: 'Chamfer 90',
+    type: 'v-bit',
+    diameterMm: 6,
+    angleDeg: 90,
+    feedRateMmPerMin: 600,
+    plungeRateMmPerMin: 200,
+    depthPerPassMm: 2,
+  });
+  expect(
+    (
+      await act(request, 'stage_engraving_artwork', {
+        name: 'Chamfer',
+        dxf: file(rect(0, 0, 60, 40)),
+      })
+    ).status,
+  ).toBe(200);
+  await act(request, 'update_artwork', { allModes: 'part' });
+  const shape = async () =>
+    (
+      (await act(request, 'get_artwork')).json.shapes as {
+        chamferMm: number;
+        chamferToolId: string | null;
+        warning?: string;
+      }[]
+    )[0];
+
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(1, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-select').click();
+  const line = await hover(page, 30, 0.3);
+  await page.mouse.click(line.x, line.y);
+  const width = page.getByLabel('Chamfer of the selected objects');
+  await width.fill('1');
+  await width.press('Enter');
+  await expect.poll(async () => (await shape())?.chamferMm).toBe(1);
+  await expect(page.getByTestId('cam-chamfer')).toHaveCount(1);
+  // Without a tool the object warns, as Estlcam does when the program is made.
+  await expect(page.getByText(/has a chamfer but no chamfer tool/)).toBeVisible();
+  await page.getByLabel('Chamfer tool of the selected objects').selectOption('e2e-chamfer');
+  await expect.poll(async () => (await shape())?.chamferToolId).toBe('e2e-chamfer');
+  await expect(page.getByText(/has a chamfer but no chamfer tool/)).toHaveCount(0);
+});
+
 test('Corner overcut: a click on an inside corner adds it, a second click removes it, Automatic adds all', async ({
   page,
   request,

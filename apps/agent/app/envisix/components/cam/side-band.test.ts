@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { grooveCentre, grooveWidth, shifted, sideFromClick } from './side-band';
+import { chamferBand, grooveCentre, grooveWidth, shifted, sideFromClick } from './side-band';
 
 describe('engraving band beside the line', () => {
   it('moves a line drawn upwards to +X for right and to −X for left', () => {
@@ -52,5 +52,18 @@ describe('engraving band beside the line', () => {
     expect(grooveWidth(vbit, 2)).toBeCloseTo(4, 6);
     expect(grooveWidth(vbit, 20)).toBe(12.7);
     expect(grooveWidth({ type: 'flat-end-mill', diameterMm: 3 }, 2)).toBe(3);
+  });
+
+  it('puts the chamfer band into the material: inside a part, outside a pocket', () => {
+    const cw: [number, number][] = [
+      [0, 0],
+      [0, 10],
+      [10, 10],
+      [10, 0],
+      [0, 0],
+    ];
+    expect(chamferBand(cw, 0, true, 2)[0]).toEqual([1, 1]);
+    expect(chamferBand(cw, 0, false, 2)[0]).toEqual([-1, -1]);
+    expect(chamferBand(cw, 1, true, 2)[0]).toEqual([-1, -1]);
   });
 });

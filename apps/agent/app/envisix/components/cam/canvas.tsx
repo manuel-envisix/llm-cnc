@@ -1,4 +1,4 @@
-import { grooveCentre, grooveWidth } from './side-band';
+import { chamferBand, grooveCentre, grooveWidth } from './side-band';
 import {
   type ReactNode,
   useMemo,
@@ -767,6 +767,29 @@ function ObjectPath({
           strokeOpacity={0.25}
           strokeWidth={groove}
           strokeLinejoin="round"
+          pointerEvents="none"
+        />
+      )}
+      {/* The chamfer: a grey band on the edge, in the material (Estlcam). */}
+      {band && (shape.chamferMm ?? 0) > 0 && (
+        <path
+          data-testid="cam-chamfer"
+          d={shape.loops
+            .map((l, i) =>
+              loopPath(
+                chamferBand(
+                  l,
+                  i,
+                  shape.mode === 'part' || shape.mode === 'part-open',
+                  shape.chamferMm!,
+                ),
+              ),
+            )
+            .join('')}
+          fill="none"
+          stroke="oklch(0.45 0 0)"
+          strokeOpacity={0.45}
+          strokeWidth={shape.chamferMm}
           pointerEvents="none"
         />
       )}

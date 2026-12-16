@@ -359,8 +359,9 @@ Envisix; `docs/estlcam-parity.md` holds the result per behaviour.
   overcut by click (`cornerOvercuts`); Preview with machining time, cutting order and rapids;
   start point on open engravings (`lineStarts`); a lead-in takes the tabs away; Thread with a
   thread mill (inside, right-hand); automatic corner overcuts by angle; Pocketing Linear or
-  Parallel per object; Preview playback; Group and Ungroup; Copy and Paste through Stamp; outside and left-hand threads.
-- Open: Text styles, peel pocketing, the 3D preview view, the property
+  Parallel per object; Preview playback; Group and Ungroup; Copy and Paste through Stamp; outside and left-hand threads;
+  engraving right or left of the line; chamfer with a V-bit per object.
+- Open: Text styles, peel pocketing, the 3D preview view, the Width and finishing tool
   fields, the tool table and the edit panel.
 - Acceptance: each row of `docs/estlcam-parity.md` says same or why it differs, with a test.
 

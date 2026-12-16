@@ -248,6 +248,10 @@ export const OperationSchema = z.discriminatedUnion('type', [
     regionThread: z
       .record(z.string(), z.enum(['inside-right', 'inside-left', 'outside-right', 'outside-left']))
       .default({}),
+    /** Chamfer width per shape index (Estlcam Fase), cut with a V-bit. */
+    regionChamferMm: z.record(z.string(), z.number().positive().max(20)).default({}),
+    /** Shapes this job only chamfers; their cut belongs to the job of another tool. */
+    chamferOnly: z.array(z.number().int().min(0)).max(2000).default([]),
     /** Engraving side per shape index (Estlcam Gravur rechts, links); missing = on the line. */
     regionSide: z.record(z.string(), z.enum(['left', 'right'])).default({}),
     /** Engraving side per open line (by index); missing = on the line. */

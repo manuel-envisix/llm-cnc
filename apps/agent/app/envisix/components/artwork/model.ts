@@ -84,6 +84,9 @@ export interface Shape {
   thread?: ThreadKind;
   /** Engraving on the contour or right or left of it (Estlcam Gravur rechts, links). */
   side?: EngraveSide;
+  /** Chamfer width (Estlcam Fase), 0 = none, and the V-bit that cuts it. */
+  chamferMm?: number;
+  chamferToolId?: string | null;
   /** A problem the job would refuse, shown at once (a circular pocket smaller than its tool). */
   warning?: string;
   /** Each hole as [centre x, centre y, width, height] in drawing mm. */
@@ -103,6 +106,8 @@ export interface ShapeSettings {
   pocketing?: 'linear' | 'parallel';
   thread?: ThreadKind;
   side?: EngraveSide;
+  chamferMm?: number;
+  chamferToolId?: string;
   tabs?: Partial<Tabs>;
 }
 

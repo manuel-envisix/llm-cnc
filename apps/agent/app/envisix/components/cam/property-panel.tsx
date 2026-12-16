@@ -53,6 +53,8 @@ export interface SettingsChange {
   toolId?: string | null;
   pocketing?: 'linear' | 'parallel' | null;
   thread?: ThreadKind | null;
+  chamferMm?: number | null;
+  chamferToolId?: string | null;
   tabs?: Record<string, number> | null;
 }
 
@@ -292,6 +294,43 @@ function FieldRow({
         onChange={(e) => onSettings({ toolId: e.target.value || null })}
       >
         <option value="">{own === 'mixed' ? 'mixed' : 'Drawing tool'}</option>
+        {tools.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.name}
+          </option>
+        ))}
+      </select>,
+    );
+  }
+
+  if (field.id === 'chamfer') {
+    if (!appliesToAll(field, selected)) return na();
+    const own = common(selected, (s) => s.chamferMm ?? 0);
+    return row(
+      <NumberField
+        id={id}
+        aria-label="Chamfer of the selected objects"
+        value={own === 'mixed' || own === undefined || own === 0 ? null : own}
+        placeholder={own === 'mixed' ? 'mixed' : '0'}
+        className={cn('text-right', TONE[field.tone])}
+        min={0}
+        onCommit={(v) => onSettings({ chamferMm: v })}
+      />,
+    );
+  }
+
+  if (field.id === 'chamferTool') {
+    if (!appliesToAll(field, selected)) return na();
+    const own = common(selected, (s) => s.chamferToolId ?? null);
+    return row(
+      <select
+        id={id}
+        aria-label="Chamfer tool of the selected objects"
+        className={cn('h-7 rounded border px-1 text-xs', TONE[field.tone])}
+        value={own === 'mixed' || own === undefined || own === null ? '' : own}
+        onChange={(e) => onSettings({ chamferToolId: e.target.value || null })}
+      >
+        <option value="">{own === 'mixed' ? 'mixed' : 'None'}</option>
         {tools.map((t) => (
           <option key={t.id} value={t.id}>
             {t.name}

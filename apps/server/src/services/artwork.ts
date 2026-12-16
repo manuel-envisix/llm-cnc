@@ -6,6 +6,7 @@ import {
   autoOvercutCorners,
   type PocketStrategy,
   type EngraveSide,
+  CHAMFER_MODES,
   type ThreadKind,
   autoTabPoints,
   addedRegion,
@@ -47,6 +48,10 @@ export interface ShapeSettings {
   thread?: ThreadKind;
   /** Engraving beside the contour (Estlcam Gravur rechts, links); missing = on it. */
   side?: EngraveSide;
+  /** Chamfer width (Estlcam Fase), cut with `chamferToolId` in a job of its own. */
+  chamferMm?: number;
+  /** The V-bit that cuts the chamfer. */
+  chamferToolId?: string;
   tabs?: Partial<TabSettings>;
 }
 
@@ -60,6 +65,8 @@ export interface ShapeSettingsChange {
   pocketing?: PocketStrategy | null | undefined;
   thread?: ThreadKind | null | undefined;
   side?: EngraveSide | 'centre' | null | undefined;
+  chamferMm?: number | null | undefined;
+  chamferToolId?: string | null | undefined;
   tabs?:
     | {
         count?: number | undefined;
@@ -874,6 +881,10 @@ export class ArtworkService {
         else if (set.thread !== undefined) current.thread = set.thread;
         if (set.side === null || set.side === 'centre') delete current.side;
         else if (set.side !== undefined) current.side = set.side;
+        if (set.chamferMm === null || set.chamferMm === 0) delete current.chamferMm;
+        else if (set.chamferMm !== undefined) current.chamferMm = set.chamferMm;
+        if (set.chamferToolId === null) delete current.chamferToolId;
+        else if (set.chamferToolId !== undefined) current.chamferToolId = set.chamferToolId;
         if (set.tabs === null) delete current.tabs;
         else if (set.tabs !== undefined) {
           const fields = Object.fromEntries(
@@ -1151,6 +1162,37 @@ export class ArtworkService {
     return own ?? source ?? item.toolId ?? null;
   }
 
+  /** Chamfer of one object (own, else its source's): width and tool, or null without one. */
+  shapeChamfer(
+    item: StagedArtwork,
+    region: { index: number; copyOf?: number },
+  ): { widthMm: number; toolId: string | null } | null {
+    const pick = (i: number | undefined) =>
+      i === undefined ? undefined : item.shapeSettings?.[String(i)];
+    const own = pick(region.index);
+    const source = pick(region.copyOf);
+    const widthMm = own?.chamferMm ?? source?.chamferMm;
+    if (!widthMm) return null;
+    return { widthMm, toolId: own?.chamferToolId ?? source?.chamferToolId ?? null };
+  }
+
+  /** Objects chamfered with this tool, with their width (keys: shape index). */
+  chamfersOf(
+    item: StagedArtwork,
+    geometry: ArtworkGeometry,
+    modes: readonly RegionMode[],
+    toolId: string,
+  ): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const r of geometry.regions) {
+      const m = modes[r.index];
+      if (!m || m === 'skip' || m === 'island') continue;
+      const c = this.shapeChamfer(item, r);
+      if (c?.toolId === toolId) out[String(r.index)] = c.widthMm;
+    }
+    return out;
+  }
+
   /**
    * The tools the objects use (Estlcam: tool per object): each tool is one job, because a job
    * runs with one tool (ADR-0005). `installed` stands for the drawing's tool when it has none.
@@ -1167,6 +1209,13 @@ export class ArtworkService {
       ids.add(this.shapeToolId(item, r) ?? 'installed');
     }
     if (this.engravedLines(item, geometry) > 0) ids.add(item.toolId ?? 'installed');
+    // A chamfer is cut with its own tool, after the objects of the other tools (Estlcam Fase).
+    for (const r of geometry.regions) {
+      const m = modes[r.index];
+      if (!m || m === 'skip' || m === 'island') continue;
+      const c = this.shapeChamfer(item, r);
+      if (c?.toolId) ids.add(c.toolId);
+    }
     return [...ids];
   }
 
@@ -1194,7 +1243,9 @@ export class ArtworkService {
     toolId: string,
   ): RegionMode[] {
     return modes.map((m, i) =>
-      m === 'island' || (this.shapeToolId(item, geometry.regions[i]!) ?? 'installed') === toolId
+      m === 'island' ||
+      (this.shapeToolId(item, geometry.regions[i]!) ?? 'installed') === toolId ||
+      this.shapeChamfer(item, geometry.regions[i]!)?.toolId === toolId
         ? m
         : 'skip',
     );
@@ -1347,6 +1398,18 @@ export class ArtworkService {
         warning: `The ${r2(diameter)} mm tool is bigger than this ${r2(size)} mm circle: choose a thinner tool for it`,
       };
     };
+    /** Estlcam: "has a chamfer but no suitable tool". */
+    const chamferWarning = (region: { index: number; copyOf?: number }, mode: RegionMode) => {
+      const c = this.shapeChamfer(item, region);
+      if (!c || mode === 'skip' || mode === 'island') return {};
+      if (!c.toolId) {
+        return { warning: 'This object has a chamfer but no chamfer tool: choose a V-bit for it' };
+      }
+      if (!CHAMFER_MODES.includes(mode)) {
+        return { warning: 'Only parts, holes and pockets can be chamfered' };
+      }
+      return {};
+    };
     const objectSettings = (index: number) => {
       const region = geometry.regions[index]!;
       const mode = modes[index]!;
@@ -1404,6 +1467,9 @@ export class ArtworkService {
             ? item.shapeSettings?.[String(region.copyOf)]?.thread
             : undefined) ??
           'inside-right',
+        /** Chamfer width and its V-bit (Estlcam Fase); 0 = none. */
+        chamferMm: this.shapeChamfer(item, region)?.widthMm ?? 0,
+        chamferToolId: this.shapeChamfer(item, region)?.toolId ?? null,
         /** Engraving on the contour or beside it, right or left of its drawn direction. */
         side:
           item.shapeSettings?.[String(index)]?.side ??
@@ -1417,6 +1483,7 @@ export class ArtworkService {
         toolId: this.shapeToolId(item, region),
         ownToolId: item.shapeSettings?.[String(index)]?.toolId ?? null,
         ...toolWarning(index, mode, this.shapeToolId(item, region)),
+        ...chamferWarning(region, mode),
         ...(through ? { tabs: { ...jobTabs, ...(tabsOwn ?? {}) }, ownTabs: tabsOwn ?? null } : {}),
       };
     };
@@ -1639,6 +1706,13 @@ export class ArtworkService {
         : analyzed.modes;
     // Open lines belong to the drawing's tool.
     const linesHere = !forTool || forTool === (item.toolId ?? 'installed');
+    // Objects this job only chamfers: their own cut is in the job of their tool.
+    const chamfers = forTool ? this.chamfersOf(item, analyzed.geometry, modes, forTool) : {};
+    const chamferOnly = Object.keys(chamfers)
+      .map(Number)
+      .filter(
+        (i) => (this.shapeToolId(item, analyzed.geometry.regions[i]!) ?? 'installed') !== forTool,
+      );
     // X0 Y0 on the drawing: the CAM places the drawing centre at (centre − zero). The bounds
     // come from all objects, so the jobs of a drawing cut with two tools share one zero.
     const [zx, zy] = this.zeroInDrawing(
@@ -1727,6 +1801,8 @@ export class ArtworkService {
           regionStartDepthMm: this.shapeStartDepths(item),
           regionPocketing: this.shapePocketing(item),
           regionSide: this.shapeSides(item),
+          regionChamferMm: chamfers,
+          chamferOnly,
           regionThread: this.shapeThreads(item),
           outerOnly: this.outerOnly(item, analyzed.geometry),
           skipLines: linesHere ? (item.skipLines ?? []) : analyzed.geometry.lines.map((_, i) => i),

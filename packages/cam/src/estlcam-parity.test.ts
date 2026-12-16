@@ -792,6 +792,89 @@ describe('engraving right or left of the line (Gravur rechts, links)', () => {
   });
 });
 
+describe('chamfer (Estlcam Fase)', () => {
+  // Replayed in Estlcam: a chamfer width on a part shows a grey band inside its edge; with a flat
+  // end mill as chamfer tool the program warns that the object has a chamfer but no suitable tool.
+  const rect: [number, number][] = [
+    [0, 0],
+    [40, 0],
+    [40, 20],
+    [0, 20],
+    [0, 0],
+  ];
+  const geo = {
+    regions: [
+      {
+        index: 0,
+        loops: [rect],
+        minX: 0,
+        minY: 0,
+        maxX: 40,
+        maxY: 20,
+        areaMm2: 800,
+        layer: null,
+        insideDepth: 0,
+        insideOtherLayer: false,
+      },
+    ],
+    lines: [],
+    widthMm: 40,
+    heightMm: 20,
+  };
+  const run = (mode: 'part' | 'pocket' | 'outline', tool: MachiningSpecInput['tool'], width = 1) =>
+    artworkToolpaths(geo, {
+      tool: tool as never,
+      depthMm: 5,
+      depthPerPassMm: 5,
+      stepoverPercent: 40,
+      modes: [mode],
+      defaultMode: mode,
+      stockThicknessMm: 9,
+      throughDepthMm: 9.5,
+      regionChamferMm: { 0: width },
+      chamferOnly: [0],
+    });
+  const v90 = { type: 'v-bit' as const, diameterMm: 6, angleDeg: 90 };
+
+  it('runs a 90° V-bit on the edge, as deep as the chamfer is wide', () => {
+    const { paths, diagnostics } = run('part', v90);
+    expect(diagnostics).toEqual([]);
+    expect(paths).toHaveLength(1);
+    expect(paths[0]!.depthMm).toBeCloseTo(1, 6);
+    const xs = paths[0]!.points.map((p) => p[0]);
+    expect([Math.min(...xs), Math.max(...xs)]).toEqual([0, 40]);
+  });
+
+  it('goes deeper with a pointier bit: 60° needs 1.73 mm for 1 mm', () => {
+    const { paths } = run('part', { ...v90, angleDeg: 60 });
+    expect(paths[0]!.depthMm).toBeCloseTo(Math.sqrt(3), 3);
+  });
+
+  it('keeps a flat tip in the waste: outside a part, inside a pocket', () => {
+    const tipped = { ...v90, tipDiameterMm: 0.4 };
+    const xs = (mode: 'part' | 'pocket') => run(mode, tipped).paths[0]!.points.map((p) => p[0]);
+    expect(Math.min(...xs('part'))).toBeCloseTo(-0.2, 2);
+    expect(Math.min(...xs('pocket'))).toBeCloseTo(0.2, 2);
+  });
+
+  it('refuses a chamfer tool that is not a V-bit', () => {
+    const { paths, diagnostics } = run('part', { type: 'flat-end-mill', diameterMm: 3 });
+    expect(paths).toEqual([]);
+    expect(diagnostics.map((d) => d.code)).toEqual(['CHAMFER_NEEDS_VBIT']);
+  });
+
+  it('warns when the stock is thinner than the chamfer depth or the bit too narrow', () => {
+    expect(run('part', v90, 10).diagnostics.map((d) => d.code)).toEqual([
+      'CHAMFER_TOO_DEEP',
+      'CHAMFER_INCOMPLETE',
+    ]);
+  });
+
+  it('does not chamfer engravings', () => {
+    expect(run('outline', v90).diagnostics.map((d) => d.code)).toEqual(['CHAMFER_NOT_POSSIBLE']);
+  });
+});
+
 describe('thread (Estlcam Gewinde)', () => {
   // A 5 mm tap hole for M6 × 1, with a 3 mm thread mill.
   const hole = '<svg><circle cx="10" cy="10" r="2.5"/></svg>';

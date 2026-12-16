@@ -100,6 +100,16 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | The automatic overcuts go into every inside corner in the range: all four corners of a square hole, none on the outer corners of a part | the same (`autoOvercuts`), added to the overcuts already there | same | `estlcam-parity.test.ts` |
 | The dialog previews the corners it will take as green circles | no preview: the overcuts show once added | differs | – |
 
+## Chamfer
+
+| Behaviour in Estlcam | Envisix | Status | Test |
+|---|---|---|---|
+| The panel of a part, hole or pocket has Chamfer and a Tool next to it; a width shows a grey band on the edge, in the material | the same | same | `e2e/cam-contours.spec.ts` |
+| A chamfer whose tool is not a chamfering tool: the program warns "has a chamfer but no suitable tool" | a chamfer without a tool warns at the object; a tool that is not a V-bit stops the job | other way: Envisix has no chamfering tool type, a V-bit stands in | `packages/cam/src/estlcam-parity.test.ts` |
+| The chamfer is cut with its own tool, so the program changes tools for it | the chamfer is a job of its own in the program, before the parts are cut free | same | `apps/server/src/chamfer.test.ts` |
+| Drilled holes and helical drills can be chamfered with their own tool | not yet | missing | – |
+| Engravings take a chamfer too | not yet | missing | – |
+
 ## Thread
 
 Replayed on a circle inside a square, with and without a thread mill in the tool list.

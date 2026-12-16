@@ -41,6 +41,8 @@ const CUT: readonly Mode[] = [
   'thread',
   ...THROUGH,
 ];
+/** What can be chamfered (Estlcam Fase): parts, holes and pockets. */
+const CHAMFER: readonly Mode[] = [...THROUGH, 'pocket', 'circle-pocket'];
 const ENGRAVE: readonly Mode[] = ['outline', 'pocket', 'vcarve', 'drill', 'circle-pocket', 'thread'];
 
 /**
@@ -134,20 +136,20 @@ export const FIELDS: readonly PropertyField[] = [
     id: 'chamfer',
     label: 'Chamfer',
     estlcam: 'Fase',
-    hint: 'Chamfer the edge with a V-bit.',
+    hint: 'Width of the chamfer on the top edge, cut in the waste with the V-bit chosen next to it: outside a part, inside a hole or pocket. Empty: none.',
     unit: 'mm',
-    appliesTo: [...THROUGH, 'outline'],
+    appliesTo: CHAMFER,
     tone: 'plain',
-    status: 'planned',
+    status: 'ready',
   },
   {
     id: 'chamferTool',
     label: 'Tool',
     estlcam: 'Wkz.',
-    hint: 'Chamfer tool.',
-    appliesTo: [...THROUGH, 'outline'],
+    hint: 'The V-bit that cuts the chamfer. The chamfer becomes a job of its own in the program, before the parts are cut free.',
+    appliesTo: CHAMFER,
     tone: 'plain',
-    status: 'planned',
+    status: 'ready',
   },
   {
     id: 'clearing',

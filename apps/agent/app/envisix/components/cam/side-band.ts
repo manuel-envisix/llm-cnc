@@ -83,3 +83,21 @@ export function grooveWidth(
   const k = Math.tan(((tool.angleDeg / 2) * Math.PI) / 180);
   return Math.min(tool.diameterMm, (tool.tipDiameterMm ?? 0) + 2 * (depthMm ?? 0) * k);
 }
+
+/**
+ * The chamfer band (Estlcam: a semitransparent grey mark) of one contour: half its width into the
+ * material, to be drawn as wide as the chamfer. The material is inside the outline of a part and
+ * outside its holes; outside a hole, cutout or pocket.
+ */
+export function chamferBand(loop: readonly Pt[], index: number, part: boolean, widthMm: number) {
+  let area = 0;
+  for (let i = 0; i < loop.length; i++) {
+    const p = loop[i]!;
+    const q = loop[(i + 1) % loop.length]!;
+    area += p[0] * q[1] - q[0] * p[1];
+  }
+  const materialInside = part === (index === 0);
+  // Left of a counter-clockwise loop is its inside.
+  const inward = area > 0 ? widthMm / 2 : -widthMm / 2;
+  return shifted(loop, materialInside ? inward : -inward, true);
+}

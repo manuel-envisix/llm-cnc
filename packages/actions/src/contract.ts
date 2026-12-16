@@ -924,6 +924,24 @@ export const ACTIONS = {
               .describe(
                 "Thread variant of a thread object (Estlcam's four thread buttons): inside-right (the default, a tapped hole), inside-left, outside-right or outside-left (a stud: the circle is its outside, the thread mill cuts down to the ISO core diameter).",
               ),
+            chamferMm: z
+              .number()
+              .min(0)
+              .max(20)
+              .nullable()
+              .optional()
+              .describe(
+                'Chamfer width in mm (Estlcam Fase): a V-bit cuts the top edge of a part, hole or pocket off this wide, in the waste. 0 or null: none. Needs chamferToolId.',
+              ),
+            chamferToolId: z
+              .string()
+              .min(1)
+              .max(40)
+              .nullable()
+              .optional()
+              .describe(
+                'The V-bit from list_tools that cuts the chamfer. The chamfer becomes a job of its own in the program, before the parts are cut free.',
+              ),
             side: z
               .enum(['centre', 'right', 'left'])
               .nullable()

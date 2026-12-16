@@ -384,6 +384,10 @@ function operationPaths(
         regionThread: Object.fromEntries(
           Object.entries(op.regionThread).map(([k, v]) => [Number(k), v]),
         ),
+        regionChamferMm: Object.fromEntries(
+          Object.entries(op.regionChamferMm).map(([k, v]) => [Number(k), v]),
+        ),
+        chamferOnly: op.chamferOnly,
         regionSide: Object.fromEntries(
           Object.entries(op.regionSide).map(([k, v]) => [Number(k), v]),
         ),

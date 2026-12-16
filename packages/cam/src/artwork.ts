@@ -792,6 +792,13 @@ export interface ArtworkCutOptions {
   regionPocketing?: Readonly<Record<number, PocketStrategy>>;
   /** Thread variant per shape index; missing = inside right-hand. */
   regionThread?: Readonly<Record<number, ThreadKind>>;
+  /**
+   * Chamfer width per shape index (Estlcam Fase): the top edge is cut off this wide with a V-bit.
+   * Only the shapes in `chamferOnly` are chamfered, in the job of their chamfer tool.
+   */
+  regionChamferMm?: Readonly<Record<number, number>>;
+  /** Shapes this job only chamfers: their own cut belongs to the job of another tool. */
+  chamferOnly?: readonly number[];
   /** Engraving side per shape index (outline mode); missing = on the line. */
   regionSide?: Readonly<Record<number, EngraveSide>>;
   /** Engraving side per open line (by index); missing = on the line. */
@@ -1011,6 +1018,89 @@ export function sideLoops(loop: Pt[], side: EngraveSide, r: number): Pt[][] {
   return ccw ? moved : moved.map((l) => [...l].reverse());
 }
 
+/**
+ * Operations whose edges can be chamfered with a V-bit. Estlcam also chamfers drilled holes with
+ * their own tool; Envisix does not yet.
+ */
+export const CHAMFER_MODES: readonly RegionMode[] = [
+  'part',
+  'part-open',
+  'cutout',
+  'pocket',
+  'circle-pocket',
+];
+
+/**
+ * Chamfer (Estlcam Fase): a V-bit runs along the edge in the waste, its tip just at the wall, so
+ * deep that the cone cuts the top edge off `width` mm wide. Outside the outline of a part and inside
+ * its holes; inside holes, cutouts and pockets.
+ */
+function chamferAt(
+  region: ArtworkRegion,
+  mode: RegionMode,
+  stage: number,
+  options: ArtworkCutOptions,
+  paths: ArtworkPath[],
+  diagnostics: ArtworkDiagnostic[],
+) {
+  const width = regionSetting(options.regionChamferMm, region) ?? 0;
+  if (!(width > 0)) return;
+  const { tool } = options;
+  const name = `Shape ${region.index + 1}`;
+  if (tool.type !== 'v-bit' || !tool.angleDeg) {
+    diagnostics.push({
+      severity: 'error',
+      code: 'CHAMFER_NEEDS_VBIT',
+      message: `${name} has a chamfer but its chamfer tool is not a V-bit: choose a V-bit with its angle set`,
+      region: region.index,
+    });
+    return;
+  }
+  if (!CHAMFER_MODES.includes(mode)) {
+    diagnostics.push({
+      severity: 'warning',
+      code: 'CHAMFER_NOT_POSSIBLE',
+      message: `${name}: only parts, holes and pockets can be chamfered`,
+      region: region.index,
+    });
+    return;
+  }
+  const slope = Math.tan(((tool.angleDeg / 2) * Math.PI) / 180);
+  const tip = (tool.tipDiameterMm ?? 0) / 2;
+  const depthMm = width / slope;
+  if (options.stockThicknessMm !== undefined && depthMm > options.stockThicknessMm) {
+    diagnostics.push({
+      severity: 'warning',
+      code: 'CHAMFER_TOO_DEEP',
+      message: `${name}: the chamfer needs ${fmt(depthMm)} mm, more than the ${fmt(options.stockThicknessMm)} mm stock`,
+      region: region.index,
+    });
+  }
+  if (tool.diameterMm / 2 < tip + width) {
+    diagnostics.push({
+      severity: 'warning',
+      code: 'CHAMFER_INCOMPLETE',
+      message: `${name} will be chamfered incompletely: the V-bit is narrower than ${fmt(2 * (tip + width))} mm`,
+      region: region.index,
+    });
+  }
+  const part = mode === 'part' || mode === 'part-open';
+  region.loops.forEach((loop, i) => {
+    const outward = part ? i === 0 : i > 0;
+    const moved = tip > 0 ? offsetLoop(loop, outward ? tip : -tip) : [loop];
+    for (const l of moved) {
+      paths.push({
+        points: l,
+        closed: true,
+        depthMm,
+        stage,
+        singlePass: false,
+        region: region.index,
+      });
+    }
+  });
+}
+
 export type PocketStrategy = 'linear' | 'parallel';
 export const POCKET_STRATEGIES: readonly PocketStrategy[] = ['linear', 'parallel'];
 
@@ -1158,6 +1248,7 @@ export function artworkToolpaths(
     }
   };
   const outerOnly = new Set(options.outerOnly ?? []);
+  const chamferOnly = new Set(options.chamferOnly ?? []);
   const partOptions = options.partOrder?.length
     ? options
     : { ...options, partOrder: shortestPartOrder(geometry, options) };
@@ -1180,6 +1271,10 @@ export function artworkToolpaths(
     const base = (region.index + 1) * 1e7;
     // An island is not cut; it stays standing inside the pocket around it (Estlcam "Insel").
     if (mode === 'skip' || mode === 'island') continue;
+    if (chamferOnly.has(region.index)) {
+      chamferAt(region, mode, base, options, paths, diagnostics);
+      continue;
+    }
     if (mode === 'thread' || tool.type === 'thread-mill') {
       threadAt(region, mode, depthMm, base, options, paths, diagnostics);
       continue;
