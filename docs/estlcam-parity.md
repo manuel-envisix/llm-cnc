@@ -202,10 +202,20 @@ Replayed on a circle inside a square, with and without a thread mill in the tool
 | Center places the toolpaths in the middle of the work area | the same | same | `apps/server/src/zero-tool.test.ts` |
 | Margin: a number for left and front, L R F B for edges, C for the path centre line, formulas | the same | same | `apps/server/src/zero-tool.test.ts`, `zero-pick.test.ts` |
 
+## Tool table
+
+| Behaviour in Estlcam | Envisix | Status | Test |
+|---|---|---|---|
+| Every number cell is edited in place | Diameter, angle, depth per pass, feeds and spindle speed are edited in place. Cutting data go to the row of the parameter set, size and angle to the tool | same | `e2e/cam-estlcam.spec.ts`, `tool-edit.test.ts` |
+| The magnifier selects all objects using the tool | It also counts objects that use the tool for their chamfer, finishing or pocketing | same | `e2e/cam-estlcam.spec.ts`, `tool-edit.test.ts` |
+| A click on a row with objects selected asks whether the tool is for them | the same | same | `e2e/cam-estlcam.spec.ts` |
+| The X deletes a tool, the empty last row adds one | Adding and deleting tools stays on the Tools page, which also records the installed tool | differs | |
+| Values are the tool's | A depth per pass or feed set for the job in the Job dialog shows with a star and is not edited in the table | differs | |
+
 ## Not replayed yet
 
 Select filters,
-the property panel fields, the tool table, the edit panel (grid, work
+the property panel fields, the edit panel (grid, work
 area, copy, paste, delete, group) and undo. Estlcam's Part flyout holds only Auto and Manual;
 the Envisix entry "Open holes" was removed from the palette, since Part on the outline and Hole
 on each hole give the same cut. The rows of

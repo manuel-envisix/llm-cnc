@@ -34,6 +34,7 @@ import {
 import { Palette } from '@/envisix/components/cam/palette';
 import { Legend, SelectionPanel } from '@/envisix/components/cam/property-panel';
 import { ToolTable } from '@/envisix/components/cam/tool-table';
+import { usersOf } from '@/envisix/components/cam/tool-edit';
 import { SavedDrawings } from '@/envisix/components/cam/saved-drawings';
 import { TextPanel } from '@/envisix/components/cam/text-panel';
 import { TransformPanel, type TransformTool } from '@/envisix/components/cam/transform-panel';
@@ -1310,6 +1311,9 @@ export function CamWorkbench() {
             onMaterial={(material) => setWorkpiece({ material })}
             selected={selection.size}
             onTool={(toolId) => void update({ toolId })}
+            onSelectUsers={(toolId) =>
+              setSelection(new Set(usersOf(data.shapes, toolId, model.tool?.id ?? null)))
+            }
             onToolForSelection={(toolId) =>
               void edit({
                 shapeSettings: Object.fromEntries([...selection].map((i) => [String(i), { toolId }])),

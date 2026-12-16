@@ -73,6 +73,65 @@ test('a tool click with a circular pocket selected asks, and a too big tool warn
   expect(after.shapes[0].ownToolId).toBeNull();
 });
 
+test('Tool table: cells edit in place and the magnifier selects the objects using a tool', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+    spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+  });
+  const dxf = file(square('OUTLINE', 0, 40), circle('BORE', 20, 20, 5));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Deckel', dxf })).status).toBe(200);
+  const tools = (await act(request, 'list_tools')).json as {
+    id: string;
+    name: string;
+    diameterMm: number;
+    materials?: { material: string; plungeRateMmPerMin?: number | null }[] | null;
+  }[];
+  const small = tools.find((t) => t.diameterMm <= 3);
+  expect(small, 'a tool for the circle').toBeTruthy();
+  const set = await act(request, 'update_artwork', {
+    modes: { '1': 'circle-pocket' },
+    depthMm: 2,
+    shapeSettings: { '1': { toolId: small!.id } },
+  });
+  expect(set.status, JSON.stringify(set.json)).toBe(200);
+
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/cam');
+  const objects = page.getByTestId('cam-object');
+  await expect(objects).toHaveCount(2, { timeout: 90_000 });
+
+  // Magnifier: only the circle uses the small tool.
+  const table = page.getByTestId('cam-tool-row');
+  await table.getByRole('button', { name: `Select the objects that use ${small!.name}` }).click();
+  await expect(objects.nth(1)).toHaveAttribute('data-selected', 'true');
+  await expect(objects.nth(0)).not.toHaveAttribute('data-selected', 'true');
+
+  // Plunge feed edited in the table lands in the MDF row of the tool; no apply question.
+  const plunge = table.getByRole('textbox', { name: `${small!.name} plunge feed` });
+  await plunge.fill('333');
+  await plunge.press('Enter');
+  await expect(page.getByTestId('cam-tool-apply')).toHaveCount(0);
+  await expect
+    .poll(async () => {
+      const all = (await act(request, 'list_tools')).json as typeof tools;
+      const row = all
+        .find((t) => t.id === small!.id)
+        ?.materials?.find((m) => /mdf/i.test(m.material));
+      return row?.plungeRateMmPerMin ?? null;
+    })
+    .toBe(333);
+  await expect(plunge).toHaveValue('333');
+  // Restore the library for the other tests.
+  expect((await act(request, 'save_tool', small!)).status).toBe(200);
+});
+
 test('Move: dragging the selection snaps onto the centre mark of another object', async ({
   page,
   request,
