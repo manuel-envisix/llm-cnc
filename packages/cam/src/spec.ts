@@ -254,6 +254,10 @@ export const OperationSchema = z.discriminatedUnion('type', [
     chamferOnly: z.array(z.number().int().min(0)).max(2000).default([]),
     /** Shapes roughed here and finished by another tool. */
     finishElsewhere: z.array(z.number().int().min(0)).max(2000).default([]),
+    /** Pocketing tool diameter per shape index: this job cuts only what that tool left. */
+    restAfterMm: z.record(z.string(), z.number().positive().max(100)).default({}),
+    /** Pockets this job clears as their pocketing tool. */
+    pocketOnly: z.array(z.number().int().min(0)).max(2000).default([]),
     /** Shapes this job only finishes. */
     finishOnly: z.array(z.number().int().min(0)).max(2000).default([]),
     /** Engraving side per shape index (Estlcam Gravur rechts, links); missing = on the line. */

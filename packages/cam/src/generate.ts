@@ -390,6 +390,10 @@ function operationPaths(
         chamferOnly: op.chamferOnly,
         finishElsewhere: op.finishElsewhere,
         finishOnly: op.finishOnly,
+        restAfterMm: Object.fromEntries(
+          Object.entries(op.restAfterMm).map(([k, v]) => [Number(k), v]),
+        ),
+        pocketOnly: op.pocketOnly,
         regionSide: Object.fromEntries(
           Object.entries(op.regionSide).map(([k, v]) => [Number(k), v]),
         ),

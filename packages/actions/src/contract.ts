@@ -924,6 +924,15 @@ export const ACTIONS = {
               .describe(
                 "Thread variant of a thread object (Estlcam's four thread buttons): inside-right (the default, a tapped hole), inside-left, outside-right or outside-left (a stud: the circle is its outside, the thread mill cuts down to the ISO core diameter).",
               ),
+            pocketToolId: z
+              .string()
+              .min(1)
+              .max(40)
+              .nullable()
+              .optional()
+              .describe(
+                'Pockets only (Estlcam Räumwerkzeug): a bigger tool clears the pocket first, in a job at the start of the program; the object tool then cuts only what it could not reach, in the corners and narrow places. null: the object tool clears all.',
+              ),
             finishToolId: z
               .string()
               .min(1)

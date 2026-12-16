@@ -56,6 +56,7 @@ export interface SettingsChange {
   chamferMm?: number | null;
   chamferToolId?: string | null;
   finishToolId?: string | null;
+  pocketToolId?: string | null;
   tabs?: Record<string, number> | null;
 }
 
@@ -317,6 +318,27 @@ function FieldRow({
         min={0}
         onCommit={(v) => onSettings({ chamferMm: v })}
       />,
+    );
+  }
+
+  if (field.id === 'pocketTool') {
+    if (!appliesToAll(field, selected)) return na();
+    const own = common(selected, (s) => s.pocketToolId ?? null);
+    return row(
+      <select
+        id={id}
+        aria-label="Pocketing tool of the selected objects"
+        className={cn('h-7 rounded border px-1 text-xs', TONE[field.tone])}
+        value={own === 'mixed' || own === undefined || own === null ? '' : own}
+        onChange={(e) => onSettings({ pocketToolId: e.target.value || null })}
+      >
+        <option value="">{own === 'mixed' ? 'mixed' : 'Object tool'}</option>
+        {tools.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.name}
+          </option>
+        ))}
+      </select>,
     );
   }
 

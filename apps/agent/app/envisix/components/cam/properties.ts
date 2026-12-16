@@ -14,7 +14,8 @@ export type FieldId =
   | 'chamferTool'
   | 'clearing'
   | 'thread'
-  | 'finishTool';
+  | 'finishTool'
+  | 'pocketTool';
 
 export interface PropertyField {
   id: FieldId;
@@ -156,6 +157,15 @@ export const FIELDS: readonly PropertyField[] = [
     label: 'Pocketing',
     estlcam: 'Ausräumen',
     hint: 'How the pocket is cleared. Linear: lines across it, then once along the wall; fast, the tool cuts at full width in places. Parallel: rings from the inside out, at most 45 % stepover.',
+    appliesTo: ['pocket'],
+    tone: 'finish',
+    status: 'ready',
+  },
+  {
+    id: 'pocketTool',
+    label: 'Tool',
+    estlcam: 'Räumwerkzeug',
+    hint: 'A bigger tool that clears the pocket first, in a job at the start of the program. The object tool then cuts only what it could not reach: corners and narrow places. Empty: the object tool clears all.',
     appliesTo: ['pocket'],
     tone: 'finish',
     status: 'ready',

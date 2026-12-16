@@ -595,6 +595,55 @@ function levelLoops(field: RegionField, levels: number[]): Pt[][][] {
 }
 
 /** Distance of a point to the outline, from the field (nearest grid point). */
+/**
+ * What a bigger tool of radius `big` left in a pocket, for a tool of radius `r`: a point of the
+ * small tool's path is done when the small tool there lies wholly inside a disk the big tool's
+ * centre could reach (the field is at least `big` there).
+ */
+function restFilter(field: RegionField, big: number, r: number) {
+  const reach = big - r;
+  const step = Math.max(field.cell, reach / 6);
+  const offsets: Pt[] = [];
+  for (let dx = -reach; dx <= reach + 1e-9; dx += step) {
+    for (let dy = -reach; dy <= reach + 1e-9; dy += step) {
+      if (Math.hypot(dx, dy) <= reach + 1e-9) offsets.push([dx, dy]);
+    }
+  }
+  const done = ([x, y]: Pt) =>
+    reach > 0 && offsets.some(([dx, dy]) => fieldAt(field, [x + dx, y + dy]) >= big - 1e-6);
+  /** The points along a path, at most `step` apart. */
+  const dense = (points: Pt[]): Pt[] =>
+    points.flatMap((p, i) => {
+      const q = points[i + 1];
+      if (!q) return [p];
+      const n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / step));
+      return Array.from({ length: n }, (_, k): Pt => [
+        p[0] + ((q[0] - p[0]) * k) / n,
+        p[1] + ((q[1] - p[1]) * k) / n,
+      ]);
+    });
+  return {
+    /** A ring stays when any of it is left. */
+    loop: (loop: Pt[]) => dense(loop).some((p) => !done(p)),
+    /** An open path is cut into the runs that are left, one sample longer at each end. */
+    open: (points: Pt[]): Pt[][] => {
+      const pts = dense(points);
+      const keep = pts.map((p) => !done(p));
+      const runs: Pt[][] = [];
+      let run: Pt[] = [];
+      pts.forEach((p, i) => {
+        if (keep[i] || keep[i - 1] || keep[i + 1]) run.push(p);
+        else if (run.length) {
+          runs.push(run);
+          run = [];
+        }
+      });
+      if (run.length) runs.push(run);
+      return runs.filter((r) => r.length > 1);
+    },
+  };
+}
+
 function fieldAt(field: RegionField, [x, y]: Pt): number {
   const i = Math.round((x - field.ox) / field.cell);
   const j = Math.round((y - field.oy) / field.cell);
@@ -806,6 +855,13 @@ export interface ArtworkCutOptions {
   finishElsewhere?: readonly number[];
   /** Shapes this job only finishes: the roughing is done by another tool. */
   finishOnly?: readonly number[];
+  /**
+   * Pocketing tool (Estlcam Räumwerkzeug), by shape index: the diameter of the bigger tool that
+   * cleared the pocket first. This job only cuts what that tool could not reach.
+   */
+  restAfterMm?: Readonly<Record<number, number>>;
+  /** Pockets this job clears as their pocketing tool: the finishing pass is left to the object tool. */
+  pocketOnly?: readonly number[];
   /** Engraving side per shape index (outline mode); missing = on the line. */
   regionSide?: Readonly<Record<number, EngraveSide>>;
   /** Engraving side per open line (by index); missing = on the line. */
@@ -1443,11 +1499,18 @@ export function artworkToolpaths(
         region: region.index,
       });
     }
+    // After a pocketing tool: only what it could not reach (Estlcam Räumwerkzeug).
+    const bigDiameter = options.restAfterMm?.[region.index];
+    const left = bigDiameter ? restFilter(field, bigDiameter / 2, r) : null;
+    if (left) {
+      for (let l = 0; l < levels.length; l++) levels[l] = levels[l]!.filter(left.loop);
+    }
     if (regionSetting(options.regionPocketing, region) === 'linear') {
       // Estlcam Linear: lines across the pocket, joined where the tool can go straight on, then
       // once along the wall at each depth.
       const walls = levels[0]!;
-      const chains = linearChains(walls, field, step, first);
+      const all = linearChains(walls, field, step, first);
+      const chains = left ? all.flatMap(left.open) : all;
       depthLevels(options.depthPerPassMm, depthMm).forEach((depth, p) => {
         chains.forEach((points, l) =>
           paths.push({
@@ -1504,7 +1567,9 @@ export function artworkToolpaths(
   lowerSince();
   // Finishing tool of its own: the roughing job leaves the finishing pass out, the finishing job
   // keeps only that pass.
-  const elsewhere = new Set((options.finishElsewhere ?? []).map((i) => `s${i}`));
+  const elsewhere = new Set(
+    [...(options.finishElsewhere ?? []), ...(options.pocketOnly ?? [])].map((i) => `s${i}`),
+  );
   const finishOnly = new Set((options.finishOnly ?? []).map((i) => `s${i}`));
   if (elsewhere.size || finishOnly.size) {
     const keep = paths.filter((p) =>

@@ -116,6 +116,13 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 |---|---|---|---|
 | Next to Finishing the panel has a Tool: the wall is roughed with the object tool and finished with this one | the same; the finishing pass is a job of its own in the program, after the roughing | same | `apps/server/src/finish-tool.test.ts` |
 
+## Pocketing tool
+
+| Behaviour in Estlcam | Envisix | Status | Test |
+|---|---|---|---|
+| Next to Pocketing the panel has a Tool: a bigger tool clears the pocket first, at the very start of the program; the object tool then cuts what it could not reach | the same; the object tool leaves out every pass whose tool disk the bigger tool has already cleared | same | `apps/server/src/finish-tool.test.ts` |
+| Estlcam allows it only with Linear pocketing and for carves | pockets with Linear or Parallel; not for carves yet | other way | `packages/cam/src/estlcam-parity.test.ts` |
+
 ## Thread
 
 Replayed on a circle inside a square, with and without a thread mill in the tool list.

@@ -272,6 +272,15 @@ test('Pocketing: Linear clears in lines and then along the wall', async ({ page,
   await expect(field).toHaveValue('parallel');
   await field.selectOption('linear');
   await expect.poll(pocketing).toBe('linear');
+  // A bigger pocketing tool next to it (Estlcam Räumwerkzeug).
+  await page.getByLabel('Pocketing tool of the selected objects').selectOption({ index: 1 });
+  await expect
+    .poll(
+      async () =>
+        ((await act(request, 'get_artwork')).json.shapes[0] as { pocketToolId?: string })
+          .pocketToolId,
+    )
+    .toBeTruthy();
 });
 
 test('Chamfer: a width and a V-bit per object, shown as a grey band on the edge', async ({

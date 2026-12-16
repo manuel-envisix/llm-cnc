@@ -486,6 +486,7 @@ function createHandlers(ctx: AppContext, ui: UiContext, artwork: ArtworkService)
       jobToolId ?? undefined,
       // Set on purpose for this job or this tool; material presets do not count.
       cut.source.stepoverPercent === 'job' || cut.source.stepoverPercent === 'tool',
+      diameterOf,
     );
     return { item, setup, stock, spec, jobToolId, tool };
   };

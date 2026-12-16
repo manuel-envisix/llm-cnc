@@ -55,6 +55,8 @@ export interface ShapeSettings {
   chamferToolId?: string;
   /** Tool of the finishing pass (Estlcam: Tool next to Schlichten); missing = the object's tool. */
   finishToolId?: string;
+  /** Bigger tool that clears a pocket first (Estlcam Räumwerkzeug); the object tool does the rest. */
+  pocketToolId?: string;
   tabs?: Partial<TabSettings>;
 }
 
@@ -71,6 +73,7 @@ export interface ShapeSettingsChange {
   chamferMm?: number | null | undefined;
   chamferToolId?: string | null | undefined;
   finishToolId?: string | null | undefined;
+  pocketToolId?: string | null | undefined;
   tabs?:
     | {
         count?: number | undefined;
@@ -891,6 +894,8 @@ export class ArtworkService {
         else if (set.chamferToolId !== undefined) current.chamferToolId = set.chamferToolId;
         if (set.finishToolId === null) delete current.finishToolId;
         else if (set.finishToolId !== undefined) current.finishToolId = set.finishToolId;
+        if (set.pocketToolId === null) delete current.pocketToolId;
+        else if (set.pocketToolId !== undefined) current.pocketToolId = set.pocketToolId;
         if (set.tabs === null) delete current.tabs;
         else if (set.tabs !== undefined) {
           const fields = Object.fromEntries(
@@ -1202,6 +1207,20 @@ export class ArtworkService {
     return toolId === (this.shapeToolId(item, region) ?? 'installed') ? null : toolId;
   }
 
+  /** The pocketing tool of a pocket when it is not the object's own tool, else null. */
+  shapePocketTool(
+    item: StagedArtwork,
+    region: { index: number; copyOf?: number },
+    mode: RegionMode | undefined,
+  ): string | null {
+    if (mode !== 'pocket') return null;
+    const pick = (i: number | undefined) =>
+      i === undefined ? undefined : item.shapeSettings?.[String(i)];
+    const toolId = pick(region.index)?.pocketToolId ?? pick(region.copyOf)?.pocketToolId;
+    if (!toolId) return null;
+    return toolId === (this.shapeToolId(item, region) ?? 'installed') ? null : toolId;
+  }
+
   /** Objects chamfered with this tool, with their width (keys: shape index). */
   chamfersOf(
     item: StagedArtwork,
@@ -1244,6 +1263,11 @@ export class ArtworkService {
       const f = this.shapeFinishTool(item, r, m);
       if (f) ids.add(f);
     }
+    // Pockets with a pocketing tool are cleared at the very start (Estlcam), so its job goes first.
+    const pocketing = geometry.regions
+      .map((r) => this.shapePocketTool(item, r, modes[r.index]))
+      .filter((t): t is string => t !== null);
+    if (pocketing.length) return [...new Set([...pocketing, ...ids])];
     return [...ids];
   }
 
@@ -1276,7 +1300,8 @@ export class ArtworkService {
       m === 'island' ||
       (this.shapeToolId(item, geometry.regions[i]!) ?? 'installed') === toolId ||
       this.shapeChamfer(item, geometry.regions[i]!)?.toolId === toolId ||
-      this.shapeFinishTool(item, geometry.regions[i]!, m) === toolId
+      this.shapeFinishTool(item, geometry.regions[i]!, m) === toolId ||
+      this.shapePocketTool(item, geometry.regions[i]!, m) === toolId
         ? m
         : 'skip',
     );
@@ -1503,6 +1528,8 @@ export class ArtworkService {
         chamferToolId: this.shapeChamfer(item, region)?.toolId ?? null,
         /** Tool of the finishing pass when another one than the object's (Estlcam). */
         finishToolId: item.shapeSettings?.[String(index)]?.finishToolId ?? null,
+        /** Bigger tool that clears the pocket first (Estlcam Räumwerkzeug). */
+        pocketToolId: item.shapeSettings?.[String(index)]?.pocketToolId ?? null,
         /** Engraving on the contour or beside it, right or left of its drawn direction. */
         side:
           item.shapeSettings?.[String(index)]?.side ??
@@ -1728,6 +1755,8 @@ export class ArtworkService {
      * it also spaces the passes on the flat floor of V-carves (Estlcam Räumzustellung).
      */
     ownStepover = false,
+    /** Diameter of a library tool (for the pocketing tool of a pocket). */
+    diameterOf: (toolId: string) => number | null = () => null,
   ): MachiningSpecInput {
     const at = artworkTool(tool);
     const analyzed = this.analyze(item, stock, at);
@@ -1756,6 +1785,21 @@ export class ArtworkService {
         const own = (this.shapeToolId(item, r) ?? 'installed') === forTool;
         if (own && f !== forTool) finishElsewhere.push(r.index);
         else if (!own && f === forTool && !chamferOnly.includes(r.index)) finishOnly.push(r.index);
+      }
+    }
+    // A pocketing tool clears first; the object tool cuts only what it left.
+    const pocketOnly: number[] = [];
+    const restAfterMm: Record<string, number> = {};
+    if (forTool) {
+      for (const r of analyzed.geometry.regions) {
+        const big = this.shapePocketTool(item, r, modes[r.index]);
+        if (!big) continue;
+        const own = (this.shapeToolId(item, r) ?? 'installed') === forTool;
+        if (big === forTool && !own) pocketOnly.push(r.index);
+        else if (own) {
+          const d = diameterOf(big);
+          if (d && d > tool.diameterMm) restAfterMm[String(r.index)] = d;
+        }
       }
     }
     // X0 Y0 on the drawing: the CAM places the drawing centre at (centre − zero). The bounds
@@ -1850,6 +1894,8 @@ export class ArtworkService {
           chamferOnly,
           finishElsewhere,
           finishOnly,
+          pocketOnly,
+          restAfterMm,
           regionThread: this.shapeThreads(item),
           outerOnly: this.outerOnly(item, analyzed.geometry),
           skipLines: linesHere ? (item.skipLines ?? []) : analyzed.geometry.lines.map((_, i) => i),

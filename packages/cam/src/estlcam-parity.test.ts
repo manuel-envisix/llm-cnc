@@ -909,6 +909,53 @@ describe('finishing tool of its own (Estlcam: Tool next to Schlichten)', () => {
   });
 });
 
+describe('pocketing tool (Estlcam Räumwerkzeug)', () => {
+  // Estlcam: a big pocketing tool clears first, then the object tool cuts what it could not reach.
+  const geo = artworkGeometry(`<svg>${square(0, 0, 40)}</svg>`, 40);
+  const length = (paths: { points: [number, number][] }[]) =>
+    paths.reduce((a, p) => a + pathLength(p.points as [number, number][]), 0);
+  const cut = (strategy: 'linear' | 'parallel', extra: object = {}) =>
+    artworkToolpaths(geo, {
+      tool: flat3,
+      depthMm: 2,
+      depthPerPassMm: 3,
+      stepoverPercent: 40,
+      modes: ['pocket'],
+      defaultMode: 'pocket',
+      regionPocketing: { 0: strategy },
+      ...extra,
+    }).paths;
+
+  for (const strategy of ['linear', 'parallel'] as const) {
+    it(`${strategy}: cuts much less after a 12 mm pocketing tool, but still the corners`, () => {
+      const all = length(cut(strategy));
+      const rest = cut(strategy, { restAfterMm: { 0: 12 } });
+      expect(length(rest)).toBeGreaterThan(0);
+      expect(length(rest)).toBeLessThan(all * 0.6);
+      // The corner the 12 mm tool cannot reach: the 3 mm tool still goes there.
+      const near = rest.some((p) => p.points.some(([x, y]) => x < 2 && y < 2));
+      expect(near).toBe(true);
+    });
+  }
+
+  it('the pocketing tool leaves the finishing pass to the object tool', () => {
+    const big = { type: 'flat-end-mill' as const, diameterMm: 12 };
+    const run = (extra: object) =>
+      artworkToolpaths(geo, {
+        tool: big,
+        depthMm: 2,
+        depthPerPassMm: 3,
+        stepoverPercent: 40,
+        modes: ['pocket'],
+        defaultMode: 'pocket',
+        finishMm: 0.5,
+        ...extra,
+      }).paths;
+    expect(run({}).some((p) => p.finish)).toBe(true);
+    expect(run({ pocketOnly: [0] }).some((p) => p.finish)).toBe(false);
+  });
+});
+
 describe('thread (Estlcam Gewinde)', () => {
   // A 5 mm tap hole for M6 × 1, with a 3 mm thread mill.
   const hole = '<svg><circle cx="10" cy="10" r="2.5"/></svg>';

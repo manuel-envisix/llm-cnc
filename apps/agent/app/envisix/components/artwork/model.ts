@@ -89,6 +89,8 @@ export interface Shape {
   chamferToolId?: string | null;
   /** Tool of the finishing pass when not the object's own (Estlcam). */
   finishToolId?: string | null;
+  /** Bigger tool that clears a pocket first (Estlcam Räumwerkzeug). */
+  pocketToolId?: string | null;
   /** A problem the job would refuse, shown at once (a circular pocket smaller than its tool). */
   warning?: string;
   /** Each hole as [centre x, centre y, width, height] in drawing mm. */
@@ -111,6 +113,7 @@ export interface ShapeSettings {
   chamferMm?: number;
   chamferToolId?: string;
   finishToolId?: string;
+  pocketToolId?: string;
   tabs?: Partial<Tabs>;
 }
 
