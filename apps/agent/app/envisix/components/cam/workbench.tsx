@@ -53,6 +53,7 @@ import {
   turnLayout,
 } from '@/envisix/components/cam/transform';
 import { PreviewPanel } from '@/envisix/components/cam/preview-panel';
+import { grouped, membersOf, ungrouped, withGroups } from '@/envisix/components/cam/groups';
 import { SPEEDS, playedAt, stepFrom, timeline } from '@/envisix/components/cam/playback';
 import { MovePanel } from '@/envisix/components/cam/move-panel';
 
@@ -419,7 +420,7 @@ export function CamWorkbench() {
       return next;
     });
 
-  const clickObject = (shape: Shape, additive: boolean) => {
+  const clickObject = (shape: Shape, additive: boolean, single = false) => {
     if (!data) return;
     if (!additive) setLineSelection(new Set());
     if (filter === 'filter-layer' && shape.layer !== null) {
@@ -427,7 +428,16 @@ export function CamWorkbench() {
       setSelection((cur) => new Set([...(additive ? cur : []), ...layer]));
       return;
     }
-    selectOne(shape.index, additive);
+    // A click takes the whole group; Ctrl+click the one object inside it (Estlcam).
+    const members = single ? [shape.index] : membersOf(data.groups ?? [], shape.index);
+    if (members.length === 1) return selectOne(shape.index, additive);
+    setSelection((cur) => {
+      if (!additive) return new Set(members);
+      const next = new Set(cur);
+      const on = members.every((i) => next.has(i));
+      for (const i of members) on ? next.delete(i) : next.add(i);
+      return next;
+    });
   };
 
   /**
@@ -927,7 +937,8 @@ export function CamWorkbench() {
   const boxSelect = (indexes: number[], additive: boolean) => {
     if (!additive) setLineSelection(new Set());
     if (active.kind === 'assign' && active.mode) setModes(indexes, active.mode);
-    setSelection((cur) => new Set([...(additive ? cur : []), ...indexes]));
+    const whole = withGroups(data?.groups ?? [], indexes);
+    setSelection((cur) => new Set([...(additive ? cur : []), ...whole]));
   };
 
   return (
@@ -1213,6 +1224,10 @@ export function CamWorkbench() {
             canUndo={canUndo}
             canRedo={canRedo}
             onCopy={() => void copySelection()}
+            canGroup={selection.size >= 2}
+            canUngroup={(data.groups ?? []).some((g) => g.some((i) => selection.has(i)))}
+            onGroup={() => void edit({ groups: grouped(data.groups ?? [], selection) })}
+            onUngroup={() => void edit({ groups: ungrouped(data.groups ?? [], selection) })}
             onDelete={removeSelected}
             onSuggest={() => void edit({ useSuggestions: true })}
             onUndo={() => void undo()}

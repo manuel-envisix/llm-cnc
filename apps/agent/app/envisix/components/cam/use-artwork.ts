@@ -11,6 +11,7 @@ interface Snapshot {
   settings: Record<string, ShapeSettings>;
   tabPoints: Record<string, [number, number][]>;
   overcuts: Record<string, [number, number][]>;
+  groups: number[][];
   copies: AddedShape[];
   layout: Artwork['layout'];
   drawnLines: [number, number][][];
@@ -96,6 +97,7 @@ export function useArtwork() {
       settings: structuredClone(a.shapeSettings ?? {}),
       tabPoints: structuredClone(a.tabPoints ?? {}),
       overcuts: structuredClone(a.cornerOvercuts ?? {}),
+      groups: structuredClone(a.groups ?? []),
       copies: [...a.copies],
       layout: structuredClone(a.layout ?? {}),
       drawnLines: structuredClone(a.drawnLines ?? []),
@@ -145,6 +147,7 @@ export function useArtwork() {
         shapeSettings: Object.fromEntries([...keys].map((k) => [k, { depthMm: null, tabs: null }])),
         tabPoints: Object.fromEntries([...tabKeys].map((k) => [k, target.tabPoints[k] ?? []])),
         cornerOvercuts: Object.fromEntries([...cornerKeys].map((k) => [k, target.overcuts[k] ?? []])),
+        groups: target.groups,
       });
       const settings = Object.fromEntries(
         Object.entries(target.settings).map(([k, v]) => [

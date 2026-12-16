@@ -176,6 +176,8 @@ export interface Artwork {
   tabPoints: Record<string, [number, number][]>;
   /** Corner overcuts by shape: inside corners in drawing coordinates (Estlcam Freifräsen). */
   cornerOvercuts?: Record<string, [number, number][]>;
+  /** Groups of objects (Estlcam Gruppieren). */
+  groups?: number[][];
   /** Every tab (hand-placed and evenly spaced): centre on the tool path, drawing coordinates. */
   /** `path`: the bridge the tab keeps along the tool path, as long as the tab. */
   tabMarks?: { region: number; x: number; y: number; path?: [number, number][] }[];

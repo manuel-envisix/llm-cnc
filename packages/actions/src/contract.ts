@@ -808,6 +808,13 @@ export const ACTIONS = {
         .describe(
           'Corner overcuts (Estlcam Freifräsen) per shape, {"<shape index>": [[x, y], ...]}: inside corners of the drawing in mm. At each one the tool runs into the corner along its bisector until its edge reaches the sharp corner, so a square counterpart fits into a hole or pocket. Works on parts, cut-outs, holes and pockets; outside corners are left alone. The list replaces the shape\'s corners; an empty list removes them.',
         ),
+      groups: z
+        .array(z.array(z.number().int().min(0)).min(2).max(2000))
+        .max(500)
+        .optional()
+        .describe(
+          'Groups of objects (Estlcam Gruppieren), the whole list: in the workspace a click on one object selects its whole group, Ctrl+click one object inside it. Each object belongs to one group at most; an empty list ungroups everything.',
+        ),
       autoOvercuts: z
         .object({
           shapes: z.array(z.number().int().min(0)).min(1).max(2000),

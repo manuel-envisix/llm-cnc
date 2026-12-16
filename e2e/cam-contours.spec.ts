@@ -197,6 +197,52 @@ test('Island: the selected outer object becomes a pocket, the objects inside sta
   await expect(page.locator('[data-testid="cam-object"][data-selected]')).toHaveCount(2);
 });
 
+test('Group: a click selects the whole group, Ctrl+click one object in it', async ({
+  page,
+  request,
+}) => {
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+  });
+  const dxf = file(rect(0, 0, 20, 20), rect(40, 0, 60, 20));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Group', dxf })).status).toBe(200);
+  await act(request, 'update_artwork', { allModes: 'pocket', depthMm: 1 });
+  const groups = async () => (await act(request, 'get_artwork')).json.groups as number[][];
+  const chosen = page.locator('[data-testid="cam-object"][data-selected]');
+
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(2, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-select').click();
+  const a = await hover(page, 10, 0.3);
+  await page.mouse.click(a.x, a.y);
+  const b = await hover(page, 50, 0.3);
+  await page.keyboard.down('Shift');
+  await page.mouse.click(b.x, b.y);
+  await page.keyboard.up('Shift');
+  await expect(chosen).toHaveCount(2);
+  await page.getByRole('button', { name: 'Group', exact: true }).click();
+  await expect.poll(groups).toEqual([[0, 1]]);
+
+  // A click on one selects both; Ctrl+click only that one.
+  await page.keyboard.press('Escape');
+  await hover(page, 10, 0.3);
+  await page.mouse.click(a.x, a.y);
+  await expect(chosen).toHaveCount(2);
+  await page.keyboard.press('Escape');
+  await hover(page, 10, 0.3);
+  await page.keyboard.down('Control');
+  await page.mouse.click(a.x, a.y);
+  await page.keyboard.up('Control');
+  await expect(chosen).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'Ungroup' }).click();
+  await expect.poll(groups).toEqual([]);
+});
+
 test('Pocketing: Linear clears in lines and then along the wall', async ({ page, request }) => {
   await act(request, 'set_workpiece', {
     widthMm: 200,

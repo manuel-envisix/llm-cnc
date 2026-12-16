@@ -113,6 +113,8 @@ export interface StagedArtwork {
   tabPoints?: Record<string, [number, number][]> | null;
   /** Corner overcuts by hand: shape index to inside corners in drawing points (Estlcam Freifräsen). */
   cornerOvercuts?: Record<string, [number, number][]> | null;
+  /** Groups of objects (Estlcam Gruppieren): a click on one selects them all. */
+  groups?: number[][] | null;
   /** Copies of shapes (source indexes) and per shape placement (CAM-09). */
   copies?: AddedShape[] | null;
   /** Text in the stroke font, added as open lines after the drawing's own. */
@@ -614,6 +616,7 @@ export class ArtworkService {
       tabPoints?: Record<string, [number, number][]> | undefined;
       cornerOvercuts?: Record<string, [number, number][]> | undefined;
       autoOvercuts?: { shapes: number[]; minAngleDeg: number; maxAngleDeg: number } | undefined;
+      groups?: number[][] | undefined;
       copies?: AddedShape[] | undefined;
       texts?: ArtworkText[] | undefined;
       drawnLines?: [number, number][][] | undefined;
@@ -949,6 +952,17 @@ export class ArtworkService {
         else delete points[k];
       }
       item.tabPoints = points;
+    }
+    if (change.groups !== undefined) {
+      for (const i of change.groups.flat()) {
+        if (i >= geometry.regions.length) {
+          throw new ArtworkError(
+            'SHAPE_UNKNOWN',
+            `Shape ${i} does not exist (0..${geometry.regions.length - 1})`,
+          );
+        }
+      }
+      item.groups = normalGroups(change.groups);
     }
     if (change.autoOvercuts) {
       const { shapes, ...range } = change.autoOvercuts;
@@ -1406,6 +1420,7 @@ export class ArtworkService {
       partOrder: this.partOrder(item, modes),
       tabPoints: item.tabPoints ?? {},
       cornerOvercuts: item.cornerOvercuts ?? {},
+      groups: (item.groups ?? []).filter((g) => g.every((i) => i < placed.regions.length)),
       /**
        * Where every tab sits (hand-placed and evenly spaced): its centre on the tool path of the
        * held contour, in drawing coordinates. Always included: small, and the drawing keeps
@@ -1671,4 +1686,17 @@ export class ArtworkService {
       ],
     };
   }
+}
+
+/**
+ * Groups as stored: each object in one group at most (a later group takes it over), no group
+ * with fewer than two objects, members in order.
+ */
+export function normalGroups(groups: readonly (readonly number[])[]): number[][] | null {
+  const owner = new Map<number, number>();
+  groups.forEach((g, k) => g.forEach((i) => owner.set(i, k)));
+  const out = groups
+    .map((g, k) => [...new Set(g)].filter((i) => owner.get(i) === k).sort((a, b) => a - b))
+    .filter((g) => g.length >= 2);
+  return out.length ? out : null;
 }

@@ -121,6 +121,10 @@ export function remapArtwork(
   item.startPoints = rekey(item.startPoints);
   item.leadPoints = rekey(item.leadPoints);
   item.cornerOvercuts = rekey(item.cornerOvercuts);
+  const groups = (item.groups ?? [])
+    .map((g) => g.map(index).filter((i): i is number => i !== undefined))
+    .filter((g) => g.length >= 2);
+  item.groups = groups.length ? groups : null;
   item.partOrder = item.partOrder?.map(index).filter((i): i is number => i !== undefined) ?? null;
   item.copies = copies.length ? copies : null;
   item.skipLines =

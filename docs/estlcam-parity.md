@@ -32,6 +32,9 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | Play draws the toolpath as far as the tool has come, the tool as a red dot, at about machining speed; a second click pauses | the same; the moves are timed from the estimated machining time | same | `e2e/cam-estlcam.spec.ts`, `playback.test.ts` |
 | While it plays, the arrow buttons make it faster; while paused, the back arrow steps one move back | the same, with the speed shown (¼× to 512×) | same | `e2e/cam-estlcam.spec.ts` |
 | Four arrows and a turn button rotate the 3D view | not done: the side view shows the depth instead | differs | – |
+| Group in the edit bar groups the selection; the panel then names it "Group 1" and a click on any member selects the whole group | the same; a group that touches the selection is merged into the new one | same | `e2e/cam-contours.spec.ts`, `groups.test.ts` |
+| Ctrl+click selects one object inside a group; Ungroup dissolves the selected group | the same | same | `e2e/cam-contours.spec.ts` |
+| Groups inside groups | one level only | differs | – |
 
 ## Operation tools: Part, Hole, Engraving, Drill
 

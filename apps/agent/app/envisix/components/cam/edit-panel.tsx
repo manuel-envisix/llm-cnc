@@ -65,6 +65,10 @@ export function EditPanel({
   canUndo,
   canRedo,
   onCopy,
+  canGroup,
+  canUngroup,
+  onGroup,
+  onUngroup,
   onDelete,
   onSuggest,
   onUndo,
@@ -79,6 +83,10 @@ export function EditPanel({
   canUndo: boolean;
   canRedo: boolean;
   onCopy(): void;
+  canGroup: boolean;
+  canUngroup: boolean;
+  onGroup(): void;
+  onUngroup(): void;
   onDelete(): void;
   onSuggest(): void;
   onUndo(): void;
@@ -129,8 +137,20 @@ export function EditPanel({
           disabled={busy || selected === 0}
           onClick={onDelete}
         />
-        <Command icon={Group} label="Group" hint="Group the selected objects." planned />
-        <Command icon={Ungroup} label="Ungroup" hint="Split a group." planned />
+        <Command
+          icon={Group}
+          label="Group"
+          hint="Group the selected objects (Gruppieren): a click on one then selects them all, Ctrl+click one inside the group."
+          disabled={busy || !canGroup}
+          onClick={onGroup}
+        />
+        <Command
+          icon={Ungroup}
+          label="Ungroup"
+          hint="Dissolve the groups of the selected objects (Gruppierung aufheben)."
+          disabled={busy || !canUngroup}
+          onClick={onUngroup}
+        />
         <Command
           icon={Lightbulb}
           label="Suggested operations"

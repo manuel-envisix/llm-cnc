@@ -107,7 +107,7 @@ export function CamCanvas({
   /** Where the tool is during Preview playback (G-code X Y); null when not playing. */
   toolAt?: [number, number] | null;
   onHover(index: number | null): void;
-  onObjectClick(shape: Shape, additive: boolean): void;
+  onObjectClick(shape: Shape, additive: boolean, single?: boolean): void;
   /**
    * Click on a contour line with an operation tool. Estlcam works per contour: `loop` 0 is the
    * outer outline of the shape, 1 and up its holes. The pointer must be near the line; a click
@@ -466,7 +466,7 @@ export function CamCanvas({
               selected={selected.has(s.index)}
               picking={hover === s.index && tool.kind === 'select'}
               clickable={!placing && !picksContours}
-              onClick={(additive) => onObjectClick(s, additive)}
+              onClick={(additive, single) => onObjectClick(s, additive, single)}
               onHover={(on) => onHover(on ? s.index : null)}
             />
           ))}
@@ -665,7 +665,8 @@ function ObjectPath({
   selected: boolean;
   picking: boolean;
   clickable: boolean;
-  onClick(additive: boolean): void;
+  /** single: Ctrl held, the one object inside its group (Estlcam). */
+  onClick(additive: boolean, single: boolean): void;
   onHover(on: boolean): void;
 }) {
   // A copy has no outlines until the full geometry is fetched again.
@@ -688,7 +689,7 @@ function ObjectPath({
       onClick={(e) => {
         if (!clickable) return;
         e.stopPropagation();
-        onClick(e.shiftKey || e.ctrlKey || e.metaKey);
+        onClick(e.shiftKey || e.ctrlKey || e.metaKey, e.ctrlKey || e.metaKey);
       }}
       onMouseEnter={() => onHover(true)}
       onMouseLeave={() => onHover(false)}
