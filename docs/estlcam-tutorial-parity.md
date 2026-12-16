@@ -45,7 +45,7 @@ listed at the end; this page is about CAM.
 
 | Step | Envisix | Status |
 |---|---|---|
-| Cut-out, then "Pocket" button | Cut-out, Pocket | same |
+| Cut-out, then "Pocket" button | Cut-out, Pocket; Pocketing Linear or Parallel per object | same, replayed |
 | Manual contour along helper lines, jump gaps, Backspace | Part/Cut-out → Manual (B-29) | same |
 | Tile 3 × 3 at 44 mm | Tile with count and spacing per axis, blue preview | same, replayed |
 | Depth 10.5 for 9 selected pockets; yellow = no depth, blue = depth | depth field for the selection; yellow without depth, green to blue by depth | same, replayed |

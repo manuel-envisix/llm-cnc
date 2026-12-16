@@ -150,12 +150,12 @@ export const FIELDS: readonly PropertyField[] = [
   },
   {
     id: 'clearing',
-    label: 'Clearing',
-    estlcam: 'Räumen',
-    hint: 'Pocket strategy: parallel or along the contour.',
-    appliesTo: ['pocket', 'part'],
-    tone: 'plain',
-    status: 'planned',
+    label: 'Pocketing',
+    estlcam: 'Ausräumen',
+    hint: 'How the pocket is cleared. Linear: lines across it, then once along the wall; fast, the tool cuts at full width in places. Parallel: rings from the inside out, at most 45 % stepover.',
+    appliesTo: ['pocket'],
+    tone: 'finish',
+    status: 'ready',
   },
   {
     id: 'finishTool',

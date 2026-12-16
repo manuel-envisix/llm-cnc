@@ -60,6 +60,10 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | Behaviour in Estlcam | Envisix | Status | Test |
 |---|---|---|---|
 | Pocket on a Hole fills it with clearing lines; the object becomes a pocket and has no tabs | the same | same | – |
+| The pocket keeps the corner overcuts the hole had | the same | same | `estlcam-parity.test.ts` |
+| Pocketing field of the object: Linear (lines across the pocket, then along the wall), Parallel, three peel styles and Halfpipe | Pocketing field with Linear and Parallel (offset rings); rows at most the stepover apart, joined where the tool can go straight on | differs: peel styles and Halfpipe missing | `e2e/cam-contours.spec.ts`, `estlcam-parity.test.ts` |
+| A new pocket starts with Linear | a new pocket starts with Parallel, so jobs made before keep their paths (open question E8) | differs | – |
+| Linear ramps along the line when a plunge angle is set | the lines plunge; only rings ramp | differs | – |
 | Island: select the outer object; it becomes a pocket and the objects inside it stay standing | the same; contours inside without an operation are cleared over | same | `e2e/cam-contours.spec.ts`, `contour-pick.test.ts` |
 | Islands selected with Shift as well as the outer object: only those stay standing, other objects in the area are not islands | the same | same | `contour-pick.test.ts` |
 | Island on an existing pocket breaks it back into its objects: they get their operation from before and stay selected | the same while the page is open; after a reload the objects become holes | same | `e2e/cam-contours.spec.ts`, `contour-pick.test.ts` |

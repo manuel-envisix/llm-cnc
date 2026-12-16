@@ -590,6 +590,94 @@ function levelLoops(field: RegionField, levels: number[]): Pt[][][] {
   );
 }
 
+/** Distance of a point to the outline, from the field (nearest grid point). */
+function fieldAt(field: RegionField, [x, y]: Pt): number {
+  const i = Math.round((x - field.ox) / field.cell);
+  const j = Math.round((y - field.oy) / field.cell);
+  if (i < 0 || j < 0 || i >= field.w || j >= field.h) return -field.cell;
+  return field.d[j * field.w + i]!;
+}
+
+/**
+ * The lines of a Linear pocket (Estlcam): rows across the area the tool centre may reach (inside
+ * `walls`), at most `step` apart, each row clipped to that area. A row continues into the
+ * overlapping piece of the next row where the straight move between them stays at least `reach`
+ * from the outline; otherwise a new line starts.
+ */
+function linearChains(walls: Pt[][], field: RegionField, step: number, reach: number): Pt[][] {
+  const box = walls.map(bbox).reduce((a, c) => ({
+    minX: Math.min(a.minX, c.minX),
+    minY: Math.min(a.minY, c.minY),
+    maxX: Math.max(a.maxX, c.maxX),
+    maxY: Math.max(a.maxY, c.maxY),
+  }));
+  const height = box.maxY - box.minY;
+  const n = Math.ceil(height / step - 1e-9);
+  const rows: [number, number][][] = [];
+  const ys: number[] = [];
+  for (let k = 1; k < n; k++) {
+    const y = box.minY + (height * k) / n;
+    const xs: number[] = [];
+    for (const loop of walls) {
+      for (let i = 0; i + 1 < loop.length; i++) {
+        const [ax, ay] = loop[i]!;
+        const [bx, by] = loop[i + 1]!;
+        if (ay <= y !== by <= y) xs.push(ax + ((y - ay) * (bx - ax)) / (by - ay));
+      }
+    }
+    xs.sort((a, b) => a - b);
+    const row: [number, number][] = [];
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      if (xs[i + 1]! - xs[i]! > 1e-3) row.push([xs[i]!, xs[i + 1]!]);
+    }
+    rows.push(row);
+    ys.push(y);
+  }
+  const used = rows.map((row) => row.map(() => false));
+  const free = (a: Pt, b: Pt) => {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const count = Math.max(1, Math.ceil(len / field.cell));
+    for (let i = 0; i <= count; i++) {
+      const t = i / count;
+      const at: Pt = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      if (fieldAt(field, at) < reach - 1.5 * field.cell) return false;
+    }
+    return true;
+  };
+  const chains: Pt[][] = [];
+  rows.forEach((row, r0) =>
+    row.forEach((_, s0) => {
+      if (used[r0]![s0]) return;
+      const chain: Pt[] = [];
+      let r = r0;
+      let s = s0;
+      let forward = true;
+      for (;;) {
+        used[r]![s] = true;
+        const [x0, x1] = rows[r]![s]!;
+        const y = ys[r]!;
+        chain.push(forward ? [x0, y] : [x1, y], forward ? [x1, y] : [x0, y]);
+        const end = chain[chain.length - 1]!;
+        const next = rows[r + 1];
+        if (!next) break;
+        const k = next.findIndex(
+          ([a, b], i) =>
+            !used[r + 1]![i] &&
+            a < x1 &&
+            b > x0 &&
+            free(end, forward ? [b, ys[r + 1]!] : [a, ys[r + 1]!]),
+        );
+        if (k < 0) break;
+        r += 1;
+        s = k;
+        forward = !forward;
+      }
+      chains.push(chain);
+    }),
+  );
+  return chains;
+}
+
 /** Share of the region's area a flat tool of radius r cannot reach when pocketing. */
 function pocketLoss(field: RegionField, r: number): number {
   const centres = new Uint8Array(field.d.length);
@@ -693,6 +781,11 @@ export interface ArtworkCutOptions {
    * hole at the bottom of another pocket. Its depth is counted from there.
    */
   regionStartDepthMm?: Readonly<Record<number, number>>;
+  /**
+   * Pocketing strategy per shape index (Estlcam "Ausräumstrategie"): linear clears the pocket in
+   * parallel lines and then runs along the wall; parallel (the default) in offset rings.
+   */
+  regionPocketing?: Readonly<Record<number, PocketStrategy>>;
   /** Shapes cut along their outer outline only: their holes are neither cut nor kept. */
   outerOnly?: readonly number[];
   /** Open lines of the drawing (by index) that are not engraved. */
@@ -821,6 +914,10 @@ export function overcutLoop(loop: Pt[], corners: readonly Pt[] | undefined, r: n
   if (closes) next.push(next[0]!);
   return next;
 }
+
+/** How a pocket is cleared: Estlcam Linear or Parallel. */
+export type PocketStrategy = 'linear' | 'parallel';
+export const POCKET_STRATEGIES: readonly PocketStrategy[] = ['linear', 'parallel'];
 
 /** Estlcam "Automatic → Add corner overcuts": the range of corner angles that get one. */
 export interface AutoOvercutSettings {
@@ -1128,23 +1225,49 @@ export function artworkToolpaths(
         region: region.index,
       });
     }
-    depthLevels(options.depthPerPassMm, depthMm).forEach((depth, p, all) => {
-      levels
-        .slice()
-        .reverse()
-        .forEach((loops, l) => {
-          for (const loop of loops) {
-            paths.push({
-              points: loop,
-              closed: true,
-              depthMm: depth,
-              stage: base + p * 1e4 + l,
-              singlePass: true,
-              ...entry(l, all[p - 1]),
-            });
-          }
-        });
-    });
+    if (regionSetting(options.regionPocketing, region) === 'linear') {
+      // Estlcam Linear: lines across the pocket, joined where the tool can go straight on, then
+      // once along the wall at each depth.
+      const walls = levels[0]!;
+      const chains = linearChains(walls, field, step, first);
+      depthLevels(options.depthPerPassMm, depthMm).forEach((depth, p) => {
+        chains.forEach((points, l) =>
+          paths.push({
+            points,
+            closed: false,
+            depthMm: depth,
+            stage: base + p * 1e4 + l,
+            singlePass: true,
+          }),
+        );
+        for (const loop of walls) {
+          paths.push({
+            points: loop,
+            closed: true,
+            depthMm: depth,
+            stage: base + p * 1e4 + chains.length,
+            singlePass: true,
+          });
+        }
+      });
+    } else
+      depthLevels(options.depthPerPassMm, depthMm).forEach((depth, p, all) => {
+        levels
+          .slice()
+          .reverse()
+          .forEach((loops, l) => {
+            for (const loop of loops) {
+              paths.push({
+                points: loop,
+                closed: true,
+                depthMm: depth,
+                stage: base + p * 1e4 + l,
+                singlePass: true,
+                ...entry(l, all[p - 1]),
+              });
+            }
+          });
+      });
     // The finishing pass cuts the wall to size at full depth.
     if (first > r) {
       for (const loop of finishWall) {

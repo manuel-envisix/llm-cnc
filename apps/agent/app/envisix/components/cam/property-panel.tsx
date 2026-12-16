@@ -50,6 +50,7 @@ export interface SettingsChange {
   startDepthMm?: number | null;
   holes?: boolean | null;
   toolId?: string | null;
+  pocketing?: 'linear' | 'parallel' | null;
   tabs?: Record<string, number> | null;
 }
 
@@ -294,6 +295,26 @@ function FieldRow({
             {t.name}
           </option>
         ))}
+      </select>,
+    );
+  }
+
+  if (field.id === 'clearing') {
+    if (!appliesToAll(field, selected)) return na();
+    const own = common(selected, (s) => s.pocketing ?? 'parallel');
+    return row(
+      <select
+        id={id}
+        aria-label="Pocketing of the selected objects"
+        className={cn('h-7 rounded border px-1 text-xs', TONE[field.tone])}
+        value={own === 'mixed' || own === undefined ? '' : own}
+        onChange={(e) =>
+          e.target.value && onSettings({ pocketing: e.target.value as 'linear' | 'parallel' })
+        }
+      >
+        {own === 'mixed' && <option value="">mixed</option>}
+        <option value="linear">Linear</option>
+        <option value="parallel">Parallel</option>
       </select>,
     );
   }

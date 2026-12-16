@@ -903,6 +903,13 @@ export const ACTIONS = {
             startDepthMm: z.number().min(0).max(50).nullable().optional(),
             holes: z.boolean().nullable().optional(),
             toolId: z.string().min(1).max(40).nullable().optional(),
+            pocketing: z
+              .enum(['linear', 'parallel'])
+              .nullable()
+              .optional()
+              .describe(
+                'How a pocket is cleared (Estlcam Ausräumstrategie): linear in lines across it, then along the wall; parallel (the default) in offset rings from the inside out.',
+              ),
             tabs: z
               .object({
                 count: z.number().int().min(0).max(20).optional(),

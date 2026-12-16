@@ -197,6 +197,37 @@ test('Island: the selected outer object becomes a pocket, the objects inside sta
   await expect(page.locator('[data-testid="cam-object"][data-selected]')).toHaveCount(2);
 });
 
+test('Pocketing: Linear clears in lines and then along the wall', async ({ page, request }) => {
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+  });
+  expect(
+    (
+      await act(request, 'stage_engraving_artwork', {
+        name: 'Pocket',
+        dxf: file(rect(0, 0, 60, 40)),
+      })
+    ).status,
+  ).toBe(200);
+  await act(request, 'update_artwork', { allModes: 'pocket', depthMm: 2 });
+  const pocketing = async () =>
+    ((await act(request, 'get_artwork')).json.shapes as { pocketing?: string }[])[0]?.pocketing;
+
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(1, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-select').click();
+  const line = await hover(page, 30, 0.3);
+  await page.mouse.click(line.x, line.y);
+  const field = page.getByLabel('Pocketing of the selected objects');
+  await expect(field).toHaveValue('parallel');
+  await field.selectOption('linear');
+  await expect.poll(pocketing).toBe('linear');
+});
+
 test('Corner overcut: a click on an inside corner adds it, a second click removes it, Automatic adds all', async ({
   page,
   request,

@@ -576,6 +576,79 @@ describe('automatic corner overcuts (Automatic → Add corner overcuts)', () => 
   });
 });
 
+describe('Linear pocketing (Estlcam Ausräumstrategie Linear)', () => {
+  // Replayed in the lab: Linear is Estlcam's default; the pocket shows lines across it and the
+  // path along the wall.
+  const pocket = (svg: string, width: number, pocketing: 'linear' | 'parallel') =>
+    artworkToolpaths(artworkGeometry(svg, width), {
+      tool: flat3,
+      depthMm: 2,
+      depthPerPassMm: 1,
+      stepoverPercent: 40,
+      modes: ['pocket'],
+      defaultMode: 'pocket',
+      regionPocketing: { 0: pocketing },
+    }).paths;
+
+  it('clears a square in one zigzag line per depth, then runs along the wall', () => {
+    const paths = pocket(`<svg>${square(0, 0, 40)}</svg>`, 40, 'linear');
+    const open = paths.filter((p) => !p.closed);
+    const walls = paths.filter((p) => p.closed);
+    expect(open).toHaveLength(2);
+    expect(walls).toHaveLength(2);
+    // The tool centre stays a radius from the edge; rows at most 40 % of 3 mm apart.
+    const line = open[0]!.points;
+    for (const [x, y] of line) {
+      expect(x).toBeGreaterThan(1.4);
+      expect(x).toBeLessThan(38.6);
+      expect(y).toBeGreaterThan(1.4);
+      expect(y).toBeLessThan(38.6);
+    }
+    const rows = [...new Set(line.map(([, y]) => y.toFixed(3)))].map(Number);
+    expect(rows.length).toBeGreaterThanOrEqual(Math.ceil(37 / 1.2) - 1);
+    for (let i = 1; i < rows.length; i++) expect(rows[i]! - rows[i - 1]!).toBeLessThanOrEqual(1.2);
+    // Each depth: the lines first, then the wall.
+    expect(paths.map((p) => p.closed)).toEqual([false, true, false, true]);
+  });
+
+  it('starts a new line where the straight move would cut the wall', () => {
+    // A U: the two prongs are cleared apart, the bridge row joins only one of them.
+    const u = '<svg><polygon points="0,0 30,0 30,30 20,30 20,10 10,10 10,30 0,30"/></svg>';
+    const open = pocket(u, 30, 'linear').filter((p) => !p.closed && p.depthMm === 1);
+    expect(open.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('gives valid G-code that stays inside the pocket', () => {
+    const r = generateJob(
+      job([
+        {
+          type: 'engrave-artwork',
+          svg: `<svg>${square(0, 0, 40)}</svg>`,
+          widthMm: 40,
+          depthMm: 2,
+          regionModes: ['pocket'],
+          regionPocketing: { '0': 'linear' },
+        },
+      ]),
+    );
+    expect(r.ok).toBe(true);
+    const run = interpret(r.gcode);
+    expect(hasErrors(run)).toBe(false);
+    const cuts = run.segments.filter((g) => g.kind === 'feed' && g.to.z < 0);
+    expect(cuts.length).toBeGreaterThan(20);
+    // The tool centre spans the pocket less the tool: 40 − 3 = 37 mm each way.
+    const xs = cuts.map((g) => g.to.x);
+    const ys = cuts.map((g) => g.to.y);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(37, 0);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(37, 0);
+  });
+
+  it('keeps the offset rings with Parallel', () => {
+    const paths = pocket(`<svg>${square(0, 0, 40)}</svg>`, 40, 'parallel');
+    expect(paths.every((p) => p.closed)).toBe(true);
+  });
+});
+
 describe('start point of an open engraving (Startpunkt)', () => {
   const run = (lineStarts: Record<string, [number, number]>) => {
     const r = generateJob(

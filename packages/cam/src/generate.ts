@@ -378,6 +378,9 @@ function operationPaths(
         regionStartDepthMm: Object.fromEntries(
           Object.entries(op.regionStartDepthMm).map(([k, v]) => [Number(k), v]),
         ),
+        regionPocketing: Object.fromEntries(
+          Object.entries(op.regionPocketing).map(([k, v]) => [Number(k), v]),
+        ),
         outerOnly: op.outerOnly,
         skipLines: op.skipLines,
         ...(op.vcarveFloorStepMm !== undefined ? { vcarveFloorStepMm: op.vcarveFloorStepMm } : {}),
