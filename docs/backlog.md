@@ -348,6 +348,18 @@ placements miss when the tool is beside the plate (alarm 5, no offset written). 
 - Before switching to `grbl` the operator checks on the machine that `M3 S<$30>` switches the
   relay and `M5` releases it (open question H14).
 
+### B-42 CAM page works like Estlcam, checked by replay (ADR-0013) — in progress
+Every CAM tool is replayed in Estlcam 12 in the lab (`scripts/estlcam-lab`) and compared with
+Envisix; `docs/estlcam-parity.md` holds the result per behaviour.
+- Done: Zero with its point column, Center and Margin; Part, Hole and Engraving per contour;
+  tabs placed by hand with a dot on the path; Drill on circles and on picked points; Pocket and
+  Island (selected islands too); Text start point; Flip, Resize, Tile, Move (frame and fields),
+  Stamp with snapping; colours by depth; engravings grey out the edits they cannot use.
+- Open: tab height "Full", Island on an existing pocket, Tile in a circle and Group, Text styles,
+  Ref, Thread, Overcut, Preview with order and time, Start point and Lead in in detail, the
+  property fields, the tool table and the edit panel.
+- Acceptance: each row of `docs/estlcam-parity.md` says same or why it differs, with a test.
+
 ### B-41 DXF to G-code like Estlcam: the operator's own drawings — partly done
 Comparison of five of the operator's DXF files with the G-code Estlcam made from them
 (Exzenterspanner, Spannhebel ×4, Deckel, Unterteil, Grundplatte Lochraster).
