@@ -70,3 +70,16 @@ export function sideFromClick(
     Math.hypot(last[0] - at[0], last[1] - at[1]) < Math.hypot(first[0] - at[0], first[1] - at[1]);
   return fromEnd ? (side === 'right' ? 'left' : 'right') : side;
 }
+
+/**
+ * Width of the groove a tool leaves at a depth: its diameter, or for a V-bit the width at that
+ * depth, up to its diameter (Estlcam draws V-bit engravings that wide).
+ */
+export function grooveWidth(
+  tool: { type?: string; diameterMm: number; angleDeg?: number | null; tipDiameterMm?: number | null },
+  depthMm: number | null | undefined,
+): number {
+  if (tool.type !== 'v-bit' || !tool.angleDeg) return tool.diameterMm;
+  const k = Math.tan(((tool.angleDeg / 2) * Math.PI) / 180);
+  return Math.min(tool.diameterMm, (tool.tipDiameterMm ?? 0) + 2 * (depthMm ?? 0) * k);
+}

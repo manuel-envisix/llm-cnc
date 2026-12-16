@@ -1,4 +1,4 @@
-import { grooveCentre } from './side-band';
+import { grooveCentre, grooveWidth } from './side-band';
 import {
   type ReactNode,
   useMemo,
@@ -442,7 +442,9 @@ export function CamCanvas({
                     : depth === null
                       ? STATE_COLOUR.missing
                       : depthColour(depth, depthRange[0], depthRange[1]);
-                const centre = grooveCentre(l, info?.side, groove);
+                // A V-bit line is as wide as its own depth makes it.
+                const width = depth === null ? groove : grooveWidth(data.tool, depth);
+                const centre = grooveCentre(l, info?.side, width);
                 return (
                   <g key={i}>
                   {engraved && (
@@ -454,7 +456,7 @@ export function CamCanvas({
                       fill="none"
                       stroke={stroke}
                       strokeOpacity={0.25}
-                      strokeWidth={groove}
+                      strokeWidth={width}
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { grooveCentre, shifted, sideFromClick } from './side-band';
+import { grooveCentre, grooveWidth, shifted, sideFromClick } from './side-band';
 
 describe('engraving band beside the line', () => {
   it('moves a line drawn upwards to +X for right and to −X for left', () => {
@@ -44,5 +44,13 @@ describe('engraving band beside the line', () => {
     expect(sideFromClick(up, [10, 35], 'right')).toBe('right');
     expect(sideFromClick(up, [10, 45], 'right')).toBe('left');
     expect(sideFromClick(up, [10, 45], 'centre')).toBe('centre');
+  });
+
+  it('widens a V-bit groove with the depth, up to the tool diameter', () => {
+    const vbit = { type: 'v-bit', diameterMm: 12.7, angleDeg: 90 };
+    expect(grooveWidth(vbit, 1)).toBeCloseTo(2, 6);
+    expect(grooveWidth(vbit, 2)).toBeCloseTo(4, 6);
+    expect(grooveWidth(vbit, 20)).toBe(12.7);
+    expect(grooveWidth({ type: 'flat-end-mill', diameterMm: 3 }, 2)).toBe(3);
   });
 });

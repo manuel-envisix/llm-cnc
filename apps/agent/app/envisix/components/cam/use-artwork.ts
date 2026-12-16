@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { grooveWidth } from './side-band';
 import { api } from '@/envisix/lib/api';
 import { useStore } from '@/envisix/state/store';
 import { mergeGeometry } from '@/envisix/components/artwork/cutting-controls';
@@ -223,15 +224,7 @@ export function useArtwork() {
   const vbit = data?.tool.type === 'v-bit' && Boolean(data.tool.angleDeg);
 
   /** Width of the groove the installed tool leaves at the job depth (V-bits: at that depth). */
-  const groove = useMemo(() => {
-    if (!data) return 0;
-    if (!vbit) return data.tool.diameterMm;
-    const k = Math.tan((((data.tool.angleDeg ?? 90) / 2) * Math.PI) / 180);
-    return Math.min(
-      data.tool.diameterMm,
-      (data.tool.tipDiameterMm ?? 0) + 2 * (data.depthMm ?? 0) * k,
-    );
-  }, [data, vbit]);
+  const groove = useMemo(() => (data ? grooveWidth(data.tool, data.depthMm) : 0), [data]);
 
   return {
     data,

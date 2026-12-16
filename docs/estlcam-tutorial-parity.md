@@ -87,7 +87,7 @@ listed at the end; this page is about CAM.
 | Side view shows the maximum carve depth (4.85 mm) | Side view under the drawing: the G-code from the front or the side with workpiece, spoilboard, safety height, tabs and the deepest cut; depth per object, a click selects it (`get_side_view`) | same |
 | Depth 2 mm caps the carve; the floor is cleared | V-carve depth cap | same |
 | Räumzustellung 0.5 mm for the cleared floor | the stepover of the job or tool spaces the floor rings | same |
-| Engrave lines with the V-bit at 1 mm; the shown width follows the depth | depth per line as in the Unterteil | same for the depth; the line is drawn thin |
+| Engrave lines with the V-bit at 1 mm; the shown width follows the depth | depth per line as in the Unterteil | same: the band of a line is as wide as the V-bit cuts at the line's own depth |
 | Safety height in the basic settings | Job panel, Cutting data: safety height per job, empty = machine profile | same |
 | Tool lists saved with the project | one tool library for all drawings | other way |
 
