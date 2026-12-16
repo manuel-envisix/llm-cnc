@@ -108,7 +108,8 @@ Replayed on a circle inside a square, with and without a thread mill in the tool
 | The thread object sits at the circle centre; the path goes straight out to the radius, then up a helix, one turn per pitch | the same: G1 to the radius, then one G3 per turn, I set to the thread radius | same | `estlcam-parity.test.ts` |
 | A hole smaller than the tool is refused | the same: `THREAD_HOLE_TOO_SMALL`; a hole as big as the thread warns | same | `estlcam-parity.test.ts` |
 | The thread is milled before the part around it is cut out | the same, in the program order | same | `apps/server/src/thread.test.ts` |
-| Outside threads (studs) and left-hand threads | inside right-hand threads only | differs | – |
+| Four thread buttons: inside right, outside right, outside left, inside left | the same four variants, chosen in the Thread field of the object; Thread assigns inside right | differs: a field instead of four buttons | `estlcam-parity.test.ts`, `apps/server/src/thread.test.ts` |
+| Outside threads cut down to the stud core diameter set in the thread mill | the core is the ISO value d − 1.22687 P, not a tool field | differs | `estlcam-parity.test.ts` |
 | Thread mill fields: starts, finish, depth per radial pass, tap hole and stud diameters | pitch and thread diameter only, one radial pass | differs | – |
 | The exact G-code: arc direction and where the helix starts | climb milling upward from the bottom, as the preview showed; the saved file was not checked (open question E7) | not verified | – |
 
