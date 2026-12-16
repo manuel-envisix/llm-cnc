@@ -96,9 +96,14 @@ export function remapArtwork(
   const touched = new Set<number>();
   const note = (rec: Record<string, unknown> | null | undefined) =>
     Object.keys(rec ?? {}).forEach((k) => touched.add(Number(k)));
-  [item.shapeSettings, item.layout, item.tabPoints, item.startPoints, item.leadPoints].forEach(
-    note,
-  );
+  [
+    item.shapeSettings,
+    item.layout,
+    item.tabPoints,
+    item.startPoints,
+    item.leadPoints,
+    item.cornerOvercuts,
+  ].forEach(note);
   (item.modes ?? []).forEach((_, i) => touched.add(i));
 
   if (item.modes) {
@@ -115,6 +120,7 @@ export function remapArtwork(
   item.tabPoints = rekey(item.tabPoints);
   item.startPoints = rekey(item.startPoints);
   item.leadPoints = rekey(item.leadPoints);
+  item.cornerOvercuts = rekey(item.cornerOvercuts);
   item.partOrder = item.partOrder?.map(index).filter((i): i is number => i !== undefined) ?? null;
   item.copies = copies.length ? copies : null;
   item.skipLines =

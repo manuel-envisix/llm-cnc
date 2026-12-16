@@ -5,6 +5,7 @@ import {
   artworkToolpaths,
   autoTabPoints,
   layoutGeometry,
+  overcutLoop,
   startLoopAt,
 } from './artwork.ts';
 import { generateJob } from './generate.ts';
@@ -455,5 +456,83 @@ describe('lead-in point (Anfahrpunkt)', () => {
     expect(r.gcode[at + 2]).toMatch(/^G1 X60 Y38.5 /);
     // Every pass comes in from the lead-in point.
     expect(r.gcode.filter((l) => l === 'G0 X60 Y34')).toHaveLength(4);
+  });
+});
+
+describe('corner overcut (Freifräsen)', () => {
+  const geo = artworkGeometry(`<svg>${square(0, 0, 40)}</svg>`, 40);
+  const corners = geo.regions[0]!.loops[0]!;
+  const cut = (overcuts: [number, number][], mode: 'cutout' | 'pocket' | 'part') =>
+    artworkToolpaths(geo, {
+      tool: flat3,
+      depthMm: 2,
+      depthPerPassMm: 3,
+      stepoverPercent: 40,
+      modes: [mode],
+      defaultMode: mode,
+      throughDepthMm: 9.5,
+      stockThicknessMm: 9,
+      tabs: { count: 0, widthMm: 6, heightMm: 3 },
+      cornerOvercuts: { 0: overcuts },
+    }).paths;
+  const reach = (paths: { points: [number, number][] }[], c: [number, number]) =>
+    Math.min(...paths.flatMap((p) => p.points.map((q) => Math.hypot(q[0] - c[0], q[1] - c[1]))));
+
+  it('runs the tool into a corner of a hole along the bisector until its edge touches it', () => {
+    const c = corners[0]!;
+    // Without an overcut the tool centre stays r·√2 = 2.12 mm from the corner.
+    expect(reach(cut([], 'cutout'), c)).toBeCloseTo(1.5 * Math.SQRT2, 3);
+    const paths = cut([c], 'cutout');
+    expect(reach(paths, c)).toBeCloseTo(1.5, 6);
+    // Only the clicked corner: the opposite one keeps its distance.
+    expect(reach(paths, corners[2]!)).toBeCloseTo(1.5 * Math.SQRT2, 3);
+  });
+
+  it('cuts the wall pass of a pocket into the corner too', () => {
+    const c = corners[1]!;
+    expect(reach(cut([c], 'pocket'), c)).toBeLessThan(1.6);
+  });
+
+  it('reaches the G-code through the job spec', () => {
+    const gcode = (cornerOvercuts: Record<string, [number, number][]>) =>
+      generateJob(
+        job([
+          {
+            type: 'engrave-artwork',
+            svg: `<svg>${square(0, 0, 40)}</svg>`,
+            widthMm: 40,
+            depthMm: 1,
+            regionModes: ['cutout'],
+            tabs: { count: 0, widthMm: 6, heightMm: 3 },
+            cornerOvercuts,
+            overcutMm: 0.5,
+          },
+        ]),
+      );
+    const plain = gcode({});
+    const cut = gcode({ 0: [corners[0]!, corners[2]!] });
+    expect(cut.ok).toBe(true);
+    // Two moves out and back per corner and pass.
+    const passes = plain.gcode.filter((l) => /^G1 Z-/.test(l)).length;
+    expect(cut.gcode.length - plain.gcode.length).toBe(4 * passes);
+  });
+
+  it('leaves outside corners alone', () => {
+    // The corners of a part are outside corners: the tool passes them at the radius already.
+    const sizes = (paths: { points: unknown[] }[]) => paths.map((p) => p.points.length);
+    expect(sizes(cut([corners[0]!], 'part'))).toEqual(sizes(cut([], 'part')));
+    expect(
+      overcutLoop(
+        [
+          [0, 0],
+          [10, 0],
+          [10, 10],
+          [0, 10],
+          [0, 0],
+        ],
+        [[-1, -1]],
+        1.5,
+      ),
+    ).toHaveLength(5);
   });
 });

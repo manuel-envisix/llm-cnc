@@ -106,6 +106,8 @@ export interface StagedArtwork {
   groupJobs?: Partial<Record<ToolGroup | `tool:${string}` | `tile:${string}`, string>> | null;
   /** Tabs placed by hand: shape index to drawing points (CAM-03). */
   tabPoints?: Record<string, [number, number][]> | null;
+  /** Corner overcuts by hand: shape index to inside corners in drawing points (Estlcam Freifräsen). */
+  cornerOvercuts?: Record<string, [number, number][]> | null;
   /** Copies of shapes (source indexes) and per shape placement (CAM-09). */
   copies?: AddedShape[] | null;
   /** Text in the stroke font, added as open lines after the drawing's own. */
@@ -592,6 +594,7 @@ export class ArtworkService {
       leadPoints?: Record<string, [number, number][]> | undefined;
       partOrder?: number[] | undefined;
       tabPoints?: Record<string, [number, number][]> | undefined;
+      cornerOvercuts?: Record<string, [number, number][]> | undefined;
       copies?: AddedShape[] | undefined;
       texts?: ArtworkText[] | undefined;
       drawnLines?: [number, number][][] | undefined;
@@ -672,6 +675,14 @@ export class ArtworkService {
       }
       item.tabPoints = next;
     }
+    if (change.cornerOvercuts !== undefined) {
+      const next = { ...(item.cornerOvercuts ?? {}) };
+      for (const [shape, points] of Object.entries(change.cornerOvercuts)) {
+        if (points.length === 0) delete next[shape];
+        else next[shape] = points;
+      }
+      item.cornerOvercuts = next;
+    }
     const previousCopies = item.copies;
     if (change.copies !== undefined) item.copies = change.copies;
     if (change.drawnLines !== undefined) {
@@ -725,6 +736,8 @@ export class ArtworkService {
       if (item.widthMm !== change.widthMm && change.startPoints === undefined)
         item.startPoints = {};
       if (item.widthMm !== change.widthMm && change.leadPoints === undefined) item.leadPoints = {};
+      if (item.widthMm !== change.widthMm && change.cornerOvercuts === undefined)
+        item.cornerOvercuts = {};
       item.widthMm = change.widthMm;
     }
     const { geometry, analysis, modes } = this.analyze(item, stock, tool);
@@ -1299,6 +1312,7 @@ export class ArtworkService {
       leadPoints: item.leadPoints ?? {},
       partOrder: this.partOrder(item, modes),
       tabPoints: item.tabPoints ?? {},
+      cornerOvercuts: item.cornerOvercuts ?? {},
       /**
        * Where every tab sits (hand-placed and evenly spaced): its centre on the tool path of the
        * held contour, in drawing coordinates. Always included: small, and the drawing keeps
@@ -1548,6 +1562,7 @@ export class ArtworkService {
           lineDepthMm: item.lineDepths ?? {},
           partOrder: this.partOrder(item, modes),
           tabPoints: item.tabPoints ?? {},
+          cornerOvercuts: item.cornerOvercuts ?? {},
           startPoints: item.startPoints ?? {},
           leadPoints: item.leadPoints ?? {},
           copies: item.copies ?? [],

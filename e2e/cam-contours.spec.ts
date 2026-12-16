@@ -197,6 +197,44 @@ test('Island: the selected outer object becomes a pocket, the objects inside sta
   await expect(page.locator('[data-testid="cam-object"][data-selected]')).toHaveCount(2);
 });
 
+test('Corner overcut: a click on an inside corner adds it, a second click removes it', async ({
+  page,
+  request,
+}) => {
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+    spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+  });
+  const dxf = file(rect(0, 0, 60, 40));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Overcut', dxf })).status).toBe(
+    200,
+  );
+  await act(request, 'update_artwork', { allModes: 'cutout' });
+  const overcuts = async () =>
+    (await act(request, 'get_artwork')).json.cornerOvercuts as Record<string, [number, number][]>;
+
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(1, { timeout: 90_000 });
+  // Select the hole, then Overcut, as in Estlcam.
+  await page.getByTestId('cam-tool-select').click();
+  const line = await hover(page, 30, 0.3);
+  await page.mouse.click(line.x, line.y);
+  await expect(page.locator('[data-testid="cam-object"][data-selected]')).toHaveCount(1);
+  await page.getByTestId('cam-tool-overcut').click();
+  const near = await hover(page, 59, 39);
+  await page.mouse.click(near.x, near.y);
+  await expect.poll(overcuts).toEqual({ 0: [[60, 40]] });
+  await expect(page.getByTestId('cam-overcut')).toHaveCount(1);
+
+  await page.mouse.click(near.x, near.y);
+  await expect.poll(overcuts).toEqual({});
+  await expect(page.getByTestId('cam-overcut')).toHaveCount(0);
+});
+
 test('Text: the start point snaps like the zero point', async ({ page, request }) => {
   await act(request, 'set_workpiece', {
     widthMm: 200,

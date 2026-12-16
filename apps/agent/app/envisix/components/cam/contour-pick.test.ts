@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { contourAt, dissolvePlan, islandPlan, onLoop, type Pt } from './contour-pick';
+import {
+  contourAt,
+  dissolvePlan,
+  islandPlan,
+  onLoop,
+  overcutMark,
+  type Pt,
+} from './contour-pick';
 
 const rect = (x0: number, y0: number, x1: number, y1: number): Pt[] => [
   [x0, y0],
@@ -85,5 +92,25 @@ describe('onLoop (tab dot on the tool path)', () => {
   });
   it('lies inside for a negative offset', () => {
     expect(onLoop([5, 2], square, -1.5).at).toEqual([5, 1.5]);
+  });
+});
+
+describe('overcutMark (Freifräsen)', () => {
+  const r = 1.5;
+  const k = r / Math.SQRT2;
+  it('puts the tool inside a hole at its corner', () => {
+    const at = overcutMark([rect(0, 0, 10, 10)], 'cutout', [0, 0], r)!;
+    expect(at[0]).toBeCloseTo(k, 6);
+    expect(at[1]).toBeCloseTo(k, 6);
+  });
+  it('puts the tool outside a part at an inside corner of its outline', () => {
+    // An L shape: (10, 10) is an inside corner of the outline.
+    const l: Pt[] = [[0, 0], [20, 0], [20, 10], [10, 10], [10, 20], [0, 20], [0, 0]];
+    const at = overcutMark([l], 'part', [10, 10], r)!;
+    expect(at[0]).toBeCloseTo(10 + k, 6);
+    expect(at[1]).toBeCloseTo(10 + k, 6);
+  });
+  it('is null for a point that is no corner', () => {
+    expect(overcutMark([rect(0, 0, 10, 10)], 'cutout', [5, 5], r)).toBeNull();
   });
 });

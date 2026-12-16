@@ -31,7 +31,14 @@ import { TextPanel } from '@/envisix/components/cam/text-panel';
 import { TransformPanel, type TransformTool } from '@/envisix/components/cam/transform-panel';
 import { useArtwork } from '@/envisix/components/cam/use-artwork';
 import { useZeroPick } from '@/envisix/components/cam/use-zero-pick';
-import { DRILL_PICK_PX, contourAt, dissolvePlan, islandPlan } from '@/envisix/components/cam/contour-pick';
+import {
+  DRILL_PICK_PX,
+  OVERCUT_MODES,
+  contourAt,
+  dissolvePlan,
+  islandPlan,
+  overcutMark,
+} from '@/envisix/components/cam/contour-pick';
 import { circleOf } from '@/envisix/components/cam/zero-pick';
 import { mirrorLayout } from '@/envisix/components/cam/transform';
 import { ZeroControls } from '@/envisix/components/cam/zero-controls';
@@ -443,6 +450,40 @@ export function CamWorkbench() {
     );
   };
 
+  /**
+   * Corner overcut as in Estlcam: a click next to a corner of a part, hole or pocket adds an
+   * overcut there, a click on an existing one removes it. Only the selected objects count when
+   * some are selected.
+   */
+  const overcutAt = (at: Pt) => {
+    if (!data) return;
+    const reach = Math.max(3, groove * 2);
+    let best: { shape: number; corner: Pt; d: number } | null = null;
+    for (const s of data.shapes) {
+      if (!OVERCUT_MODES.includes(s.mode)) continue;
+      if (selection.size > 0 && !selection.has(s.index)) continue;
+      for (const loop of s.loops)
+        for (const corner of loop) {
+          const d = dist(corner, at);
+          if (d < reach && (!best || d < best.d)) best = { shape: s.index, corner, d };
+        }
+    }
+    if (!best) return;
+    const { shape, corner } = best;
+    const had = data.cornerOvercuts?.[shape] ?? [];
+    const without = had.filter((p) => dist(p, corner) > 1e-3);
+    void edit({ cornerOvercuts: { [shape]: without.length < had.length ? without : [...had, corner] } });
+  };
+  /** Where the tool reaches into each overcut corner (Estlcam draws the tool there). */
+  const overcutMarks = Object.entries(data?.cornerOvercuts ?? {}).flatMap(([k, corners]) => {
+    const shape = data?.shapes[Number(k)];
+    if (!shape) return [];
+    return corners.flatMap((c) => {
+      const at = overcutMark(shape.loops, shape.mode, c, groove / 2);
+      return at ? [{ shape: shape.index, corner: c, at }] : [];
+    });
+  });
+
   /** A click with Tabs, Start point or Zero point. */
   const placeAt = (x: number, y: number, right = false) => {
     if (!data) return;
@@ -460,6 +501,7 @@ export function CamWorkbench() {
       setLeadShape(null);
       return;
     }
+    if (activeId === 'overcut') return overcutAt([x, y]);
     const starting = activeId === 'start' || activeId === 'lead-in';
     const hit = data.shapes
       .filter(
@@ -924,6 +966,21 @@ export function CamWorkbench() {
                   pointerEvents="none"
                 />
               )}
+              {overcutMarks.map((m) => (
+                <circle
+                  key={`${m.shape}:${m.corner.join(',')}`}
+                  data-testid="cam-overcut"
+                  data-shape={m.shape}
+                  cx={m.at[0]}
+                  cy={m.at[1]}
+                  r={groove / 2}
+                  fill="oklch(0.6 0.2 25 / 0.35)"
+                  stroke="oklch(0.55 0.2 25)"
+                  strokeWidth={1}
+                  vectorEffect="non-scaling-stroke"
+                  pointerEvents="none"
+                />
+              ))}
               {!(drillPoint === 'drill-auto' && drillCircle) && drillPick.overlay}
               {panel === 'mirror' && mirrorAxes}
               {tilePreview && panel === 'tile' && (

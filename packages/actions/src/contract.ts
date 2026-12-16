@@ -801,6 +801,12 @@ export const ACTIONS = {
       tabPoints: z
         .record(z.string().min(1).max(8), z.array(z.tuple([z.number(), z.number()])).max(50))
         .optional(),
+      cornerOvercuts: z
+        .record(z.string().min(1).max(8), z.array(z.tuple([z.number(), z.number()])).max(200))
+        .optional()
+        .describe(
+          'Corner overcuts (Estlcam Freifräsen) per shape, {"<shape index>": [[x, y], ...]}: inside corners of the drawing in mm. At each one the tool runs into the corner along its bisector until its edge reaches the sharp corner, so a square counterpart fits into a hole or pocket. Works on parts, cut-outs, holes and pockets; outside corners are left alone. The list replaces the shape\'s corners; an empty list removes them.',
+        ),
       depthPerPassMm: z
         .number()
         .positive()

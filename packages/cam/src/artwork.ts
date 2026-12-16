@@ -696,6 +696,12 @@ export interface ArtworkCutOptions {
    * straight to the start of the shape's contour nearest to the point.
    */
   leadPoints?: Readonly<Record<number, readonly Pt[]>>;
+  /**
+   * Corner overcuts (Estlcam "Freifräsen"), by shape index: inside corners of the drawing in
+   * drawing coordinates. The tool runs into each corner along its bisector until its edge
+   * reaches the sharp corner, so a square counterpart fits.
+   */
+  cornerOvercuts?: Readonly<Record<number, readonly Pt[]>>;
 }
 
 /** The finishing allowance of a shape: its own, its source's (copies), or the job's. */
@@ -765,6 +771,46 @@ export function tabsFor(
  * Turns a closed loop so it starts at the point on it nearest to `at`, which may lie inside a
  * segment (Estlcam `Anfahroptimierung`). No change without a point.
  */
+/**
+ * A tool path loop with corner overcuts: at the vertex of the loop next to each drawing corner
+ * the tool goes out along the bisector until its edge touches the corner, and back. A vertex
+ * closer than the tool radius (an outside corner) or far away (a blunt corner or no corner of
+ * this loop) is left alone.
+ */
+export function overcutLoop(loop: Pt[], corners: readonly Pt[] | undefined, r: number): Pt[] {
+  if (!corners?.length || loop.length < 3) return loop;
+  const closes = loop.length > 1 && samePoint(loop[0]!, loop[loop.length - 1]!);
+  const ring = closes ? loop.slice(0, -1) : loop.slice();
+  const out = new Map<number, Pt>();
+  for (const c of corners) {
+    let best = -1;
+    let dist = Infinity;
+    ring.forEach((v, i) => {
+      const d = Math.hypot(v[0] - c[0], v[1] - c[1]);
+      if (d < dist) [best, dist] = [i, d];
+    });
+    // An inside corner of 30° or more puts the tool centre at r / sin(θ / 2) ≤ 3.9 r from it.
+    if (best < 0 || dist <= r * 1.001 || dist > r * 4) continue;
+    const v = ring[best]!;
+    const k = r / dist;
+    out.set(best, [c[0] + (v[0] - c[0]) * k, c[1] + (v[1] - c[1]) * k]);
+  }
+  if (!out.size) return loop;
+  const next: Pt[] = [];
+  ring.forEach((v, i) => {
+    next.push(v);
+    const t = out.get(i);
+    if (t) next.push(t, v);
+  });
+  // A loop that starts in an overcut corner ends there: the move out comes first.
+  if (closes) next.push(next[0]!);
+  return next;
+}
+
+function samePoint(a: Pt, b: Pt): boolean {
+  return Math.abs(a[0] - b[0]) < 1e-9 && Math.abs(a[1] - b[1]) < 1e-9;
+}
+
 export function startLoopAt(loop: Pt[], at: Pt | undefined): Pt[] {
   if (!at || loop.length < 4) return loop;
   return loopFrom(loop, arcPositionOf(loop, at));
@@ -958,11 +1004,17 @@ export function artworkToolpaths(
     );
     const step = Math.max(field.cell, (tool.diameterMm * options.stepoverPercent) / 100);
     const allowance = finishFor(region, options);
-    const finishWall = allowance > 0 ? (levelLoops(field, [r])[0] ?? []) : [];
+    const corners = options.cornerOvercuts?.[region.index];
+    const finishWall = (allowance > 0 ? (levelLoops(field, [r])[0] ?? []) : []).map((loop) =>
+      overcutLoop(loop, corners, r),
+    );
     const first = finishWall.length && r + allowance <= field.maxD ? r + allowance : r;
     const distances: number[] = [];
     for (let level = first; level <= field.maxD + 1e-9; level += step) distances.push(level);
     const levels = levelLoops(field, distances);
+    // The wall pass at size runs into the overcut corners.
+    if (first === r && levels[0])
+      levels[0] = levels[0].map((loop) => overcutLoop(loop, corners, r));
     if (!levels.length) {
       diagnostics.push({
         severity: 'warning',
@@ -1498,7 +1550,7 @@ function cutOut(
     releases = holds,
     finishing = false,
   ) => {
-    const loop = startLoopAt(raw, start);
+    const loop = overcutLoop(startLoopAt(raw, start), options.cornerOvercuts?.[region.index], r);
     paths.push({
       cutSide,
       points: loop,

@@ -167,6 +167,8 @@ export interface Artwork {
     { dxMm: number; dyMm: number; rotateDeg: number; mirror?: boolean; scale?: number }
   >;
   tabPoints: Record<string, [number, number][]>;
+  /** Corner overcuts by shape: inside corners in drawing coordinates (Estlcam Freifräsen). */
+  cornerOvercuts?: Record<string, [number, number][]>;
   /** Every tab (hand-placed and evenly spaced): centre on the tool path, drawing coordinates. */
   /** `path`: the bridge the tab keeps along the tool path, as long as the tab. */
   tabMarks?: { region: number; x: number; y: number; path?: [number, number][] }[];

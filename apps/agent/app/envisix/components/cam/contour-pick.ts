@@ -165,3 +165,39 @@ export function onLoop(p: Pt, loop: readonly Pt[], offset: number): { at: Pt; di
   }
   return best;
 }
+
+/** Operations that take corner overcuts (Estlcam Freifräsen). */
+export const OVERCUT_MODES: readonly string[] = ['part', 'part-open', 'cutout', 'pocket'];
+
+/**
+ * Where the tool centre reaches into an overcut corner: on the corner's bisector, one tool
+ * radius `r` from it, on the side the tool cuts (outside the outer loop of a part, inside a
+ * hole, a cut-out or a pocket). Null when `corner` is no corner of the loops.
+ */
+export function overcutMark(
+  loops: readonly (readonly Pt[])[],
+  mode: string,
+  corner: Pt,
+  r: number,
+): Pt | null {
+  const d = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  for (const [l, loop] of loops.entries()) {
+    const closes = loop.length > 1 && d(loop[0]!, loop[loop.length - 1]!) < 1e-9;
+    const ring = closes ? loop.slice(0, -1) : loop;
+    const i = ring.findIndex((p) => d(p, corner) < 1e-3);
+    if (i < 0 || ring.length < 3) continue;
+    const a = ring[(i + ring.length - 1) % ring.length]!;
+    const b = ring[(i + 1) % ring.length]!;
+    const bx = (a[0] - corner[0]) / (d(a, corner) || 1) + (b[0] - corner[0]) / (d(b, corner) || 1);
+    const by = (a[1] - corner[1]) / (d(a, corner) || 1) + (b[1] - corner[1]) / (d(b, corner) || 1);
+    const len = Math.hypot(bx, by);
+    if (len < 1e-9) return null;
+    let ux = bx / len;
+    let uy = by / len;
+    const toolInside = l > 0 || (mode !== 'part' && mode !== 'part-open');
+    const probe: Pt = [corner[0] + ux * 1e-3, corner[1] + uy * 1e-3];
+    if (inside(probe, ring) !== toolInside) [ux, uy] = [-ux, -uy];
+    return [corner[0] + ux * r, corner[1] + uy * r];
+  }
+  return null;
+}

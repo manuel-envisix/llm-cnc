@@ -62,6 +62,15 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | Island on an existing pocket breaks it back into its objects: they get their operation from before and stay selected | the same while the page is open; after a reload the objects become holes | same | `e2e/cam-contours.spec.ts`, `contour-pick.test.ts` |
 | An engraving keeps Tabs and Overcut; Start point, Lead in, Pocket and Island are greyed out | Start point, Lead in, Pocket and Island are greyed out; tabs are for parts and cut-outs only | differs: no tabs on engravings | `e2e/cam-contours.spec.ts` |
 
+## Path edits: Corner overcut
+
+| Behaviour in Estlcam | Envisix | Status | Test |
+|---|---|---|---|
+| With an object selected, Overcut takes clicks on its corners; a click on an overcut corner removes it | the same; without a selection every part, hole and pocket counts | same | `e2e/cam-contours.spec.ts` |
+| The tool runs into the corner along the bisector until its edge reaches the sharp corner (a dog bone), drawn as a red bump past the corner | the same, drawn as the tool circle at that point | same | `estlcam-parity.test.ts`, `contour-pick.test.ts` |
+| Works on holes, pockets and the inside corners of parts | the same; outside corners are left alone | same | `estlcam-parity.test.ts` |
+| Automatic → Add corner overcuts places them on many objects by corner angle | not done | differs | – |
+
 ## Text
 
 | Behaviour in Estlcam | Envisix | Status | Test |

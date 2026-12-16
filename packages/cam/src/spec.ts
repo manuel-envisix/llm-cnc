@@ -198,6 +198,10 @@ export const OperationSchema = z.discriminatedUnion('type', [
     leadPoints: z.record(z.string(), z.array(z.tuple([z.number(), z.number()])).max(1)).default({}),
     /** Tab centres placed by hand, by shape index: points in drawing coordinates (mm, Y up). */
     tabPoints: z.record(z.string(), z.array(z.tuple([z.number(), z.number()])).max(50)).default({}),
+    /** Corner overcuts (Estlcam Freifräsen), by shape index: inside corners in drawing coordinates. */
+    cornerOvercuts: z
+      .record(z.string(), z.array(z.tuple([z.number(), z.number()])).max(200))
+      .default({}),
     stepoverPercent: z.number().min(1).max(95).default(40),
     /** Tabs on part and cut-out contours (cutting through needs a spoilboard on the stock). */
     tabs: z

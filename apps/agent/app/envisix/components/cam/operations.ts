@@ -588,10 +588,9 @@ export const PALETTE: readonly PaletteTool[] = [
     id: 'overcut',
     label: 'Corner overcut',
     estlcam: 'Freifräsen',
-    hint: 'Mill inside corners free so square parts fit.',
+    hint: 'Click inside corners of holes, pockets and parts: the tool runs into the corner until it is sharp, so square counterparts fit. Click a corner again to remove it.',
     icon: Triangle,
     kind: 'place',
-    status: 'planned',
   }),
   path({
     id: 'pocket',

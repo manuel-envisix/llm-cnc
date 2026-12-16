@@ -367,6 +367,9 @@ function operationPaths(
         tabPoints: Object.fromEntries(
           Object.entries(op.tabPoints).map(([k, v]) => [Number(k), v as Point2[]]),
         ),
+        cornerOvercuts: Object.fromEntries(
+          Object.entries(op.cornerOvercuts).map(([k, v]) => [Number(k), v as Point2[]]),
+        ),
         regionStartDepthMm: Object.fromEntries(
           Object.entries(op.regionStartDepthMm).map(([k, v]) => [Number(k), v]),
         ),

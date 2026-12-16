@@ -10,6 +10,7 @@ interface Snapshot {
   modes: Mode[];
   settings: Record<string, ShapeSettings>;
   tabPoints: Record<string, [number, number][]>;
+  overcuts: Record<string, [number, number][]>;
   copies: AddedShape[];
   layout: Artwork['layout'];
   drawnLines: [number, number][][];
@@ -94,6 +95,7 @@ export function useArtwork() {
       modes: a.shapes.map((s) => s.mode),
       settings: structuredClone(a.shapeSettings ?? {}),
       tabPoints: structuredClone(a.tabPoints ?? {}),
+      overcuts: structuredClone(a.cornerOvercuts ?? {}),
       copies: [...a.copies],
       layout: structuredClone(a.layout ?? {}),
       drawnLines: structuredClone(a.drawnLines ?? []),
@@ -133,11 +135,16 @@ export function useArtwork() {
       }
       const keys = new Set([...Object.keys(data.shapeSettings ?? {}), ...Object.keys(target.settings)]);
       const tabKeys = new Set([...Object.keys(data.tabPoints ?? {}), ...Object.keys(target.tabPoints)]);
+      const cornerKeys = new Set([
+        ...Object.keys(data.cornerOvercuts ?? {}),
+        ...Object.keys(target.overcuts),
+      ]);
       // Tabs merge on the server: clear every touched object first, then restore the snapshot.
       await update({
         modes: Object.fromEntries(target.modes.map((m, i) => [String(i), m])),
         shapeSettings: Object.fromEntries([...keys].map((k) => [k, { depthMm: null, tabs: null }])),
         tabPoints: Object.fromEntries([...tabKeys].map((k) => [k, target.tabPoints[k] ?? []])),
+        cornerOvercuts: Object.fromEntries([...cornerKeys].map((k) => [k, target.overcuts[k] ?? []])),
       });
       const settings = Object.fromEntries(
         Object.entries(target.settings).map(([k, v]) => [
