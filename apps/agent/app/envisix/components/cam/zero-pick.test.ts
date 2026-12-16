@@ -35,6 +35,19 @@ const slot = (): Pt[] => {
 };
 
 describe('zero point picking (Estlcam point functions)', () => {
+  it('marks the first corner of a loop that ends on it twice (as the server sends loops)', () => {
+    const square: Pt[] = [
+      [30, 30],
+      [50, 30],
+      [50, 50],
+      [30, 50],
+      [30, 30],
+      [30, 30],
+    ];
+    expect(distinctivePoints([square])).toContainEqual([30, 30]);
+    expect(distinctivePoints([square])).toHaveLength(4);
+  });
+
   it('marks circle centres, corners and line-to-arc joints, not points along arcs', () => {
     expect(circleOf(ring(5, 5, 3))?.centre[0]).toBeCloseTo(5);
     // Uneven spacing, as DXF circles come: many points on one side.

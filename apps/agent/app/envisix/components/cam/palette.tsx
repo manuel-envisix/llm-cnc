@@ -104,7 +104,7 @@ export function Palette({
   const first = flyout(mainId, 1);
   // While Stamp or Ref is active its point column takes the place of the selection filters
   // (Estlcam).
-  const owner = (['stamp', 'ref'] as const).find(
+  const owner = (['stamp', 'ref', 'tile'] as const).find(
     (id) => activeId === id || activeId.startsWith(`${id}-`),
   );
   const second = flyout(mainId, 2).filter((t) => t.pointsOf === owner);

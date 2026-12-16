@@ -36,7 +36,9 @@ import { circleOf } from '@/envisix/components/cam/zero-pick';
 import { mirrorLayout } from '@/envisix/components/cam/transform';
 import { ZeroControls } from '@/envisix/components/cam/zero-controls';
 import {
+  cellPoint,
   dragTurnDeg,
+  type TileCell,
   movedLayout,
   snapDrag,
   snapPointsOf,
@@ -80,7 +82,9 @@ export function CamWorkbench() {
   const [jobOpen, setJobOpen] = useState(false);
   const [textAt, setTextAt] = useState<[number, number] | null>(null);
   /** Tile panel: moves of the copies, drawn in blue until they are made (Estlcam). */
-  const [tilePreview, setTilePreview] = useState<[number, number][] | null>(null);
+  const [tilePreview, setTilePreview] = useState<TileCell[] | null>(null);
+  // Tile in a circle: the centre picked with the point column next to Tile.
+  const [tileCentre, setTileCentre] = useState<Pt | null>(null);
   const [grid, setGrid] = useState(0);
   /** The selection being dragged with Move open (Estlcam Schieben): move so far and snap target. */
   const [drag, setDrag] = useState<{ delta: Pt; at: Pt | null; turnDeg?: number } | null>(null);
@@ -97,6 +101,13 @@ export function CamWorkbench() {
   // Ref (Estlcam): the point turning, flipping and stamping go about; null = selection centre.
   const [refAt, setRefAt] = useState<Pt | null>(null);
   useEffect(() => setRefAt(null), [data?.artworkId]);
+  const tilePick = useZeroPick({
+    data,
+    activeId,
+    gridMm: grid,
+    base: 'tile',
+    onSet: (at) => setTileCentre(at),
+  });
   const refPick = useZeroPick({
     data,
     activeId,
@@ -425,6 +436,7 @@ export function CamWorkbench() {
     if (!right && selection.size > 0 && stampPick.click(x, y)) return;
     if (!right && drillPick.click(x, y)) return;
     if (!right && refPick.click(x, y)) return;
+    if (!right && tilePick.click(x, y)) return;
     if (draw.point(x, y, right)) return;
     if (right) return;
     if (textPick.click(x, y)) return;
@@ -508,6 +520,7 @@ export function CamWorkbench() {
     if (stampPick.mode) stampPick.reset();
     if (drillPick.mode) drillPick.reset();
     if (refPick.mode) refPick.reset();
+    if (tilePick.mode) tilePick.reset();
     if (activeId !== 'select') {
       setActiveId('select');
       setMainId('select');
@@ -860,6 +873,7 @@ export function CamWorkbench() {
             stampPick.cursor(at, mmPerPx);
             drillPick.cursor(at, mmPerPx);
             refPick.cursor(at, mmPerPx);
+            tilePick.cursor(at, mmPerPx);
             if (activeId === 'drill-plain' && drillPoint === 'drill-auto') {
               const near =
                 !!at &&
@@ -876,6 +890,17 @@ export function CamWorkbench() {
               {textPick.overlay}
               {stampPick.overlay}
               {refPick.overlay}
+              {tilePick.overlay}
+              {tileCentre && panel === 'tile' && (
+                <path
+                  data-testid="cam-tile-centre"
+                  d={`M${tileCentre[0] - refMark},${tileCentre[1]}h${2 * refMark}M${tileCentre[0]},${tileCentre[1] - refMark}v${2 * refMark}`}
+                  stroke="oklch(0.6 0.15 255)"
+                  strokeWidth={2}
+                  vectorEffect="non-scaling-stroke"
+                  pointerEvents="none"
+                />
+              )}
               {refAt && (
                 <path
                   data-testid="cam-ref"
@@ -890,14 +915,14 @@ export function CamWorkbench() {
               {panel === 'mirror' && mirrorAxes}
               {tilePreview && panel === 'tile' && (
                 <g data-testid="cam-tile-preview" pointerEvents="none">
-                  {tilePreview.flatMap(([dx, dy], c) =>
+                  {tilePreview.flatMap((cell, c) =>
                     data.shapes
                       .filter((sh) => selection.has(sh.index))
                       .map((sh) => (
                         <path
                           key={`${c}-${sh.index}`}
                           d={sh.loops
-                            .map((l) => `M${l.map(([x, y]) => `${x + dx},${y + dy}`).join('L')}Z`)
+                            .map((l) => `M${l.map((q) => cellPoint(q, cell).join(',')).join('L')}Z`)
                             .join('')}
                           fill="none"
                           stroke="oklch(0.6 0.15 255)"
@@ -1095,6 +1120,12 @@ export function CamWorkbench() {
               groove={groove}
               onPreview={setTilePreview}
               refAt={refAt}
+              circleCentre={tileCentre}
+              onCircleMode={(on) => {
+                setTileCentre(null);
+                if (on) setActiveId('tile-auto');
+                else setActiveId((cur) => (cur.startsWith('tile-') ? 'select-plain' : cur));
+              }}
             />
           )}
           {selected.length > 0 ? (

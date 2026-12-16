@@ -112,6 +112,9 @@ export type PaletteId =
   | 'ref-auto'
   | 'ref-intersect'
   | 'ref-circle'
+  | 'tile-auto'
+  | 'tile-intersect'
+  | 'tile-circle'
   // path edits (selection panel)
   | 'tabs'
   | 'start'
@@ -142,7 +145,7 @@ export interface PaletteTool {
   /** For `assign`, `trace` and `apply` tools: the operation the contours get. */
   mode?: Mode;
   /** A point function shown next to the Select flyout only while this tool is active. */
-  pointsOf?: 'stamp' | 'ref';
+  pointsOf?: 'stamp' | 'ref' | 'tile';
   /** `planned` tools are listed in place but disabled until they are built. */
   status: 'ready' | 'planned';
 }
@@ -454,6 +457,37 @@ export const PALETTE: readonly PaletteTool[] = [
     kind: 'stamp',
     column: 2,
     pointsOf: 'stamp',
+  }),
+  // Tile in a circle: its centre is picked like the zero point (Estlcam).
+  fly('select', {
+    id: 'tile-auto',
+    label: 'Automatic',
+    estlcam: 'Automatisch',
+    hint: 'Click the centre of the circle: it snaps to corners, line ends, circle centres and the grid; hold Ctrl to place it freely.',
+    icon: Magnet,
+    kind: 'place',
+    column: 2,
+    pointsOf: 'tile',
+  }),
+  fly('select', {
+    id: 'tile-intersect',
+    label: 'Crossing',
+    estlcam: 'Schnittpunkt von 2 Linien',
+    hint: 'Click two straight lines: the circle goes round the point where they cross.',
+    icon: X,
+    kind: 'place',
+    column: 2,
+    pointsOf: 'tile',
+  }),
+  fly('select', {
+    id: 'tile-circle',
+    label: 'Circle centre',
+    estlcam: 'Kreismittelpunkt',
+    hint: 'Click three points along a circle: the copies go round its centre.',
+    icon: CircleDot,
+    kind: 'place',
+    column: 2,
+    pointsOf: 'tile',
   }),
   // Ref: the point is picked like the zero point (Estlcam).
   fly('select', {

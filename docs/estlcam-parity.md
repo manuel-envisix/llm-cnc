@@ -85,7 +85,8 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 |---|---|---|---|
 | Count and spacing to the right and upwards; the spacing starts at the drawing plus a tool diameter on each side plus 1 mm (33 mm became 40 mm with a 3 mm tool) | the same | same | `e2e/cam-contours.spec.ts`, `transform.test.ts` |
 | The copies show in blue before OK | the same | same | `e2e/cam-contours.spec.ts` |
-| A circular tile mode, "Machine one by one" and "Group" | grid only | differs | – |
+| Circle mode: the centre is picked with the point column; count, angle (clockwise) and Distribute (evenly round the circle); the copies turn with the circle and show in blue first | the same | same | `e2e/cam-contours.spec.ts`, `transform.test.ts` |
+| "Machine one by one" and "Group" (on by default) | not there: Envisix has no groups and cuts copies like other objects | differs | – |
 
 ## Select flyout: Move and Stamp
 

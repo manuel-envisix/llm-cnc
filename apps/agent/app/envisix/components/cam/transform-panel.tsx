@@ -6,8 +6,11 @@ import { NumberField } from '@/envisix/components/cam/number-field';
 import {
   mirrorLayout,
   scaleLayout,
+  circleCells,
+  circleCopies,
   tileCells,
   tileCopies,
+  type TileCell,
   tilePitch,
   selectionSize,
   MAX_COPIES,
@@ -36,6 +39,8 @@ export function TransformPanel({
   groove = 0,
   onPreview,
   refAt = null,
+  circleCentre = null,
+  onCircleMode,
 }: {
   tool: TransformTool;
   data: Artwork;
@@ -48,10 +53,23 @@ export function TransformPanel({
   /** Tool diameter in mm: Tile spaces copies by the width of their toolpaths (Estlcam). */
   groove?: number;
   /** Tile: the moves of the copies while the panel is open, drawn as a preview; null = none. */
-  onPreview?(cells: Pt[] | null): void;
+  onPreview?(cells: TileCell[] | null): void;
   /** The reference point set with Ref; flipping goes about it instead of the centre. */
   refAt?: Pt | null;
+  /** Tile in a circle: the centre picked on the drawing (Estlcam's point column), null = none yet. */
+  circleCentre?: Pt | null;
+  /** Tile switched between grid and circle: the page shows the point column for the centre. */
+  onCircleMode?(on: boolean): void;
 }) {
+  const [circle, setCircle] = useState(false);
+  const [count, setCount] = useState(2);
+  const [stepDeg, setStepDeg] = useState(90);
+  const [distribute, setDistribute] = useState(false);
+  const angle = distribute ? Math.round((360 / Math.max(count, 1)) * 100) / 100 : stepDeg;
+  const setMode = (on: boolean) => {
+    setCircle(on);
+    onCircleMode?.(on);
+  };
   const [columns, setColumns] = useState(2);
   const [rows, setRows] = useState(1);
   /** Spacing between copies in X and Y; null = the width of the toolpaths (Estlcam). */
@@ -65,14 +83,34 @@ export function TransformPanel({
   const stepY = pitch[1] ?? auto[1];
   const tile = none
     ? null
-    : tileCopies(shapes, data.layout, data.copies, data.shapes.length, columns, rows, stepX, stepY);
-  const preview = tool === 'tile' && !none ? tileCells(columns, rows, stepX, stepY) : null;
+    : circle
+      ? circleCentre &&
+        circleCopies(shapes, data.layout, data.copies, data.shapes.length, count, angle, circleCentre)
+      : tileCopies(shapes, data.layout, data.copies, data.shapes.length, columns, rows, stepX, stepY);
+  const preview: TileCell[] | null =
+    tool !== 'tile' || none
+      ? null
+      : circle
+        ? circleCentre
+          ? circleCells(count, angle, circleCentre).slice(1)
+          : null
+        : tileCells(columns, rows, stepX, stepY).map((move) => ({
+            move,
+            turnDeg: 0,
+            about: [0, 0] as Pt,
+          }));
   const previewKey = JSON.stringify(preview);
   useEffect(() => {
     onPreview?.(preview);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewKey]);
-  useEffect(() => () => onPreview?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(
+    () => () => {
+      onPreview?.(null);
+      onCircleMode?.(false);
+    },
+    [], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   const wait = busy || loading;
   const size: [number, number] = none ? [0, 0] : selectionSize(shapes);
@@ -142,6 +180,85 @@ export function TransformPanel({
         </div>
       )}
       {tool === 'tile' && (
+        <div className="mb-1.5 flex gap-1" role="radiogroup" aria-label="Tile mode">
+          {(
+            [
+              [false, 'Grid'],
+              [true, 'Circle'],
+            ] as const
+          ).map(([on, label]) => (
+            <Button
+              key={label}
+              size="sm"
+              variant={circle === on ? 'secondary' : 'outline'}
+              role="radio"
+              aria-checked={circle === on}
+              className="h-6"
+              onClick={() => setMode(on)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+      )}
+      {tool === 'tile' && circle && (
+        <div className="flex flex-wrap items-center gap-2">
+          {!circleCentre && (
+            <p className="w-full text-muted-foreground">
+              Click the centre on the drawing (point functions next to Tile).
+            </p>
+          )}
+          <span className="text-muted-foreground">Count</span>
+          <NumberField
+            aria-label="Count in the circle"
+            title="Places around the centre, the selection included."
+            value={count}
+            integer
+            min={1}
+            onCommit={(v) => setCount(Math.max(1, Math.round(v ?? 1)))}
+            className="h-6 w-12 bg-white"
+          />
+          <span className="text-muted-foreground">every</span>
+          <NumberField
+            aria-label="Angle between copies (degrees)"
+            title="Clockwise, as in Estlcam."
+            value={angle}
+            min={-360}
+            disabled={distribute}
+            onCommit={(v) => v && setStepDeg(v)}
+            className="h-6 w-16 bg-white"
+          />
+          <span className="text-muted-foreground">°</span>
+          <label className="flex items-center gap-1" title="Spread the copies evenly around the whole circle.">
+            <input
+              type="checkbox"
+              checked={distribute}
+              onChange={(e) => setDistribute(e.target.checked)}
+            />
+            Distribute
+          </label>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={wait || !tile}
+            title={
+              !circleCentre
+                ? 'Pick the centre first.'
+                : !none && !tile
+                  ? `At most ${MAX_COPIES} added objects per drawing.`
+                  : 'Copies the selection around the centre.'
+            }
+            onClick={async () => {
+              if (!tile) return;
+              await onChange({ copies: tile.copies, layout: tile.layout });
+              onSelect([...selection, ...tile.added]);
+            }}
+          >
+            Tile
+          </Button>
+        </div>
+      )}
+      {tool === 'tile' && !circle && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-muted-foreground" title="Copies to the right">
             → X

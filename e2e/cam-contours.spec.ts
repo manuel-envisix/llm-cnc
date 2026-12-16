@@ -478,3 +478,46 @@ test('Ref: flipping goes about the picked reference point until another is set',
   await page.mouse.click(axis.x, axis.y);
   await expect.poll(layout).toMatchObject({ dxMm: 60, mirror: true });
 });
+
+test('Tile in a circle: centre picked on the drawing, copies spread around it', async ({
+  page,
+  request,
+}) => {
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+    spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+  });
+  const dxf = file(rect(0, 0, 20, 20), rect(30, 30, 50, 50));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Ring', dxf })).status).toBe(200);
+  await act(request, 'update_artwork', { allModes: 'part' });
+
+  // A wide window: at 1280 × 720 the panels cover the drawing.
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(2, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-select').click();
+  const edge = await hover(page, 10, 0.3);
+  await page.mouse.click(edge.x, edge.y);
+  await page.getByTestId('cam-tool-tile').click();
+  const panel = page.getByRole('region', { name: 'Tile (Kacheln)' });
+  await panel.getByRole('radio', { name: 'Circle' }).click();
+  await expect(page.getByTestId('cam-tool-tile-intersect')).toBeVisible();
+  // The centre: the lower left corner of the other square, snapped with Automatic.
+  const centre = await hover(page, 30.15, 30.15);
+  await page.mouse.click(centre.x, centre.y);
+  await expect(page.getByTestId('cam-tile-centre')).toBeVisible();
+  await panel.getByLabel('Count in the circle').fill('4');
+  await panel.getByLabel('Count in the circle').press('Enter');
+  await panel.getByLabel('Distribute').check();
+  await expect(panel.getByLabel('Angle between copies (degrees)')).toHaveValue('90');
+  await expect(page.getByTestId('cam-tile-preview').locator('path')).toHaveCount(3);
+  await panel.getByRole('button', { name: 'Tile', exact: true }).click();
+  await expect(page.getByTestId('cam-object')).toHaveCount(5);
+  // The first copy: 90° clockwise about (30, 30), so the centre (10, 10) goes to (10, 50).
+  await expect
+    .poll(async () => (await act(request, 'get_artwork')).json.layout?.['2'])
+    .toMatchObject({ dxMm: 0, dyMm: 40, rotateDeg: -90 });
+});

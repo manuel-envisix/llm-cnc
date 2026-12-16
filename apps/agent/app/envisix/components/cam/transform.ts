@@ -296,3 +296,61 @@ export function dragTurnDeg(c: Pt, corner: Pt, delta: Pt, stepDeg = 0): number {
   const deg = normDeg(((a1 - a0) * 180) / Math.PI);
   return stepDeg > 0 ? normDeg(Math.round(deg / stepDeg) * stepDeg) : deg;
 }
+
+/** One cell of a Tile preview: turned by `turnDeg` about `about`, then moved by `move`. */
+export interface TileCell {
+  move: Pt;
+  turnDeg: number;
+  about: Pt;
+}
+
+/** Where a drawing point of the selection lands in a Tile cell. */
+export function cellPoint(q: Pt, c: TileCell): Pt {
+  const a = (c.turnDeg * Math.PI) / 180;
+  const u = q[0] - c.about[0];
+  const v = q[1] - c.about[1];
+  return [
+    c.about[0] + u * Math.cos(a) - v * Math.sin(a) + c.move[0],
+    c.about[1] + u * Math.sin(a) + v * Math.cos(a) + c.move[1],
+  ];
+}
+
+/**
+ * Tile in a circle (Estlcam): `count` places around `centre` (the selection is the first),
+ * each `stepDeg` further clockwise, the copies turned with it.
+ */
+export function circleCells(count: number, stepDeg: number, centre: Pt): TileCell[] {
+  return Array.from({ length: Math.max(0, count) }, (_, k) => ({
+    move: [0, 0] as Pt,
+    turnDeg: normDeg(-k * stepDeg),
+    about: centre,
+  }));
+}
+
+/** The copies of a circular Tile, as `tileCopies` gives them for the grid. */
+export function circleCopies(
+  shapes: readonly Placed[],
+  layout: Readonly<Record<string, Placement>>,
+  copies: readonly AddedShape[],
+  shapeCount: number,
+  count: number,
+  stepDeg: number,
+  centre: Pt,
+): { copies: AddedShape[]; layout: Record<string, Placement>; added: number[] } | null {
+  const cells = count - 1;
+  if (cells <= 0 || copies.length + cells * shapes.length > MAX_COPIES) return null;
+  const originals = shapeCount - copies.length;
+  const nextCopies = [...copies];
+  const nextLayout: Record<string, Placement> = {};
+  const added: number[] = [];
+  for (const cell of circleCells(count, stepDeg, centre).slice(1)) {
+    for (const s of shapes) {
+      const index = shapeCount + nextCopies.length - copies.length;
+      nextCopies.push(s.index >= originals ? copies[s.index - originals]! : s.index);
+      const p = layout[String(s.index)] ?? NEUTRAL;
+      nextLayout[String(index)] = stampPlacement(s, p, centre, centre, cell.turnDeg, false);
+      added.push(index);
+    }
+  }
+  return { copies: nextCopies, layout: nextLayout, added };
+}

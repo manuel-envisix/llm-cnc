@@ -9,6 +9,7 @@ import {
   tileCopies,
   tilePitch,
   turnLayout,
+  circleCopies,
   dragTurnDeg,
   type Placed,
   type Placement,
@@ -112,6 +113,19 @@ describe('transforms of the selection', () => {
     expect(dragTurnDeg([0, 0], [10, 0], [0, 10])).toBeCloseTo(45, 6);
     expect(dragTurnDeg([0, 0], [10, 0], [0, 2], 15)).toBe(15);
     expect(dragTurnDeg([0, 0], [10, 0], [0, -1], 15)).toBe(0);
+  });
+
+  it('tiles in a circle: each copy a step further clockwise about the centre', () => {
+    const p: Placement = { dxMm: 0, dyMm: 0, rotateDeg: 0 };
+    const s = placed(p);
+    const c: Pt = [15, 25];
+    const out = circleCopies([s], { '0': p }, [], 1, 4, 90, c)!;
+    expect(out.copies).toEqual([0, 0, 0]);
+    expect(out.added).toEqual([1, 2, 3]);
+    // Clockwise by 90°: (x, y) → (y, −x) relative to the centre.
+    const q = apply(tip, pivot, p);
+    close(apply(tip, pivot, out.layout['1']!), [c[0] + (q[1] - c[1]), c[1] - (q[0] - c[0])]);
+    expect(Math.abs(out.layout['2']!.rotateDeg)).toBe(180);
   });
 
   it('tiles the selection in columns and rows', () => {

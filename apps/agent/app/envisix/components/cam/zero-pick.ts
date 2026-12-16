@@ -38,8 +38,11 @@ export function circleOf(loop: readonly Pt[]): { centre: Pt; radius: number } | 
 
 /** The loop without its closing point. */
 function closedPoints(loop: readonly Pt[]): Pt[] {
-  const n = loop.length;
-  return n > 1 && dist(loop[0]!, loop[n - 1]!) < 1e-6 ? loop.slice(0, -1) : [...loop];
+  // Without repeated points: loops can end on their first point more than once.
+  const out: Pt[] = [];
+  for (const p of loop) if (!out.length || dist(out[out.length - 1]!, p) >= 1e-6) out.push(p);
+  while (out.length > 1 && dist(out[0]!, out[out.length - 1]!) < 1e-6) out.pop();
+  return out;
 }
 
 /**
