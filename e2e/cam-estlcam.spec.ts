@@ -406,3 +406,27 @@ test('Lock: a locked object is pale and not selected; Unlock all frees it', asyn
   await page.getByRole('button', { name: 'Unlock all' }).click();
   await expect(objects.nth(0)).not.toHaveAttribute('data-locked', 'true');
 });
+
+test('Toolpath to drawing: the part path becomes a drawn contour', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+    spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+  });
+  const dxf = file(square('A', 0, 30));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Trace', dxf })).status).toBe(200);
+  expect((await act(request, 'update_artwork', { modes: { '0': 'part' } })).status).toBe(200);
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/cam');
+  const objects = page.getByTestId('cam-object');
+  await expect(objects).toHaveCount(1, { timeout: 90_000 });
+  await objects.first().click();
+  await page.getByRole('button', { name: 'Toolpath to drawing' }).click();
+  await expect(objects).toHaveCount(2);
+  const modes = async () =>
+    ((await act(request, 'get_artwork')).json.shapes as { mode: string }[]).map((s) => s.mode);
+  await expect.poll(modes).toEqual(['skip', 'skip']);
+});

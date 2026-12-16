@@ -91,3 +91,42 @@ describe('Lock and Unlock all (Estlcam Sperren)', () => {
     expect((back.json.openLines as { locked: boolean }[])[0]!.locked).toBe(false);
   });
 });
+
+describe('Toolpath to drawing (Estlcam)', () => {
+  it('turns the contour paths into drawn contours without operation', async () => {
+    const h = harness();
+    const agent = { as: 'agent' as const };
+    await h.act('set_workpiece', {
+      widthMm: 200,
+      depthMm: 150,
+      thicknessMm: 9,
+      material: 'MDF',
+      spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+    });
+    await h.act('stage_engraving_artwork', { name: 'Offset', dxf: DXF }, agent);
+    const set = await h.act(
+      'update_artwork',
+      { modes: { '0': 'part', '1': 'pocket' }, depthMm: 1 },
+      agent,
+    );
+    expect(set.status, JSON.stringify(set.json)).toBe(200);
+    const done = await h.act('update_artwork', { toolpathToDrawing: [0, 1] }, agent);
+    expect(done.status, JSON.stringify(done.json)).toBe(200);
+    const art = await h.act('get_artwork', { includeGeometry: true }, agent);
+    const shapes = art.json.shapes as { mode: string; bounds: number[] }[];
+    expect(shapes).toHaveLength(4);
+    expect(shapes.map((s) => s.mode)).toEqual(['skip', 'skip', 'skip', 'skip']);
+    const width = (s: { bounds: number[] }) => s.bounds[2]! - s.bounds[0]!;
+    // The part path lies outside the 20 mm square, the pocket wall inside, both by the radius.
+    const grown = width(shapes[2]!) - 20;
+    const shrunk = 20 - width(shapes[3]!);
+    expect(grown).toBeGreaterThan(1);
+    expect(grown).toBeCloseTo(shrunk, 2);
+
+    // A drill has no contour path.
+    await h.act('update_artwork', { modes: { '2': 'drill' } }, agent);
+    const refused = await h.act('update_artwork', { toolpathToDrawing: [2] }, agent);
+    expect(refused.status).toBe(400);
+    expect(JSON.stringify(refused.json)).toContain('TOOLPATH_NONE');
+  });
+});

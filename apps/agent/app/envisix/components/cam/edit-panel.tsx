@@ -6,6 +6,7 @@ import {
   Lightbulb,
   Lock,
   LockOpen,
+  PenLine,
   Redo2,
   Square,
   Undo2,
@@ -78,6 +79,8 @@ export function EditPanel({
   onLock,
   canUnlock,
   onUnlockAll,
+  canTrace,
+  onTrace,
   onUndo,
   onRedo,
 }: {
@@ -102,6 +105,9 @@ export function EditPanel({
   onLock(): void;
   canUnlock: boolean;
   onUnlockAll(): void;
+  /** Toolpath to drawing: needs selected objects with an operation. */
+  canTrace: boolean;
+  onTrace(): void;
   onUndo(): void;
   onRedo(): void;
 }) {
@@ -185,6 +191,13 @@ export function EditPanel({
           hint="Unlock every locked object and line (Alle entsperren)."
           disabled={busy || !canUnlock}
           onClick={onUnlockAll}
+        />
+        <Command
+          icon={PenLine}
+          label="Toolpath to drawing"
+          hint="The contour toolpaths of the selected objects become drawn contours without an operation, and the objects are switched off (Werkzeugbahn zu Zeichnung). For an outline at a set distance, use a tool twice as wide as the distance."
+          disabled={busy || !canTrace}
+          onClick={onTrace}
         />
         <Command
           icon={Lightbulb}

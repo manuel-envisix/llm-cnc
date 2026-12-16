@@ -11,6 +11,7 @@ import {
   type ThreadKind,
   autoTabPoints,
   addedRegion,
+  toolpathContours,
   layoutGeometry,
   type AddedShape,
   type ArtworkText,
@@ -247,6 +248,7 @@ export function artworkTool(tool: ToolRecord): ArtworkTool {
 
 const isVbit = (tool: ArtworkTool) => tool.type === 'v-bit' && Boolean(tool.angleDeg);
 const r2 = (v: number) => Math.round(v * 100) / 100;
+const r3 = (v: number) => Math.round(v * 1000) / 1000;
 
 /**
  * Staged artworks (traced logos) and their per-shape cutting choices. Shared by the workspace and
@@ -698,6 +700,7 @@ export class ArtworkService {
       lineOrders?: Record<string, number | null> | undefined;
       lineLocks?: Record<string, boolean> | undefined;
       unlockAll?: boolean | undefined;
+      toolpathToDrawing?: number[] | undefined;
       zeroCentre?: boolean | undefined;
       zeroMargin?: ZeroMargin | undefined;
     },
@@ -770,8 +773,42 @@ export class ArtworkService {
       }
       item.cornerOvercuts = next;
     }
+    // Estlcam Toolpath to drawing: the contour paths of the objects become drawing contours
+    // without an operation, and the objects themselves are switched off.
+    let copies = change.copies;
+    const turnedOff: number[] = [];
+    if (change.toolpathToDrawing?.length) {
+      const { geometry: now, modes: current } = this.analyze(item, stock, tool);
+      const contours: AddedShape[] = [];
+      for (const i of new Set(change.toolpathToDrawing)) {
+        const region = now.regions[i];
+        if (!region) {
+          throw new ArtworkError(
+            'SHAPE_UNKNOWN',
+            `Shape ${i} does not exist (0..${now.regions.length - 1})`,
+          );
+        }
+        const own = item.shapeSettings?.[String(i)];
+        const d = (own?.toolId ? toolDiameter(own.toolId) : null) ?? tool.diameterMm;
+        const loops = toolpathContours(region, current[i]!, d / 2, own?.side);
+        if (!loops?.length) {
+          throw new ArtworkError(
+            'TOOLPATH_NONE',
+            `Shape ${i}: ${current[i]} has no contour toolpath to turn into a drawing contour`,
+          );
+        }
+        for (const l of loops) {
+          contours.push({ points: l.slice(0, -1).map(([x, y]) => [r3(x), r3(y)]) });
+        }
+        turnedOff.push(i);
+      }
+      const before = copies ?? item.copies ?? [];
+      const drawnCount = this.drawing?.geometry.regions.length ?? 0;
+      turnedOff.push(...contours.map((_, k) => drawnCount + before.length + k));
+      copies = [...before, ...contours];
+    }
     const previousCopies = item.copies;
-    if (change.copies !== undefined) item.copies = change.copies;
+    if (copies !== undefined) item.copies = copies;
     if (change.drawnLines !== undefined) {
       item.drawnLines = change.drawnLines.length ? change.drawnLines : null;
     }
@@ -829,7 +866,7 @@ export class ArtworkService {
     }
     const { geometry, analysis, modes } = this.analyze(item, stock, tool);
     const originals = this.drawing?.geometry.regions.length ?? 0;
-    if (change.copies?.some((c) => typeof c === 'number' && c >= originals)) {
+    if (copies?.some((c) => typeof c === 'number' && c >= originals)) {
       item.copies = previousCopies ?? null;
       throw new ArtworkError(
         'SHAPE_UNKNOWN',
@@ -837,16 +874,16 @@ export class ArtworkService {
       );
     }
     const drawn = this.drawing?.geometry.regions ?? [];
-    if (change.copies?.some((c) => typeof c !== 'number' && !addedRegion(drawn, c, 0))) {
+    if (copies?.some((c) => typeof c !== 'number' && !addedRegion(drawn, c, 0))) {
       item.copies = previousCopies ?? null;
       throw new ArtworkError(
         'SHAPE_UNKNOWN',
         'A drawn contour needs an area (3 points or more); a contour copy needs an existing shape and loop (get_artwork lists the holes)',
       );
     }
-    if (change.copies) {
+    if (copies) {
       // Placements of copies that no longer exist go away.
-      const last = originals + change.copies.length;
+      const last = originals + copies.length;
       item.layout = Object.fromEntries(
         Object.entries(item.layout ?? {}).filter(([k]) => Number(k) < last),
       );
@@ -876,6 +913,7 @@ export class ArtworkService {
         if (r.layer === layer) next[r.index] = mode;
       });
     }
+    for (const i of turnedOff) next[i] = 'skip';
     for (const i of change.partOrder ?? []) {
       if (i >= geometry.regions.length) {
         throw new ArtworkError(

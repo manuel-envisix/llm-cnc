@@ -242,9 +242,9 @@ Replayed on a circle inside a square, with and without a thread mill in the tool
 | Copy, Paste, Delete, Group, Ungroup | in the edit bar | same | `e2e/cam-contours.spec.ts` |
 | Lock / Hide and Unlock all: locked objects are pale and ignored by selection, but still cut | Lock and Unlock all in the edit bar, for objects and lines; clicks go through a locked object to what lies below | same | `apps/server/src/machining-order.test.ts`, `e2e/cam-estlcam.spec.ts` |
 | Invert tabs: cut only over the former tab spans (tab length plus tool diameter) and stay above the material elsewhere, to finish a part under clamps; again goes back | the same, as the Invert tabs toggle next to the path edits of selected parts with tabs | same | `estlcam-parity.test.ts`, `e2e/cam-estlcam.spec.ts` |
-| Mark tabs: a program that stops above each tab, to place clamps | not built | missing | – |
+| Mark tabs: a program that stops above each tab, to place clamps | not built: needs pauses the sender does not handle yet (open question E13) | missing | – |
 | Chamfer only: a program with the chamfers alone | not built; chamfers are a job of their own in the program | missing | – |
-| Toolpath to drawing: the toolpaths of the selection become drawing lines | not built | missing | – |
+| Toolpath to drawing: the contour toolpath of each selected object becomes a drawing line and the object goes away; a pocket gives its wall path only | the same: drawn contours without an operation, the object is switched off; for engraving, pocket, part, hole and cut-out | same | `apps/server/src/machining-order.test.ts`, `e2e/cam-estlcam.spec.ts` |
 
 ## Not replayed yet
 

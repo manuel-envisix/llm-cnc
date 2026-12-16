@@ -1420,6 +1420,33 @@ export function sideLoops(loop: Pt[], side: EngraveSide, r: number): Pt[][] {
   return ccw ? moved : moved.map((l) => [...l].reverse());
 }
 
+/**
+ * The contour toolpaths of one object as closed loops (Estlcam: Toolpath to drawing): each loop
+ * moved by the tool radius to the side the tool runs on. Pockets give their wall path, not the
+ * clearing rings, as in Estlcam. Null for operations without a contour path.
+ */
+export function toolpathContours(
+  region: ArtworkRegion,
+  mode: RegionMode,
+  r: number,
+  side?: EngraveSide,
+): Pt[][] | null {
+  const [outer, ...holes] = region.loops;
+  if (!outer) return [];
+  if (mode === 'outline') {
+    return region.loops.flatMap((l) => (side ? sideLoops(l, side, r) : [l]));
+  }
+  // Grows the outer loop for a part, shrinks it for a cut-out or pocket; holes the other way.
+  const grow =
+    mode === 'part' || mode === 'part-open'
+      ? 1
+      : mode === 'cutout' || mode === 'pocket' || mode === 'circle-pocket'
+        ? -1
+        : 0;
+  if (!grow) return null;
+  return [...offsetLoop(outer, grow * r), ...holes.flatMap((h) => offsetLoop(h, -grow * r))];
+}
+
 /** Operations with a finishing pass when they have a finishing allowance (Estlcam Schlichten). */
 export const FINISH_MODES: readonly RegionMode[] = [
   'part',

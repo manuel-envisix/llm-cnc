@@ -1085,6 +1085,13 @@ export const ACTIONS = {
         .boolean()
         .optional()
         .describe('Estlcam Alle entsperren: unlocks every object and open line.'),
+      toolpathToDrawing: z
+        .array(z.number().int().min(0))
+        .max(100)
+        .optional()
+        .describe(
+          'Estlcam Toolpath to drawing: the contour toolpath of each listed shape (moved by the tool radius to the side the tool runs on; a pocket gives its wall path) becomes a new drawn contour without an operation, and the shape itself gets no operation. For offset outlines at a set distance: a tool twice as wide as the distance.',
+        ),
       lineOrders: z
         .record(z.string().regex(/^\d+$/), z.number().int().min(-9999).max(9999).nullable())
         .optional()

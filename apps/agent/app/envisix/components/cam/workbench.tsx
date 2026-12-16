@@ -1009,6 +1009,13 @@ export function CamWorkbench() {
     </g>
   );
 
+  /** Selected objects with a contour toolpath (Estlcam Toolpath to drawing). */
+  const traceable = [...selection].filter((i) =>
+    ['outline', 'pocket', 'circle-pocket', 'part', 'part-open', 'cutout'].includes(
+      data.shapes[i]?.mode ?? 'skip',
+    ),
+  );
+
   /** Box selection: the select tools select, an operation tool also assigns its operation. */
   const boxSelect = (indexes: number[], additive: boolean) => {
     if (!additive) setLineSelection(new Set());
@@ -1328,6 +1335,11 @@ export function CamWorkbench() {
               data.shapes.some((s) => s.locked) || (data.openLines ?? []).some((l) => l.locked)
             }
             onUnlockAll={() => void edit({ unlockAll: true })}
+            canTrace={traceable.length > 0}
+            onTrace={() => {
+              void edit({ toolpathToDrawing: traceable });
+              setSelection(new Set());
+            }}
             onUndo={() => void undo()}
             onRedo={() => void redo()}
           />
