@@ -120,4 +120,9 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE tools ADD COLUMN spindle_rpm REAL;
   ALTER TABLE tools ADD COLUMN materials TEXT;
   `,
+  // Thread mills (Estlcam Gewindefräser): thread pitch and major diameter.
+  `
+  ALTER TABLE tools ADD COLUMN pitch_mm REAL;
+  ALTER TABLE tools ADD COLUMN thread_diameter_mm REAL;
+  `,
 ];

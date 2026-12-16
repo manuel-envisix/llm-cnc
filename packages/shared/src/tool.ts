@@ -26,7 +26,7 @@ export const ToolSchema = z
   .object({
     id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
     name: z.string().trim().min(1).max(80),
-    type: z.enum(['flat-end-mill', 'ball-end-mill', 'v-bit']),
+    type: z.enum(['flat-end-mill', 'ball-end-mill', 'v-bit', 'thread-mill']),
     diameterMm: z.number().positive().max(50),
     flutes: z.number().int().positive().max(12).nullable().optional(),
     feedRateMmPerMin: rate.nullable().optional(),
@@ -38,6 +38,10 @@ export const ToolSchema = z
     angleDeg: z.number().min(10).max(170).nullable().optional(),
     /** V-bit: flat tip diameter, 0 for a sharp tip. */
     tipDiameterMm: z.number().min(0).max(10).nullable().optional(),
+    /** Thread mill (Estlcam Gewindefräser): the thread pitch, one entry per thread size. */
+    pitchMm: z.number().min(0.2).max(10).nullable().optional(),
+    /** Thread mill: major diameter of the inside thread (M6: 6). */
+    threadDiameterMm: z.number().positive().max(100).nullable().optional(),
     notes: z.string().max(500).nullable().optional(),
     /** Cutting data per material (overrides the defaults above). */
     materials: z.array(MaterialSettingSchema).max(50).nullable().optional(),
@@ -46,6 +50,17 @@ export const ToolSchema = z
     message: 'A V-bit needs its angle (angleDeg)',
     path: ['angleDeg'],
   })
+  .refine(
+    (t) =>
+      t.type !== 'thread-mill' ||
+      (typeof t.pitchMm === 'number' &&
+        typeof t.threadDiameterMm === 'number' &&
+        t.threadDiameterMm > t.diameterMm),
+    {
+      message: 'A thread mill needs its pitch and a thread diameter above the tool diameter',
+      path: ['threadDiameterMm'],
+    },
+  )
   .refine(
     (t) => {
       const names = (t.materials ?? []).map((m) => normalizeMaterial(m.material));

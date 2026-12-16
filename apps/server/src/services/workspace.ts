@@ -605,6 +605,8 @@ function normalizeTool(t: ToolInput) {
     depthPerPassMm: t.depthPerPassMm ?? null,
     angleDeg: t.type === 'v-bit' ? (t.angleDeg ?? null) : null,
     tipDiameterMm: t.type === 'v-bit' ? (t.tipDiameterMm ?? 0) : null,
+    pitchMm: t.type === 'thread-mill' ? (t.pitchMm ?? null) : null,
+    threadDiameterMm: t.type === 'thread-mill' ? (t.threadDiameterMm ?? null) : null,
     stepoverPercent: t.stepoverPercent ?? null,
     spindleRpm: t.spindleRpm ?? null,
     materials: t.materials?.length ? t.materials : null,

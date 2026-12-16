@@ -14,6 +14,8 @@ export interface ProgramTool {
   toolId: string;
   /** The tool cuts parts out or through: such tools run last. */
   through: boolean;
+  /** The tool mills threads (Estlcam: threads come late), before the parts are cut free. */
+  thread?: boolean;
 }
 
 export type ProgramStepStatus = 'done' | 'running' | 'current' | 'waiting' | 'missing';
@@ -85,7 +87,11 @@ export interface ProgramInput {
 
 /** Tools that only engrave or pocket first; cutting parts out last keeps the stock rigid. */
 export function programOrder(tools: readonly ProgramTool[]): ProgramTool[] {
-  return [...tools.filter((t) => !t.through), ...tools.filter((t) => t.through)];
+  return [
+    ...tools.filter((t) => !t.through && !t.thread),
+    ...tools.filter((t) => !t.through && t.thread),
+    ...tools.filter((t) => t.through),
+  ];
 }
 
 export function describeProgram(input: ProgramInput): Program {

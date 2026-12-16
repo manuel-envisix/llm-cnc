@@ -198,6 +198,9 @@ export function artworkTool(tool: ToolRecord): ArtworkTool {
     ...(tool.type === 'v-bit' && tool.angleDeg
       ? { angleDeg: tool.angleDeg, tipDiameterMm: tool.tipDiameterMm ?? 0 }
       : {}),
+    ...(tool.type === 'thread-mill' && tool.pitchMm && tool.threadDiameterMm
+      ? { pitchMm: tool.pitchMm, threadDiameterMm: tool.threadDiameterMm }
+      : {}),
   };
 }
 
@@ -1078,6 +1081,9 @@ export class ArtworkService {
         (r) =>
           THROUGH_MODES.includes(modes[r.index]!) &&
           (this.shapeToolId(item, r) ?? 'installed') === toolId,
+      ),
+      thread: geometry.regions.some(
+        (r) => modes[r.index] === 'thread' && (this.shapeToolId(item, r) ?? 'installed') === toolId,
       ),
     }));
   }

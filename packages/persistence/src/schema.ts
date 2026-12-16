@@ -13,6 +13,10 @@ export const tools = sqliteTable('tools', {
   angleDeg: real('angle_deg'),
   /** V-bit flat tip diameter (0 for a sharp tip). */
   tipDiameterMm: real('tip_diameter_mm'),
+  /** Thread mill: thread pitch. */
+  pitchMm: real('pitch_mm'),
+  /** Thread mill: major diameter of the inside thread it cuts (M6: 6). */
+  threadDiameterMm: real('thread_diameter_mm'),
   /** Pocket stepover in % of the diameter (default 40). */
   stepoverPercent: real('stepover_percent'),
   /** Recommended spindle speed, a note (manual spindle). */

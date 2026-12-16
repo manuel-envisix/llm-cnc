@@ -62,6 +62,7 @@ export const RegionModeSchema = z.enum([
   'cutout',
   'drill',
   'circle-pocket',
+  'thread',
 ]);
 
 /**
@@ -310,13 +311,18 @@ export const MachiningSpecSchema = z.object({
   tool: z.object({
     id: z.string().optional(),
     name: z.string().optional(),
-    type: z.enum(['flat-end-mill', 'ball-end-mill', 'v-bit']).default('flat-end-mill'),
+    type: z
+      .enum(['flat-end-mill', 'ball-end-mill', 'v-bit', 'thread-mill'])
+      .default('flat-end-mill'),
     /** For v-bits: the largest cutting diameter. */
     diameterMm: positiveMm.max(50),
     /** V-bit included angle (degrees). */
     angleDeg: z.number().min(10).max(170).optional(),
     /** V-bit flat tip diameter, 0 = sharp. */
     tipDiameterMm: z.number().min(0).max(10).optional(),
+    /** Thread mill: thread pitch and major diameter of the inside thread. */
+    pitchMm: z.number().min(0.2).max(10).optional(),
+    threadDiameterMm: z.number().positive().max(100).optional(),
   }),
   cutting: z.object({
     feedRateMmPerMin: positiveMm.max(20_000),

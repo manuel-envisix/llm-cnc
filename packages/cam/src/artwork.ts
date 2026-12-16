@@ -47,6 +47,7 @@ export type RegionMode =
   | 'cutout'
   | 'drill'
   | 'circle-pocket'
+  | 'thread'
   | 'island';
 export const REGION_MODES = [
   'outline',
@@ -59,6 +60,7 @@ export const REGION_MODES = [
   'cutout',
   'drill',
   'circle-pocket',
+  'thread',
 ] as const;
 /** Modes that cut through the stock. */
 export const THROUGH_MODES: readonly RegionMode[] = ['part', 'part-open', 'cutout'];
@@ -76,10 +78,13 @@ export interface TabSettings {
 }
 
 export interface ArtworkTool {
-  type: 'flat-end-mill' | 'ball-end-mill' | 'v-bit';
+  type: 'flat-end-mill' | 'ball-end-mill' | 'v-bit' | 'thread-mill';
   diameterMm: number;
   angleDeg?: number | undefined;
   tipDiameterMm?: number | undefined;
+  /** Thread mill (Estlcam Gewindefräser): thread pitch and major diameter of the inside thread. */
+  pitchMm?: number | undefined;
+  threadDiameterMm?: number | undefined;
 }
 
 export interface ArtworkRegion {
@@ -370,6 +375,11 @@ export interface ArtworkPath {
   startDepthMm?: number;
   /** A drilled hole: one point, pecked (CAM-05). */
   drill?: boolean;
+  /**
+   * An inside thread milled at the point (Estlcam Gewinde): the tool goes down in the tap hole,
+   * out to `radiusMm` and up in a helix of one `pitchMm` per turn.
+   */
+  thread?: { radiusMm: number; pitchMm: number };
   /**
    * The area in which the tool centre may move while this path belongs to the clearing of one
    * hole: consecutive paths of the same area are joined at depth, with no lift in between.
@@ -847,6 +857,14 @@ export function artworkToolpaths(
   const skipLines = new Set(options.skipLines ?? []);
   geometry.lines.forEach((line, i) => {
     if (skipLines.has(i) || line.length < 2) return;
+    if (tool.type === 'thread-mill') {
+      diagnostics.push({
+        severity: 'error',
+        code: 'THREAD_MILL_ONLY_THREADS',
+        message: `Line ${i + 1}: a thread mill cuts threads only; engrave the line with another tool`,
+      });
+      return;
+    }
     const at = options.lineStarts?.[i];
     const first = line[0]!;
     const last = line[line.length - 1]!;
@@ -906,6 +924,10 @@ export function artworkToolpaths(
     const base = (region.index + 1) * 1e7;
     // An island is not cut; it stays standing inside the pocket around it (Estlcam "Insel").
     if (mode === 'skip' || mode === 'island') continue;
+    if (mode === 'thread' || tool.type === 'thread-mill') {
+      threadAt(region, mode, depthMm, base, options, paths, diagnostics);
+      continue;
+    }
     if (THROUGH_MODES.includes(mode)) {
       cutOut(region, mode, partOptions, paths, diagnostics);
       continue;
@@ -1105,6 +1127,74 @@ export function artworkToolpaths(
     pick.leadFrom = [at[0], at[1]];
   }
   return { paths, diagnostics };
+}
+
+/**
+ * Thread (Estlcam Gewinde, inside right-hand): at the centre of the shape, whose outline is the
+ * tap hole, with the size from the thread mill (pitch and major diameter), as in Estlcam's tool
+ * list. A thread mill cuts nothing else.
+ */
+function threadAt(
+  region: ArtworkRegion,
+  mode: RegionMode,
+  depthMm: number,
+  base: number,
+  options: ArtworkCutOptions,
+  paths: ArtworkPath[],
+  diagnostics: ArtworkDiagnostic[],
+): void {
+  const { tool } = options;
+  const name = `Shape ${region.index + 1}`;
+  const fail = (code: string, message: string) =>
+    diagnostics.push({ severity: 'error', code, message, region: region.index });
+  if (tool.type !== 'thread-mill') {
+    fail(
+      'THREAD_NEEDS_THREAD_MILL',
+      `${name}: a thread needs a thread mill (tool list: type thread mill with pitch and thread diameter)`,
+    );
+    return;
+  }
+  if (mode !== 'thread') {
+    fail(
+      'THREAD_MILL_ONLY_THREADS',
+      `${name}: a thread mill cuts threads only; give the shape another tool`,
+    );
+    return;
+  }
+  const pitch = tool.pitchMm ?? 0;
+  const major = tool.threadDiameterMm ?? 0;
+  const radiusMm = (major - tool.diameterMm) / 2;
+  if (!(pitch > 0) || !(radiusMm > 0)) {
+    fail(
+      'THREAD_TOOL_INVALID',
+      `${name}: the thread mill needs a pitch and a thread diameter above its own diameter`,
+    );
+    return;
+  }
+  const hole = Math.min(region.maxX - region.minX, region.maxY - region.minY);
+  if (hole < tool.diameterMm) {
+    fail(
+      'THREAD_HOLE_TOO_SMALL',
+      `${name} is ${fmt(hole)} mm wide: the ${fmt(tool.diameterMm)} mm thread mill does not fit. Draw or drill the tap hole first`,
+    );
+    return;
+  }
+  if (hole >= major) {
+    diagnostics.push({
+      severity: 'warning',
+      code: 'THREAD_HOLE_TOO_BIG',
+      message: `${name} is ${fmt(hole)} mm wide, as wide as the ${fmt(major)} mm thread or wider: the thread mill cuts no thread there`,
+      region: region.index,
+    });
+  }
+  paths.push({
+    points: [[(region.minX + region.maxX) / 2, (region.minY + region.maxY) / 2]],
+    closed: false,
+    depthMm,
+    stage: base,
+    singlePass: true,
+    thread: { radiusMm, pitchMm: pitch },
+  });
 }
 
 /**

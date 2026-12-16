@@ -552,10 +552,10 @@ export const PALETTE: readonly PaletteTool[] = [
     id: 'drill-thread',
     label: 'Thread',
     estlcam: 'Gewinde',
-    hint: 'Mill a thread.',
+    hint: 'Click tap holes: an inside thread is milled at their centre. Needs a thread mill in the tool list; pitch and size come from the tool.',
     icon: Route,
     kind: 'assign',
-    status: 'planned',
+    mode: 'thread',
   }),
 
   // Path edits below the properties of the selection.

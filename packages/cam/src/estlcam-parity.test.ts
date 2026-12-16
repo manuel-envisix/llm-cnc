@@ -570,3 +570,38 @@ describe('start point of an open engraving (Startpunkt)', () => {
     expect(run({ 0: [1, 0] })).toEqual([1, 1, 1]);
   });
 });
+
+describe('thread (Estlcam Gewinde, inside right-hand)', () => {
+  // A 5 mm tap hole for M6 × 1, with a 3 mm thread mill.
+  const hole = '<svg><circle cx="10" cy="10" r="2.5"/></svg>';
+  const m6 = { type: 'thread-mill' as const, diameterMm: 3, pitchMm: 1, threadDiameterMm: 6 };
+  const cut = (tool: MachiningSpecInput['tool'], mode: 'thread' | 'drill' = 'thread') =>
+    generateJob({
+      ...job([{ type: 'engrave-artwork', svg: hole, widthMm: 5, depthMm: 3, regionModes: [mode] }]),
+      tool,
+    });
+
+  it('goes down in the tap hole, out to the thread radius and up one pitch per turn', () => {
+    const r = cut(m6);
+    expect(r.ok, JSON.stringify(r.diagnostics)).toBe(true);
+    expect(hasErrors(interpret(r.gcode))).toBe(false);
+    const arcs = r.gcode.filter((l) => l.startsWith('G3'));
+    // 3 mm deep at 1 mm pitch: three turns from Z−3 up to Z0, radius (6 − 3) / 2 = 1.5.
+    expect(arcs).toHaveLength(3);
+    expect(arcs.map((l) => Number(/Z(-?[\d.]+)/.exec(l)![1]))).toEqual([-2, -1, 0]);
+    expect(arcs.every((l) => l.includes('I-1.5 J0'))).toBe(true);
+    const down = r.gcode.findIndex((l) => l === 'G1 Z-3 F300');
+    expect(down).toBeGreaterThan(-1);
+    expect(r.gcode[down + 1]).toMatch(/^G1 X\S+ Y\S+ F800$/);
+  });
+
+  it('needs a thread mill, and a thread mill cuts nothing else', () => {
+    expect(cut(flat3).diagnostics.map((d) => d.code)).toContain('THREAD_NEEDS_THREAD_MILL');
+    expect(cut(m6, 'drill').diagnostics.map((d) => d.code)).toContain('THREAD_MILL_ONLY_THREADS');
+  });
+
+  it('refuses a tap hole the thread mill does not fit into', () => {
+    const r = cut({ ...m6, diameterMm: 5.5, threadDiameterMm: 8 });
+    expect(r.diagnostics.map((d) => d.code)).toContain('THREAD_HOLE_TOO_SMALL');
+  });
+});

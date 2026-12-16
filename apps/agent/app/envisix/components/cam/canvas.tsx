@@ -64,7 +64,8 @@ const PICK_PX = 8;
 /** Drill and circular pocket reach further: Estlcam takes the nearest circle well away from it. */
 /** Reach of the tab dot around a selected part's path, in screen pixels. */
 const TAB_PICK_PX = 20;
-const drills = (tool: PaletteTool) => tool.mode === 'drill' || tool.mode === 'circle-pocket';
+const drills = (tool: PaletteTool) =>
+  tool.mode === 'drill' || tool.mode === 'circle-pocket' || tool.mode === 'thread';
 /** Drill takes only circles from a distance (Estlcam); other lines give their points. */
 const drillable = (tool: PaletteTool) =>
   drills(tool) ? (loop: readonly [number, number][]) => circleOf(loop) !== null : undefined;

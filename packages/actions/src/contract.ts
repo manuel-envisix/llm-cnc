@@ -57,6 +57,7 @@ const regionMode = z.enum([
   'cutout',
   'drill',
   'circle-pocket',
+  'thread',
 ]);
 const axis = z.enum(['X', 'Y', 'Z']);
 const axisValues = z

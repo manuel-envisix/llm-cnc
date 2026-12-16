@@ -8,6 +8,7 @@ export type Mode =
   | 'cutout'
   | 'drill'
   | 'circle-pocket'
+  | 'thread'
   | 'island';
 /** Modes that cut through the stock (need a spoilboard). */
 export const THROUGH: readonly Mode[] = ['part', 'part-open', 'cutout'];
@@ -17,6 +18,7 @@ export const ENGRAVE_MODES: readonly Mode[] = [
   'vcarve',
   'drill',
   'circle-pocket',
+  'thread',
   'skip',
 ];
 export const ALL_MODES: readonly Mode[] = [
@@ -194,6 +196,7 @@ export const MODE_LABEL: Record<Mode, string> = {
   cutout: 'Cut-out',
   drill: 'Drill',
   'circle-pocket': 'Circular pocket',
+  thread: 'Thread',
   island: 'Island',
 };
 export const MODE_HINT: Record<Mode, string> = {
@@ -207,6 +210,8 @@ export const MODE_HINT: Record<Mode, string> = {
   drill: 'Round hole of the tool diameter at the centre of the shape, in pecks',
   'circle-pocket':
     'Round hole bigger than the tool, milled out completely on a helix; at the stock thickness it goes through',
+  thread:
+    'Inside thread at the centre of the tap hole, with a thread mill; pitch and size come from the tool',
   island: 'Not cut: stays standing inside the pocket around it',
 };
 

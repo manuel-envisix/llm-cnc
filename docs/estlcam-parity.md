@@ -43,7 +43,7 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | Drill takes the nearest circle from well away from its line and marks its centre with a dot; the click drills there | the same; only circles are taken this way | same | `e2e/cam-contours.spec.ts` |
 | Away from circles Drill snaps to corners and line ends and drills there as an object of its own; the dot is red when free, blue when snapped | the same; the hole is a small ring of the tool's size, drilled at its centre | same | `e2e/cam-contours.spec.ts` |
 | Drill has point functions like Zero: Automatic, crossing of two lines, circle through three points | the same | same | `e2e/cam-contours.spec.ts` |
-| Drill flyout: Drill, Helical drill, Thread | Drill, Circular pocket, Thread (planned) | differs: Thread missing | – |
+| Drill flyout: Drill, Helical drill, Thread | Drill, Circular pocket, Thread | same | `apps/server/src/thread.test.ts` |
 | A box dragged with an operation tool gives it to every contour inside | the same | not replayed yet: the lab cannot drag | – |
 | Carve on letters and logos | Carve with a V-bit | not replayed yet: the lab has no V-bit | – |
 
@@ -84,6 +84,21 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | The tool runs into the corner along the bisector until its edge reaches the sharp corner (a dog bone), drawn as a red bump past the corner | the same, drawn as the tool circle at that point | same | `estlcam-parity.test.ts`, `contour-pick.test.ts` |
 | Works on holes, pockets and the inside corners of parts | the same; outside corners are left alone | same | `estlcam-parity.test.ts` |
 | Automatic → Add corner overcuts places them on many objects by corner angle | not done | differs | – |
+
+## Thread
+
+Replayed on a circle inside a square, with and without a thread mill in the tool list.
+
+| Behaviour in Estlcam | Envisix | Status | Test |
+|---|---|---|---|
+| Thread on a round hole with an ordinary end mill gives an "unsuitable tool" message | the same: `THREAD_NEEDS_THREAD_MILL` | same | `estlcam-parity.test.ts` |
+| The thread mill is a tool type of its own with pitch and thread diameter | tool type "Thread mill" with Pitch and Thread Ø | same | `apps/server/src/thread.test.ts` |
+| The thread object sits at the circle centre; the path goes straight out to the radius, then up a helix, one turn per pitch | the same: G1 to the radius, then one G3 per turn, I set to the thread radius | same | `estlcam-parity.test.ts` |
+| A hole smaller than the tool is refused | the same: `THREAD_HOLE_TOO_SMALL`; a hole as big as the thread warns | same | `estlcam-parity.test.ts` |
+| The thread is milled before the part around it is cut out | the same, in the program order | same | `apps/server/src/thread.test.ts` |
+| Outside threads (studs) and left-hand threads | inside right-hand threads only | differs | – |
+| Thread mill fields: starts, finish, depth per radial pass, tap hole and stud diameters | pitch and thread diameter only, one radial pass | differs | – |
+| The exact G-code: arc direction and where the helix starts | climb milling upward from the bottom, as the preview showed; the saved file was not checked (open question E7) | not verified | – |
 
 ## Text
 

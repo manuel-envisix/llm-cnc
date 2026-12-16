@@ -32,7 +32,9 @@ type NumKey =
   | 'stepoverPercent'
   | 'spindleRpm'
   | 'angleDeg'
-  | 'tipDiameterMm';
+  | 'tipDiameterMm'
+  | 'pitchMm'
+  | 'threadDiameterMm';
 type RowKey = Exclude<keyof MaterialSetting, 'material' | 'notes'>;
 
 /** Strings while editing, so "0." and empty fields survive typing. */
@@ -61,6 +63,8 @@ function toDraft(t: Tool): Draft {
     spindleRpm: text(t.spindleRpm),
     angleDeg: text(t.angleDeg),
     tipDiameterMm: text(t.tipDiameterMm),
+    pitchMm: text(t.pitchMm),
+    threadDiameterMm: text(t.threadDiameterMm),
     materials: (t.materials ?? []).map(rowDraft),
   };
 }
@@ -92,6 +96,8 @@ function fromDraft(d: Draft) {
     spindleRpm: num(d.spindleRpm),
     angleDeg: vbit ? num(d.angleDeg) : null,
     tipDiameterMm: vbit ? (num(d.tipDiameterMm) ?? 0) : null,
+    pitchMm: d.type === 'thread-mill' ? num(d.pitchMm) : null,
+    threadDiameterMm: d.type === 'thread-mill' ? num(d.threadDiameterMm) : null,
     notes: d.notes?.trim() || null,
     materials: d.materials
       .filter((m) => m.material.trim())
@@ -206,6 +212,7 @@ function ToolEditor({
             <option value="flat-end-mill">Flat end mill</option>
             <option value="ball-end-mill">Ball end mill</option>
             <option value="v-bit">V-bit</option>
+            <option value="thread-mill">Thread mill</option>
           </Select>
         </div>
         {numField('diameterMm', 'Diameter', 'mm')}
@@ -225,6 +232,17 @@ function ToolEditor({
               'Included angle; adjustable bits: the current setting',
             )}
             {numField('tipDiameterMm', 'Tip', 'mm', '0 for a sharp tip')}
+          </>
+        )}
+        {d.type === 'thread-mill' && (
+          <>
+            {numField('pitchMm', 'Pitch', 'mm', 'Thread pitch: M6 has 1 mm')}
+            {numField(
+              'threadDiameterMm',
+              'Thread',
+              'mm',
+              'Major diameter of the inside thread, M6: 6. One tool entry per thread size, as in Estlcam',
+            )}
           </>
         )}
       </div>

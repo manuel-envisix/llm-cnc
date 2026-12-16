@@ -60,6 +60,8 @@ export interface CutPath {
   circle?: { cx: number; cy: number; r: number };
   /** A drilled hole: one point, pecked, retracting between pecks. */
   drill?: boolean;
+  /** An inside thread at the point: down in the tap hole, out to the radius, up in a helix. */
+  thread?: { radiusMm: number; pitchMm: number };
   /**
    * Area (work coordinates) in which the tool centre only removes waste of one hole. Paths with
    * the same area id that follow each other are joined at depth without lifting.
@@ -396,6 +398,7 @@ function operationPaths(
         stage: index * 1e15 + p.stage,
         singlePass: p.singlePass,
         ...(p.drill ? { drill: true } : {}),
+        ...(p.thread ? { thread: p.thread } : {}),
         ...(p.through ? { through: true } : {}),
         ...(p.cutSide ? { cutSide: p.cutSide } : {}),
         ...(p.tabs ? { tabs: p.tabs, tabTopDepthMm: p.tabTopDepthMm! } : {}),
@@ -767,6 +770,15 @@ export function generateJob(input: MachiningSpecInput): CamResult {
   const spec = parsed.data;
   const { cutting, stock, tool } = spec;
   const r = tool.diameterMm / 2;
+  // A thread mill cuts threads of a drawing only (Estlcam: "Unsuitable tool" the other way round).
+  if (tool.type === 'thread-mill' && spec.operations.some((o) => o.type !== 'engrave-artwork')) {
+    diagnostics.push({
+      severity: 'error',
+      code: 'THREAD_MILL_ONLY_THREADS',
+      message: 'A thread mill cuts threads only: choose another tool for this job',
+    });
+    return { ok: false, spec, gcode: [], paths: [], diagnostics, summary: empty };
+  }
 
   if (cutting.depthPerPassMm > tool.diameterMm) {
     diagnostics.push({
@@ -902,9 +914,11 @@ export function generateJob(input: MachiningSpecInput): CamResult {
     const step = path.drill ? (path.peckMm ?? cutting.depthPerPassMm) : cutting.depthPerPassMm;
     // A cut with a start depth (Estlcam "Starttiefe") steps down from there.
     const from = path.startDepthMm ?? 0;
-    const levels = path.singlePass
-      ? [path.depthMm]
-      : depthLevels(step, path.depthMm - from).map((l) => l + from);
+    const levels = path.thread
+      ? []
+      : path.singlePass
+        ? [path.depthMm]
+        : depthLevels(step, path.depthMm - from).map((l) => l + from);
     let pts = path.points;
     const start = pts[0];
     if (!start) continue;
@@ -928,6 +942,25 @@ export function generateJob(input: MachiningSpecInput): CamResult {
         lines.push(`G1 Z${fmt(-from)} F${fmt(cutting.plungeRateMmPerMin)}`);
         plungeLength += Math.min(from, 1) + Math.min(1, safe);
       }
+    }
+    if (path.thread) {
+      // Inside right-hand thread, climb milling with a clockwise spindle: down in the tap hole,
+      // straight out to the thread radius, then counter-clockwise turns rising one pitch each.
+      const { radiusMm: tr, pitchMm: pitch } = path.thread;
+      const [cx, cy] = start;
+      const bottom = path.depthMm;
+      const turns = Math.max(1, Math.ceil((bottom - from) / pitch));
+      lines.push(`G1 Z${fmt(-bottom)} F${fmt(cutting.plungeRateMmPerMin)}`);
+      plungeLength += bottom - from + (from === 0 ? Math.min(1, safe) : 0);
+      lines.push(`G1 X${fmt(cx + tr)} Y${fmt(cy)} F${fmt(cutting.feedRateMmPerMin)}`);
+      for (let k = 1; k <= turns; k++) {
+        lines.push(
+          `G3 X${fmt(cx + tr)} Y${fmt(cy)} Z${fmt(-(bottom - k * pitch))} I${fmt(-tr)} J0`,
+        );
+      }
+      lines.push(`G1 X${fmt(cx)} Y${fmt(cy)}`);
+      cutLength += 2 * tr + turns * Math.hypot(2 * Math.PI * tr, pitch);
+      passes++;
     }
     let previousDepth = previous ? previous.depthMm : from;
     const rampOn = cutting.rampMm > 0 || cutting.rampAngleDeg > 0;

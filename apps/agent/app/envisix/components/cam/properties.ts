@@ -31,8 +31,16 @@ export interface PropertyField {
   status: 'ready' | 'planned';
 }
 
-const CUT: readonly Mode[] = ['outline', 'pocket', 'vcarve', 'drill', 'circle-pocket', ...THROUGH];
-const ENGRAVE: readonly Mode[] = ['outline', 'pocket', 'vcarve', 'drill', 'circle-pocket'];
+const CUT: readonly Mode[] = [
+  'outline',
+  'pocket',
+  'vcarve',
+  'drill',
+  'circle-pocket',
+  'thread',
+  ...THROUGH,
+];
+const ENGRAVE: readonly Mode[] = ['outline', 'pocket', 'vcarve', 'drill', 'circle-pocket', 'thread'];
 
 /**
  * The fields of the selection panel, in reading order of its two columns (as Estlcam lays them

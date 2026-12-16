@@ -30,7 +30,7 @@ listed at the end; this page is about CAM.
 | Part: click a contour, path outside | Part → Auto: the contour nearest the pointer | same, replayed |
 | Cut-out: path inside | Cut-out → Auto | same, replayed |
 | Select by rectangle, Ctrl+A, Shift for more | Select; Ctrl+A takes the objects with an operation | same, replayed (Ctrl+A; the lab cannot drag a box) |
-| Tabs: click on the path, length 8, height 4 | Tabs tool with the green dot on the path, tab length and height | same, replayed (the tab height "Full" is missing) |
+| Tabs: click on the path, length 8, height 4 | Tabs tool with the green dot on the path, tab length and height | same, replayed (tab height "Full": any height at or above the cut depth) |
 | Delete an object (Entf) | Delete: the contour loses its operation | same, replayed |
 | Drill → Kreistasche, click the circle | Drill → Circular pocket (B-41); circles are taken from a distance | same, replayed |
 | Stamp copies of the selection | Stamp with the point column; the copy snaps onto drawing points | same, replayed |
@@ -38,7 +38,7 @@ listed at the end; this page is about CAM.
 | Move objects on the work area; it stays where it is | the workpiece is pinned once objects move; "Centre on workpiece" centres it again | same |
 | Zero point in the work area's centre | origin `stock-centre` | same |
 | Save CNC program asks for the depth of objects without one (20 mm on 19 mm) | job depth; may reach into the spoilboard allowance (B-41) | same |
-| Preview, simulation | toolpath preview | other way: Estlcam's preview lists the order and time and plays the cut |
+| Preview, simulation | Preview panel: toolpaths, machining time, objects per tool change in cutting order, rapids on or off | same, replayed; the cut is not played back |
 | Save project (.E12) | every change is stored at once (B-33) | other way |
 
 ## Unterteil inside (28:35–36:55)

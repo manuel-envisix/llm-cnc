@@ -52,6 +52,9 @@ export interface Tool {
   /** V-bit included angle (adjustable bits: the current setting). */
   angleDeg?: number | null;
   tipDiameterMm?: number | null;
+  /** Thread mill: thread pitch and major diameter of the inside thread. */
+  pitchMm?: number | null;
+  threadDiameterMm?: number | null;
   stepoverPercent?: number | null;
   /** Recommended spindle speed (note only). */
   spindleRpm?: number | null;
