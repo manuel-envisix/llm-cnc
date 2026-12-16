@@ -53,6 +53,7 @@ import {
   turnLayout,
 } from '@/envisix/components/cam/transform';
 import { PreviewPanel } from '@/envisix/components/cam/preview-panel';
+import { SPEEDS, playedAt, stepFrom, timeline } from '@/envisix/components/cam/playback';
 import { MovePanel } from '@/envisix/components/cam/move-panel';
 
 /** Objects drilled at a point (Estlcam's Drill flyout). */
@@ -109,14 +110,42 @@ export function CamWorkbench() {
   const side = useSideView(showPath || showSide, data);
   // Estlcam Preview: "Show rapid moves" hides the rapids (kind 0) of the toolpath.
   const [showRapids, setShowRapids] = useState(true);
+  const allMoves = useMemo(() => allSegments(side.view), [side.view]);
+  const moveTimes = useMemo(
+    () => timeline(allMoves?.segments ?? [], side.view?.estimatedSeconds),
+    [allMoves, side.view],
+  );
+  // Estlcam Preview playback: how far the tool has come (seconds of machining), null = all.
+  const [play, setPlay] = useState<{ t: number; running: boolean; speed: number } | null>(null);
+  useEffect(() => setPlay(null), [side.view, showPath]);
+  useEffect(() => {
+    if (!play?.running) return;
+    let last = performance.now();
+    let frame = requestAnimationFrame(function tick(now) {
+      const dt = (now - last) / 1000;
+      last = now;
+      setPlay((p) => {
+        if (!p?.running) return p;
+        const t = p.t + dt * SPEEDS[p.speed]!;
+        return t >= moveTimes.total ? { ...p, t: moveTimes.total, running: false } : { ...p, t };
+      });
+      frame = requestAnimationFrame(tick);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [play?.running, moveTimes]);
+  const played = useMemo(
+    () => (play && allMoves ? playedAt(allMoves.segments, moveTimes, play.t) : null),
+    [play, allMoves, moveTimes],
+  );
   const toolpath = useMemo(() => {
-    const all = allSegments(side.view);
-    if (!all || showRapids) return all;
+    if (!allMoves) return null;
+    const moves = played ? played.segments : allMoves.segments;
+    if (showRapids) return { ...allMoves, segments: moves };
     const segments: number[] = [];
-    for (let i = 0; i < all.segments.length; i += 8)
-      if (all.segments[i] !== 0) segments.push(...all.segments.slice(i, i + 8));
-    return { ...all, segments };
-  }, [side.view, showRapids]);
+    for (let i = 0; i < moves.length; i += 8)
+      if (moves[i] !== 0) segments.push(...moves.slice(i, i + 8));
+    return { ...allMoves, segments };
+  }, [allMoves, played, showRapids]);
   const warned = data?.shapes.filter((s) => s.warning) ?? [];
   const active = toolById(activeId);
   // Ref (Estlcam): the point turning, flipping and stamping go about; null = selection centre.
@@ -965,6 +994,7 @@ export function CamWorkbench() {
           selectedLines={lineSelection}
           hover={hover}
           toolpath={showPath ? toolpath : null}
+          toolAt={showPath && played?.at ? [played.at[0], played.at[1]] : null}
           gridMm={grid}
           editTabs={activeId === 'tabs'}
           onHover={setHover}
@@ -1289,6 +1319,26 @@ export function CamWorkbench() {
               showRapids={showRapids}
               onShowRapids={setShowRapids}
               onSelect={selectKey}
+              playing={play?.running ?? false}
+              speed={SPEEDS[play?.speed ?? 2]!}
+              onPlay={() =>
+                setPlay((p) => {
+                  if (!p || p.t >= moveTimes.total) return { t: 0, running: true, speed: p?.speed ?? 2 };
+                  return { ...p, running: !p.running };
+                })
+              }
+              onStep={(direction) =>
+                setPlay((p) => {
+                  const now = p ?? { t: moveTimes.total, running: false, speed: 2 };
+                  // Playing: faster or slower. Paused: one move forward or back.
+                  if (now.running)
+                    return {
+                      ...now,
+                      speed: Math.min(SPEEDS.length - 1, Math.max(0, now.speed + direction)),
+                    };
+                  return { ...now, t: stepFrom(moveTimes, now.t, direction) };
+                })
+              }
             />
           )}
           {selected.length > 0 ? (

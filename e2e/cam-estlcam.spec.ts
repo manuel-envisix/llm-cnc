@@ -241,4 +241,20 @@ test('the side view shows the depth of every object and the tabs, and selects fr
   await page.getByLabel('Show rapid moves').uncheck();
   await expect(rapids).toHaveAttribute('d', '');
   await page.screenshot({ path: process.env.PREVIEW_SHOT ?? 'test-results/preview.png' });
+
+  // Playback: the cut grows behind a red dot; Play again pauses, the arrows then step.
+  const feed = page.locator('g[aria-label="Toolpath"] path').nth(1);
+  const full = (await feed.getAttribute('d')) ?? '';
+  await page.getByTestId('cam-play').click();
+  await expect(page.getByTestId('cam-play-tool')).toBeVisible();
+  await page.getByRole('button', { name: 'Faster' }).click();
+  await expect(page.getByTestId('cam-play-speed')).toHaveText('2×');
+  await page.getByTestId('cam-play').click();
+  await expect(page.getByTestId('cam-play')).toHaveAttribute('aria-pressed', 'false');
+  const paused = (await feed.getAttribute('d')) ?? '';
+  expect(paused.length).toBeLessThan(full.length);
+  await page.getByRole('button', { name: 'One move forward' }).click();
+  await expect
+    .poll(async () => ((await feed.getAttribute('d')) ?? '').length)
+    .toBeGreaterThanOrEqual(paused.length);
 });

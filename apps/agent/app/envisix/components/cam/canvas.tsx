@@ -80,6 +80,7 @@ export function CamCanvas({
   selectedLines,
   hover,
   toolpath,
+  toolAt,
   onHover,
   onObjectClick,
   onContourClick,
@@ -103,6 +104,8 @@ export function CamCanvas({
   hover: number | null;
   /** Moves of the G-code (stride 8, work coordinates), drawn over the drawing. */
   toolpath: { segments: number[]; segmentStride: number } | null;
+  /** Where the tool is during Preview playback (G-code X Y); null when not playing. */
+  toolAt?: [number, number] | null;
   onHover(index: number | null): void;
   onObjectClick(shape: Shape, additive: boolean): void;
   /**
@@ -580,6 +583,16 @@ export function CamCanvas({
             ))}
           {overlay}
           {toolpath && <ToolpathLayer preview={toolpath} origin={data.originMm} groove={groove} />}
+          {toolAt && (
+            <circle
+              data-testid="cam-play-tool"
+              cx={toolAt[0] - data.originMm[0]}
+              cy={toolAt[1] - data.originMm[1]}
+              r={Math.max(0.8, groove / 2)}
+              fill="oklch(0.6 0.24 27)"
+              pointerEvents="none"
+            />
+          )}
           {/* The job's X0 Y0 (Nullpunkt): X axis orange, Y axis violet as on the machine pages. */}
           {data.zeroMm && (
             <g data-testid="artwork-zero" pointerEvents="none" strokeWidth={2} vectorEffect="non-scaling-stroke">

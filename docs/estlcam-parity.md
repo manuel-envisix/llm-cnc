@@ -29,7 +29,9 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | Preview first asks for a depth for the yellow objects | the preview leaves objects without a depth out; the job asks for missing depths | differs | – |
 | Preview shows the toolpaths with dashed rapids, the machining time, and per tool change the operations in cutting order | the same in a Preview panel; a click on an operation selects its object | same | `e2e/cam-estlcam.spec.ts`, `apps/server/src/side-view.test.ts` |
 | "Show rapid moves" hides the rapids | the same | same | `e2e/cam-estlcam.spec.ts` |
-| Playback buttons step through the program and turn the view | not done: the side view shows the depth instead | differs | – |
+| Play draws the toolpath as far as the tool has come, the tool as a red dot, at about machining speed; a second click pauses | the same; the moves are timed from the estimated machining time | same | `e2e/cam-estlcam.spec.ts`, `playback.test.ts` |
+| While it plays, the arrow buttons make it faster; while paused, the back arrow steps one move back | the same, with the speed shown (¼× to 512×) | same | `e2e/cam-estlcam.spec.ts` |
+| Four arrows and a turn button rotate the 3D view | not done: the side view shows the depth instead | differs | – |
 
 ## Operation tools: Part, Hole, Engraving, Drill
 

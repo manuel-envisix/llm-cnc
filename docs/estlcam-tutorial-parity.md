@@ -38,7 +38,7 @@ listed at the end; this page is about CAM.
 | Move objects on the work area; it stays where it is | the workpiece is pinned once objects move; "Centre on workpiece" centres it again | same |
 | Zero point in the work area's centre | origin `stock-centre` | same |
 | Save CNC program asks for the depth of objects without one (20 mm on 19 mm) | job depth; may reach into the spoilboard allowance (B-41) | same |
-| Preview, simulation | Preview panel: toolpaths, machining time, objects per tool change in cutting order, rapids on or off | same, replayed; the cut is not played back |
+| Preview, simulation | Preview panel: toolpaths, machining time, objects per tool change in cutting order, rapids on or off | same, replayed; Play draws the cut as it goes, faster, slower and step by step |
 | Save project (.E12) | every change is stored at once (B-33) | other way |
 
 ## Unterteil inside (28:35–36:55)

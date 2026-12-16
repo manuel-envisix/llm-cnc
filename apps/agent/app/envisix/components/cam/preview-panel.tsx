@@ -24,6 +24,10 @@ export function PreviewPanel({
   showRapids,
   onShowRapids,
   onSelect,
+  playing,
+  speed,
+  onPlay,
+  onStep,
 }: {
   className?: string;
   view: SideView | null;
@@ -34,6 +38,12 @@ export function PreviewPanel({
   showRapids: boolean;
   onShowRapids(on: boolean): void;
   onSelect(key: string, add: boolean): void;
+  playing: boolean;
+  /** Playback speed, 1 = machining time. */
+  speed: number;
+  onPlay(): void;
+  /** −1 or +1: slower or faster while playing, one move back or forward while paused. */
+  onStep(direction: 1 | -1): void;
 }) {
   const kind = (key: string) => {
     if (!key.startsWith('s')) return 'Engraving';
@@ -82,6 +92,42 @@ export function PreviewPanel({
             ))}
           </ol>
         </>
+      )}
+      {view && (
+        <div className="mt-2 flex items-center gap-1" role="group" aria-label="Playback">
+          <button
+            type="button"
+            className="rounded border px-2 py-0.5 hover:bg-muted"
+            aria-label={playing ? 'Slower' : 'One move back'}
+            title={playing ? 'Slower' : 'One move back'}
+            onClick={() => onStep(-1)}
+          >
+            ◀◀
+          </button>
+          <button
+            type="button"
+            data-testid="cam-play"
+            className={cn('rounded border px-2 py-0.5 hover:bg-muted', playing && 'bg-red-100 text-red-700')}
+            aria-label={playing ? 'Pause' : 'Play'}
+            aria-pressed={playing}
+            title="Plays the toolpath as the machine will cut it; a second click pauses"
+            onClick={onPlay}
+          >
+            ▶
+          </button>
+          <button
+            type="button"
+            className="rounded border px-2 py-0.5 hover:bg-muted"
+            aria-label={playing ? 'Faster' : 'One move forward'}
+            title={playing ? 'Faster' : 'One move forward'}
+            onClick={() => onStep(1)}
+          >
+            ▶▶
+          </button>
+          <span className="ml-1 text-muted-foreground" data-testid="cam-play-speed">
+            {speed}×
+          </span>
+        </div>
       )}
       <label className="mt-2 flex items-center gap-1">
         <input
