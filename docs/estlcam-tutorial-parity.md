@@ -52,7 +52,7 @@ listed at the end; this page is about CAM.
 | Finishing −0.3 makes pockets bigger | Finishing field, negative | same, replayed |
 | Part + Cut-out, both selected, "Island" | Island; with objects inside selected only those stay standing | same, replayed |
 | Circular pockets for magnets: depth 10, start depth 5 | Circular pocket, depth and start; the path edits are greyed out | same, replayed |
-| Engrave 4 lines, select them, depth 1 mm | Engrave: click the lines; Select with Shift; depth in the line panel (`lineDepths`) | same |
+| Engrave 4 lines, select them, depth 1 mm | Engrave: click the lines; Select with Shift; depth in the line panel (`lineDepths`) | same, replayed (the flyout also offers right and left of the line, now in Envisix too) |
 | Part 20 mm deep, 4 tabs | Part, tabs | same |
 
 ## Unterteil outside (43:08–46:15)

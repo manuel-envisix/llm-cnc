@@ -924,6 +924,13 @@ export const ACTIONS = {
               .describe(
                 "Thread variant of a thread object (Estlcam's four thread buttons): inside-right (the default, a tapped hole), inside-left, outside-right or outside-left (a stud: the circle is its outside, the thread mill cuts down to the ISO core diameter).",
               ),
+            side: z
+              .enum(['centre', 'right', 'left'])
+              .nullable()
+              .optional()
+              .describe(
+                'Engraving object only (Estlcam Gravur): centre (the default) puts the tool centre on the contour; right or left puts the tool beside it, its edge on the contour, as seen in the direction the contour was drawn.',
+              ),
             tabs: z
               .object({
                 count: z.number().int().min(0).max(20).optional(),
@@ -1002,6 +1009,12 @@ export const ACTIONS = {
         .optional()
         .describe(
           'Own engraving depth per open line in mm (Estlcam: select lines, set Frästiefe), {"<line index>": depth}; null goes back to the job depth. A line with its own depth needs no job depth.',
+        ),
+      lineSides: z
+        .record(z.string().regex(/^\d+$/), z.enum(['centre', 'right', 'left']).nullable())
+        .optional()
+        .describe(
+          'Engraving side per open line (Estlcam Gravur rechts, links), {"<line index>": side}: centre (the default) runs the tool centre on the line; right or left runs the tool beside it, its edge on the line, as seen in the direction the line was drawn. null goes back to centre.',
         ),
       lineStarts: z
         .record(z.string().regex(/^\d+$/), z.tuple([z.number(), z.number()]).nullable())

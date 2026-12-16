@@ -5,6 +5,7 @@ import {
   artworkTabMarks,
   autoOvercutCorners,
   type PocketStrategy,
+  type EngraveSide,
   type ThreadKind,
   autoTabPoints,
   addedRegion,
@@ -44,6 +45,8 @@ export interface ShapeSettings {
   pocketing?: PocketStrategy;
   /** Thread variant (Estlcam's four thread buttons); missing = inside right-hand. */
   thread?: ThreadKind;
+  /** Engraving beside the contour (Estlcam Gravur rechts, links); missing = on it. */
+  side?: EngraveSide;
   tabs?: Partial<TabSettings>;
 }
 
@@ -56,6 +59,7 @@ export interface ShapeSettingsChange {
   toolId?: string | null | undefined;
   pocketing?: PocketStrategy | null | undefined;
   thread?: ThreadKind | null | undefined;
+  side?: EngraveSide | 'centre' | null | undefined;
   tabs?:
     | {
         count?: number | undefined;
@@ -169,6 +173,8 @@ export interface StagedArtwork {
   lineDepths?: Record<string, number> | null;
   /** Start point of an open line (by index): the end it is cut from (Estlcam Startpunkt). */
   lineStarts?: Record<string, [number, number]> | null;
+  /** Engraving side of an open line (by index); missing = on the line. */
+  lineSides?: Record<string, EngraveSide> | null;
 }
 
 export type ArtworkOrigin = 'stock' | 'stock-centre' | 'front-left' | 'centre' | 'point';
@@ -429,6 +435,14 @@ export class ArtworkService {
     return out;
   }
 
+  shapeSides(item: StagedArtwork): Record<string, EngraveSide> {
+    const out: Record<string, EngraveSide> = {};
+    for (const [k, v] of Object.entries(item.shapeSettings ?? {})) {
+      if (v.side) out[k] = v.side;
+    }
+    return out;
+  }
+
   shapePocketing(item: StagedArtwork): Record<string, PocketStrategy> {
     const out: Record<string, PocketStrategy> = {};
     for (const [k, v] of Object.entries(item.shapeSettings ?? {})) {
@@ -646,6 +660,7 @@ export class ArtworkService {
       allLines?: 'outline' | 'skip' | undefined;
       lineDepths?: Record<string, number | null> | undefined;
       lineStarts?: Record<string, [number, number] | null> | undefined;
+      lineSides?: Record<string, EngraveSide | 'centre' | null> | undefined;
       zeroCentre?: boolean | undefined;
       zeroMargin?: ZeroMargin | undefined;
     },
@@ -857,6 +872,8 @@ export class ArtworkService {
         else if (set.pocketing !== undefined) current.pocketing = set.pocketing;
         if (set.thread === null || set.thread === 'inside-right') delete current.thread;
         else if (set.thread !== undefined) current.thread = set.thread;
+        if (set.side === null || set.side === 'centre') delete current.side;
+        else if (set.side !== undefined) current.side = set.side;
         if (set.tabs === null) delete current.tabs;
         else if (set.tabs !== undefined) {
           const fields = Object.fromEntries(
@@ -936,6 +953,19 @@ export class ArtworkService {
         }
       }
       item.lineStarts = Object.keys(starts).length ? starts : null;
+    }
+    if (change.lineSides !== undefined) {
+      const count = geometry.lines.length;
+      const sides = { ...(item.lineSides ?? {}) };
+      for (const [k, v] of Object.entries(change.lineSides)) {
+        const i = Number(k);
+        if (!(i < count)) {
+          throw new ArtworkError('LINE_UNKNOWN', `Open line ${k} does not exist (0..${count - 1})`);
+        }
+        if (v === null || v === 'centre') delete sides[String(i)];
+        else sides[String(i)] = v;
+      }
+      item.lineSides = Object.keys(sides).length ? sides : null;
     }
     item.modes = next;
     if (change.autoTabs) {
@@ -1374,6 +1404,13 @@ export class ArtworkService {
             ? item.shapeSettings?.[String(region.copyOf)]?.thread
             : undefined) ??
           'inside-right',
+        /** Engraving on the contour or beside it, right or left of its drawn direction. */
+        side:
+          item.shapeSettings?.[String(index)]?.side ??
+          (region.copyOf !== undefined
+            ? item.shapeSettings?.[String(region.copyOf)]?.side
+            : undefined) ??
+          'centre',
         /** false: cut along the outer outline only, the holes are left alone. */
         cutsHoles: !bareShapes.has(index),
         /** Its tool (own or the drawing's); null = the installed tool. */
@@ -1562,6 +1599,7 @@ export class ArtworkService {
           mode: (item.skipLines ?? []).includes(index) ? ('skip' as const) : ('outline' as const),
           depthMm: item.lineDepths?.[String(index)] ?? null,
           start: item.lineStarts?.[String(index)] ?? null,
+          side: item.lineSides?.[String(index)] ?? 'centre',
           ...(index >= own ? { fromText: textOf(index) } : {}),
           ...(index < own && index >= own - (item.drawnLines?.length ?? 0)
             ? { fromHand: index - (own - (item.drawnLines?.length ?? 0)) }
@@ -1688,11 +1726,13 @@ export class ArtworkService {
           regionFinishMm: this.shapeFinish(item),
           regionStartDepthMm: this.shapeStartDepths(item),
           regionPocketing: this.shapePocketing(item),
+          regionSide: this.shapeSides(item),
           regionThread: this.shapeThreads(item),
           outerOnly: this.outerOnly(item, analyzed.geometry),
           skipLines: linesHere ? (item.skipLines ?? []) : analyzed.geometry.lines.map((_, i) => i),
           lineDepthMm: item.lineDepths ?? {},
           lineStarts: item.lineStarts ?? {},
+          lineSides: item.lineSides ?? {},
           partOrder: this.partOrder(item, modes),
           tabPoints: item.tabPoints ?? {},
           cornerOvercuts: item.cornerOvercuts ?? {},

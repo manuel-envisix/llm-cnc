@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import { grooveCentre, shifted, sideFromClick } from './side-band';
+
+describe('engraving band beside the line', () => {
+  it('moves a line drawn upwards to +X for right and to −X for left', () => {
+    const up: [number, number][] = [
+      [10, 30],
+      [10, 50],
+    ];
+    expect(grooveCentre(up, 'right', 3)).toEqual([
+      [11.5, 30],
+      [11.5, 50],
+    ]);
+    expect(grooveCentre(up, 'left', 3)).toEqual([
+      [8.5, 30],
+      [8.5, 50],
+    ]);
+    expect(grooveCentre(up, 'centre', 3)).toEqual(up);
+  });
+
+  it('moves a counter-clockwise square inwards to its left', () => {
+    const square: [number, number][] = [
+      [0, 0],
+      [10, 0],
+      [10, 10],
+      [0, 10],
+      [0, 0],
+    ];
+    const inner = shifted(square, 1, true);
+    expect(inner).toEqual([
+      [1, 1],
+      [9, 1],
+      [9, 9],
+      [1, 9],
+      [1, 1],
+    ]);
+  });
+
+  it('reads the side from the end nearest to the click, as Estlcam does', () => {
+    const up: [number, number][] = [
+      [10, 30],
+      [10, 50],
+    ];
+    expect(sideFromClick(up, [10, 35], 'right')).toBe('right');
+    expect(sideFromClick(up, [10, 45], 'right')).toBe('left');
+    expect(sideFromClick(up, [10, 45], 'centre')).toBe('centre');
+  });
+});

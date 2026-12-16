@@ -792,6 +792,10 @@ export interface ArtworkCutOptions {
   regionPocketing?: Readonly<Record<number, PocketStrategy>>;
   /** Thread variant per shape index; missing = inside right-hand. */
   regionThread?: Readonly<Record<number, ThreadKind>>;
+  /** Engraving side per shape index (outline mode); missing = on the line. */
+  regionSide?: Readonly<Record<number, EngraveSide>>;
+  /** Engraving side per open line (by index); missing = on the line. */
+  lineSides?: Readonly<Record<number, EngraveSide>>;
   /** Shapes cut along their outer outline only: their holes are neither cut nor kept. */
   outerOnly?: readonly number[];
   /** Open lines of the drawing (by index) that are not engraved. */
@@ -938,6 +942,75 @@ export interface ThreadPath {
 }
 
 /** How a pocket is cleared: Estlcam Linear or Parallel. */
+/**
+ * Side of an engraving (Estlcam Gravur rechts, links): the tool runs beside the line, its edge on
+ * the line, right or left as seen in the direction the line was drawn. Missing: on the line.
+ */
+export type EngraveSide = 'left' | 'right';
+export const ENGRAVE_SIDES: readonly EngraveSide[] = ['left', 'right'];
+
+/**
+ * An open line moved sideways by `d` mm: left of its direction for d > 0, right for d < 0.
+ * Outside corners get an arc round the drawn corner, inside corners meet where both moved
+ * segments cross.
+ */
+export function offsetOpenLine(line: readonly Pt[], d: number): Pt[] {
+  const pts = line.filter(
+    (p, i) => i === 0 || Math.hypot(p[0] - line[i - 1]![0], p[1] - line[i - 1]![1]) > 1e-9,
+  );
+  if (pts.length < 2 || d === 0) return [...pts];
+  const dirs = pts.slice(1).map((b, i) => {
+    const a = pts[i]!;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    return [(b[0] - a[0]) / len, (b[1] - a[1]) / len] as const;
+  });
+  const shift = (p: Pt, dir: readonly [number, number]): Pt => [
+    p[0] - dir[1] * d,
+    p[1] + dir[0] * d,
+  ];
+  const out: Pt[] = [shift(pts[0]!, dirs[0]!)];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const v = pts[i]!;
+    const a = dirs[i - 1]!;
+    const b = dirs[i]!;
+    const cross = a[0] * b[1] - a[1] * b[0];
+    const endA = shift(v, a);
+    const startB = shift(v, b);
+    if (Math.abs(cross) < 1e-9) {
+      out.push(endA);
+    } else if (cross * d < 0) {
+      // Outside corner: an arc of radius |d| round the drawn corner.
+      const a0 = Math.atan2(endA[1] - v[1], endA[0] - v[0]);
+      let a1 = Math.atan2(startB[1] - v[1], startB[0] - v[0]);
+      if (cross < 0) while (a1 > a0) a1 -= 2 * Math.PI;
+      else while (a1 < a0) a1 += 2 * Math.PI;
+      const steps = Math.max(1, Math.ceil(Math.abs(a1 - a0) / (Math.PI / 18)));
+      for (let k = 0; k <= steps; k++) {
+        const t = a0 + ((a1 - a0) * k) / steps;
+        out.push([v[0] + Math.abs(d) * Math.cos(t), v[1] + Math.abs(d) * Math.sin(t)]);
+      }
+    } else {
+      // Inside corner: where the two moved segments cross.
+      const t = ((startB[0] - endA[0]) * b[1] - (startB[1] - endA[1]) * b[0]) / cross;
+      out.push([endA[0] + a[0] * t, endA[1] + a[1] * t]);
+    }
+  }
+  out.push(shift(pts[pts.length - 1]!, dirs[dirs.length - 1]!));
+  return out;
+}
+
+/**
+ * A closed loop moved to one side of its drawn direction by the tool radius, in that direction.
+ * Empty when the loop is too small for the tool on that side.
+ */
+export function sideLoops(loop: Pt[], side: EngraveSide, r: number): Pt[][] {
+  const ccw = signedArea(loop) > 0;
+  // Left of a counter-clockwise loop is its inside (replayed: right of it is outside).
+  const inward = (side === 'left') === ccw;
+  const moved = offsetLoop(loop, inward ? -r : r);
+  return ccw ? moved : moved.map((l) => [...l].reverse());
+}
+
 export type PocketStrategy = 'linear' | 'parallel';
 export const POCKET_STRATEGIES: readonly PocketStrategy[] = ['linear', 'parallel'];
 
@@ -1052,8 +1125,10 @@ export function artworkToolpaths(
     const fromEnd =
       at &&
       Math.hypot(last[0] - at[0], last[1] - at[1]) < Math.hypot(first[0] - at[0], first[1] - at[1]);
+    const side = options.lineSides?.[i];
+    const cut = side && !vbit ? offsetOpenLine(line, side === 'left' ? r : -r) : line;
     paths.push({
-      points: fromEnd ? [...line].reverse() : line,
+      points: fromEnd ? [...cut].reverse() : cut,
       closed: false,
       depthMm: options.lineDepthMm?.[i] ?? options.depthMm,
       stage: 0,
@@ -1150,7 +1225,17 @@ export function artworkToolpaths(
     }
     if (mode === 'outline') {
       const start = options.startPoints?.[region.index]?.[0];
-      for (const loop of region.loops) {
+      const side = vbit ? undefined : regionSetting(options.regionSide, region);
+      const loops = side ? region.loops.flatMap((l) => sideLoops(l, side, r)) : region.loops;
+      if (side && loops.length < region.loops.length) {
+        diagnostics.push({
+          severity: 'warning',
+          code: 'ENGRAVE_SIDE_TOO_TIGHT',
+          message: `Shape ${region.index + 1}: a contour is too small for the tool on the ${side} side and is not engraved`,
+          region: region.index,
+        });
+      }
+      for (const loop of loops) {
         paths.push({
           points: startLoopAt(loop, start),
           closed: true,

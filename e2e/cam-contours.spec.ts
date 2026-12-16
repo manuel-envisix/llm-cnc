@@ -357,6 +357,56 @@ test('Start point on an open engraving: only an end, every pass from there', asy
   await expect(page.getByTestId('cam-line-start')).toHaveCount(0);
 });
 
+test('Engrave right or left of the line, read from the end nearest the click', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  await act(request, 'set_workpiece', {
+    widthMm: 200,
+    depthMm: 150,
+    thicknessMm: 9,
+    material: 'MDF',
+  });
+  // A line drawn upwards, from (0, 0) to (0, 60), and one to the right that gives the drawing
+  // its width.
+  const line = (x0: number, y0: number, x1: number, y1: number) =>
+    ['0', 'LINE', '8', '0', '10', x0, '20', y0, '11', x1, '21', y1].map(String).join('\n');
+  const dxf = file(line(0, 0, 0, 60), line(40, 0, 60, 0));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Side', dxf })).status).toBe(200);
+  await act(request, 'update_artwork', { allLines: 'skip' });
+  const side = async () =>
+    (
+      (await act(request, 'get_artwork')).json.openLines as { side?: string; bounds: number[] }[]
+    ).find((l) => l.bounds[3]! - l.bounds[1]! > 1)?.side;
+
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-open-line')).toHaveCount(2, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-engrave').click();
+  // Auto and Manual sit in the second column; the side tiles in the first, On the line pressed.
+  await expect(page.getByTestId('cam-tool-engrave-auto')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('cam-tool-engrave-centre')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('cam-tool-engrave-right').click();
+  await expect(page.getByTestId('cam-tool-engrave-right')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('cam-tool-engrave-auto')).toHaveAttribute('aria-pressed', 'true');
+  // Clicked near its start, the line is engraved on its right: towards +X.
+  const low = await hover(page, 0, 10);
+  await page.mouse.click(low.x, low.y);
+  await expect.poll(side).toBe('right');
+  await expect(page.getByTestId('cam-line-band')).toHaveAttribute('data-side', 'right');
+  const box = await page.getByTestId('cam-line-band').boundingBox();
+  expect(box!.x).toBeGreaterThan(low.x - 2);
+  // Clicked near its end, Estlcam reads it the other way round: right of a line going down.
+  const high = await hover(page, 0, 50);
+  await page.mouse.click(high.x, high.y);
+  await expect.poll(side).toBe('left');
+  // The Left tile turns the selected line to the left of its drawn direction.
+  await page.getByTestId('cam-tool-engrave-left').click();
+  await page.getByTestId('cam-tool-engrave-centre').click();
+  await expect.poll(side).toBe('centre');
+});
+
 test('Start point and Lead in on a part; the lead-in takes the tab away', async ({
   page,
   request,

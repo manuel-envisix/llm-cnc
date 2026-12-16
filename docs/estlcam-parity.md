@@ -49,6 +49,9 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | Away from circles Drill snaps to corners and line ends and drills there as an object of its own; the dot is red when free, blue when snapped | the same; the hole is a small ring of the tool's size, drilled at its centre | same | `e2e/cam-contours.spec.ts` |
 | Drill has point functions like Zero: Automatic, crossing of two lines, circle through three points | the same | same | `e2e/cam-contours.spec.ts` |
 | Drill flyout: Drill, Helical drill, Thread | Drill, Circular pocket, Thread | same | `apps/server/src/thread.test.ts` |
+| Engraving flyout: on the line, right, left; next to them Auto and Manual. A selected engraving changes to the side clicked | the same | same | `e2e/cam-contours.spec.ts` |
+| Right and left of a closed contour follow its drawn direction: right of a counter-clockwise rectangle is outside with rounded corners, of a clockwise one inside | the same | same | `packages/cam/src/estlcam-parity.test.ts` |
+| Right and left of an open line are read from the end nearest the click; a second click from the other end adds a second engraving on the other side | the side is read the same way; a line keeps one engraving, so the second click turns it to the other side | other way | `e2e/cam-contours.spec.ts` |
 | A box dragged with an operation tool gives it to every contour inside | the same | not replayed yet: the lab cannot drag | – |
 | Carve on letters and logos | Carve with a V-bit | not replayed yet: the lab has no V-bit | – |
 

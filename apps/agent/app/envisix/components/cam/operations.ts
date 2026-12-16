@@ -30,6 +30,9 @@ import {
   X,
   type LucideIcon,
   PanelBottom,
+  ArrowLeftFromLine,
+  ArrowRightFromLine,
+  SeparatorVertical,
 } from 'lucide-react';
 import type { Mode } from '@/envisix/components/artwork/model';
 
@@ -58,7 +61,9 @@ export type PaletteKind =
   | 'trace'
   | 'stamp'
   /** A point function of Drill (Automatic, Crossing, Circle centre). */
-  | 'point';
+  | 'point'
+  /** A side of Engrave: on the line, right or left of it. */
+  | 'side';
 
 export type PaletteId =
   // main column
@@ -91,6 +96,9 @@ export type PaletteId =
   | 'cutout-manual'
   | 'engrave-auto'
   | 'engrave-manual'
+  | 'engrave-centre'
+  | 'engrave-right'
+  | 'engrave-left'
   | 'carve-auto'
   | 'carve-manual'
   | 'drill-plain'
@@ -166,8 +174,14 @@ const path = (t: Entry): PaletteTool => ({ place: 'path', status: 'ready', ...t 
  * the pointer; Manual draws a new contour along the drawing, for drawings whose lines do not
  * form the wanted contour by themselves.
  */
-const autoManual = (parent: PaletteId, mode: Mode, name: string): PaletteTool[] => [
+const autoManual = (
+  parent: PaletteId,
+  mode: Mode,
+  name: string,
+  column: 1 | 2 = 1,
+): PaletteTool[] => [
   fly(parent, {
+    column,
     id: `${parent}-auto` as PaletteId,
     label: 'Auto',
     estlcam: 'Automatisch',
@@ -177,6 +191,7 @@ const autoManual = (parent: PaletteId, mode: Mode, name: string): PaletteTool[] 
     mode,
   }),
   fly(parent, {
+    column,
     id: `${parent}-manual` as PaletteId,
     label: 'Manual',
     estlcam: 'Manuell',
@@ -357,7 +372,32 @@ export const PALETTE: readonly PaletteTool[] = [
 
   ...autoManual('part', 'part', 'parts'),
   ...autoManual('cutout', 'cutout', 'cutouts'),
-  ...autoManual('engrave', 'outline', 'engravings'),
+  // Engrave: where the tool runs (column 1), how the contour is picked (column 2), as in Estlcam.
+  fly('engrave', {
+    id: 'engrave-centre',
+    label: 'On the line',
+    estlcam: 'Gravur',
+    hint: 'The tool centre follows the line. Changes the selected engravings too.',
+    icon: SeparatorVertical,
+    kind: 'side',
+  }),
+  fly('engrave', {
+    id: 'engrave-right',
+    label: 'Right',
+    estlcam: 'Gravur rechts',
+    hint: 'The tool runs right of the line, its edge on the line, seen in the direction the line was drawn. Changes the selected engravings too.',
+    icon: ArrowRightFromLine,
+    kind: 'side',
+  }),
+  fly('engrave', {
+    id: 'engrave-left',
+    label: 'Left',
+    estlcam: 'Gravur links',
+    hint: 'The tool runs left of the line, its edge on the line, seen in the direction the line was drawn. Changes the selected engravings too.',
+    icon: ArrowLeftFromLine,
+    kind: 'side',
+  }),
+  ...autoManual('engrave', 'outline', 'engravings', 2),
   ...autoManual('carve', 'vcarve', 'V-carvings'),
   fly('drill', {
     id: 'drill-plain',
@@ -624,7 +664,7 @@ export const toolById = (id: PaletteId) => PALETTE.find((t) => t.id === id)!;
 /** The tool a main tile picks: the first ready click tool of its flyout (Auto, Automatic), else itself. */
 export function defaultChild(tile: PaletteTool): PaletteTool {
   return (
-    flyout(tile.id, 1).find(
+    [...flyout(tile.id, 1), ...flyout(tile.id, 2)].find(
       (t) =>
         t.status === 'ready' && (t.kind === 'assign' || t.kind === 'select' || t.kind === 'place'),
     ) ?? tile

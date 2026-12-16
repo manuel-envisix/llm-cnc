@@ -384,6 +384,10 @@ function operationPaths(
         regionThread: Object.fromEntries(
           Object.entries(op.regionThread).map(([k, v]) => [Number(k), v]),
         ),
+        regionSide: Object.fromEntries(
+          Object.entries(op.regionSide).map(([k, v]) => [Number(k), v]),
+        ),
+        lineSides: Object.fromEntries(Object.entries(op.lineSides).map(([k, v]) => [Number(k), v])),
         outerOnly: op.outerOnly,
         skipLines: op.skipLines,
         ...(op.vcarveFloorStepMm !== undefined ? { vcarveFloorStepMm: op.vcarveFloorStepMm } : {}),

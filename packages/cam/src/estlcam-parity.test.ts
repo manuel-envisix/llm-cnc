@@ -6,6 +6,7 @@ import {
   autoOvercutCorners,
   autoTabPoints,
   layoutGeometry,
+  offsetOpenLine,
   overcutLoop,
   startLoopAt,
 } from './artwork.ts';
@@ -680,6 +681,114 @@ describe('start point of an open engraving (Startpunkt)', () => {
     // The point lies next to the right end of the line (drawing x 30).
     expect(run({ 0: [29, 0] })).toEqual([-1, -1, -1]);
     expect(run({ 0: [1, 0] })).toEqual([1, 1, 1]);
+  });
+});
+
+describe('engraving right or left of the line (Gravur rechts, links)', () => {
+  // Replayed in Estlcam: the band of a line drawn upwards lies right of it (+X) with "right",
+  // left of it with "left", its edge on the line. A counter-clockwise rectangle is cut outside
+  // with rounded corners with "right" and inside with "left"; a clockwise one the other way.
+  const opts = {
+    tool: flat3,
+    depthMm: 1,
+    depthPerPassMm: 3,
+    stepoverPercent: 40,
+    modes: ['outline' as const],
+    defaultMode: 'outline' as const,
+  };
+  const up: [number, number][] = [
+    [10, 30],
+    [10, 50],
+  ];
+  const ccw: [number, number][] = [
+    [0, 0],
+    [40, 0],
+    [40, 20],
+    [0, 20],
+    [0, 0],
+  ];
+  const geo = (lines: [number, number][][], loops: [number, number][][] = []) => ({
+    regions: loops.map((l, index) => ({
+      index,
+      loops: [l],
+      minX: 0,
+      minY: 0,
+      maxX: 40,
+      maxY: 20,
+      areaMm2: 800,
+      layer: null,
+      insideDepth: 0,
+      insideOtherLayer: false,
+    })),
+    lines,
+    widthMm: 40,
+    heightMm: 50,
+  });
+
+  it('moves an open line by the tool radius to the chosen side', () => {
+    const xs = (side?: 'left' | 'right') =>
+      artworkToolpaths(geo([up]), {
+        ...opts,
+        ...(side ? { lineSides: { 0: side } } : {}),
+      }).paths[0]!.points.map((p) => p[0]);
+    expect(xs()).toEqual([10, 10]);
+    expect(xs('right')).toEqual([11.5, 11.5]);
+    expect(xs('left')).toEqual([8.5, 8.5]);
+  });
+
+  it('meets inside corners and rounds outside corners of an open line', () => {
+    // Right, then up: a left turn. Right of it is the outside.
+    const bend: [number, number][] = [
+      [0, 0],
+      [10, 0],
+      [10, 10],
+    ];
+    const inside = offsetOpenLine(bend, 1);
+    expect(inside).toEqual([
+      [0, 1],
+      [9, 1],
+      [9, 10],
+    ]);
+    const outside = offsetOpenLine(bend, -1);
+    expect(outside.length).toBeGreaterThan(4);
+    for (const p of outside.slice(1, -1)) {
+      expect(Math.hypot(p[0] - 10, p[1] - 0)).toBeCloseTo(1, 6);
+    }
+  });
+
+  it('cuts a counter-clockwise contour outside with right and inside with left', () => {
+    const box = (side: 'left' | 'right') => {
+      const pts = artworkToolpaths(geo([], [ccw]), { ...opts, regionSide: { 0: side } }).paths[0]!
+        .points;
+      const xs = pts.map((p) => p[0]);
+      return [Math.min(...xs), Math.max(...xs)];
+    };
+    expect(box('left')[0]).toBeCloseTo(1.5, 3);
+    expect(box('left')[1]).toBeCloseTo(38.5, 3);
+    expect(box('right')[0]).toBeCloseTo(-1.5, 3);
+    expect(box('right')[1]).toBeCloseTo(41.5, 3);
+  });
+
+  it('cuts a clockwise contour inside with right', () => {
+    const cw = [...ccw].reverse();
+    const xs = artworkToolpaths(geo([], [cw]), {
+      ...opts,
+      regionSide: { 0: 'right' },
+    }).paths[0]!.points.map((p) => p[0]);
+    expect(Math.min(...xs)).toBeCloseTo(1.5, 3);
+  });
+
+  it('keeps the drawn direction on the moved contour', () => {
+    const area = (pts: readonly (readonly [number, number])[]) =>
+      pts.reduce((a, p, i) => {
+        const q = pts[(i + 1) % pts.length]!;
+        return a + p[0] * q[1] - q[0] * p[1];
+      }, 0);
+    const cw = [...ccw].reverse();
+    for (const side of ['left', 'right'] as const) {
+      const moved = artworkToolpaths(geo([], [cw]), { ...opts, regionSide: { 0: side } }).paths[0]!;
+      expect(area(moved.points)).toBeLessThan(0);
+    }
   });
 });
 

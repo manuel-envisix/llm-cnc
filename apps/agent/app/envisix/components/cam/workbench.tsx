@@ -4,8 +4,15 @@ import { Button } from '@/envisix/components/ui/button';
 import { api } from '@/envisix/lib/api';
 import { cn } from '@/envisix/lib/utils';
 import { useStore } from '@/envisix/state/store';
-import { MODE_LABEL, THROUGH, type Mode, type Shape } from '@/envisix/components/artwork/model';
+import {
+  MODE_LABEL,
+  THROUGH,
+  type EngraveSide,
+  type Mode,
+  type Shape,
+} from '@/envisix/components/artwork/model';
 import { SideViewPanel, allSegments, useSideView } from './side-view';
+import { sideFromClick } from './side-band';
 import { useImageOpen } from '@/envisix/components/artwork/use-image-open';
 import { CamCanvas } from '@/envisix/components/cam/canvas';
 import { AutoOvercutsPanel } from '@/envisix/components/cam/auto-overcuts';
@@ -172,6 +179,8 @@ export function CamWorkbench() {
   });
   // Drill's point function (Estlcam: next to Drill), and whether a circle is in its reach.
   const [drillPoint, setDrillPoint] = useState<PaletteId>('drill-auto');
+  /** Where Engrave puts the tool: on the line, or right or left of it (Estlcam). */
+  const [engraveSide, setEngraveSide] = useState<EngraveSide>('centre');
   const [drillCircle, setDrillCircle] = useState(false);
   const drillPick = useZeroPick({
     data,
@@ -398,6 +407,8 @@ export function CamWorkbench() {
         setDrillPoint(t.id);
         setActiveId('drill-plain');
         return;
+      case 'side':
+        return chooseSide(t.id.replace('engrave-', '') as EngraveSide);
       case 'apply':
         if (t.id === 'island') return void island();
         if (t.mode) setModes([...selection], t.mode);
@@ -409,6 +420,33 @@ export function CamWorkbench() {
       return;
     }
     choose(t);
+  };
+
+  /**
+   * A side of Engrave: later clicks engrave there, and the selected engravings change to it
+   * (Estlcam). Engrave stays active, with Auto unless Manual was chosen.
+   */
+  const chooseSide = (side: EngraveSide) => {
+    setEngraveSide(side);
+    if (data) {
+      const shapes = [...selection].filter(
+        (i) => data.shapes[i]?.mode === 'outline' && (data.shapes[i]?.side ?? 'centre') !== side,
+      );
+      const lines = [...lineSelection].filter(
+        (i) =>
+          data.openLines?.[i]?.mode === 'outline' && (data.openLines[i]?.side ?? 'centre') !== side,
+      );
+      if (shapes.length || lines.length) {
+        void edit({
+          ...(shapes.length
+            ? { shapeSettings: Object.fromEntries(shapes.map((i) => [String(i), { side }])) }
+            : {}),
+          ...(lines.length ? { lineSides: Object.fromEntries(lines.map((i) => [String(i), side])) } : {}),
+        });
+      }
+    }
+    setMainId('engrave');
+    if (activeId !== 'engrave-manual') setActiveId('engrave-auto');
   };
 
   const selectOne = (index: number, additive: boolean) =>
@@ -449,12 +487,21 @@ export function CamWorkbench() {
     if (!data || active.kind !== 'assign' || !active.mode) return;
     const mode = active.mode;
     if (!additive) setLineSelection(new Set());
+    // Engrave puts the tool where its side tile says (Estlcam Gravur rechts, links).
+    const side = mode === 'outline' ? { side: engraveSide } : {};
     if (loop === 0) {
       const outerOnly = mode !== 'vcarve' && shape.loops.length > 1 && shape.cutsHoles !== false;
-      if (shape.mode !== mode || outerOnly) {
+      const sideChange = mode === 'outline' && (shape.side ?? 'centre') !== engraveSide;
+      if (shape.mode !== mode || outerOnly || sideChange) {
         void edit({
           modes: { [String(shape.index)]: mode },
-          ...(outerOnly ? { shapeSettings: { [String(shape.index)]: { holes: false } } } : {}),
+          ...(outerOnly || sideChange
+            ? {
+                shapeSettings: {
+                  [String(shape.index)]: { ...(outerOnly ? { holes: false } : {}), ...side },
+                },
+              }
+            : {}),
         });
       }
       selectOne(shape.index, additive);
@@ -465,7 +512,13 @@ export function CamWorkbench() {
       (c) => typeof c === 'object' && 'shape' in c && c.shape === shape.index && c.loop === loop,
     );
     if (k >= 0) {
-      setModes([originals + k], mode);
+      const copy = data.shapes[originals + k];
+      if (mode === 'outline' && copy && (copy.side ?? 'centre') !== engraveSide) {
+        void edit({
+          modes: { [String(originals + k)]: mode },
+          shapeSettings: { [String(originals + k)]: side },
+        });
+      } else setModes([originals + k], mode);
       selectOne(originals + k, additive);
       return;
     }
@@ -473,6 +526,9 @@ export function CamWorkbench() {
     void edit({
       copies: [...data.copies, { shape: shape.index, loop }],
       modes: { [String(index)]: mode },
+      ...(mode === 'outline' && engraveSide !== 'centre'
+        ? { shapeSettings: { [String(index)]: side } }
+        : {}),
     });
     selectOne(index, additive);
   };
@@ -689,9 +745,21 @@ export function CamWorkbench() {
    * A click on an open line: the Engrave tool switches it on, every click selects it (Shift adds),
    * so its depth can be set like that of an object.
    */
-  const clickLine = (i: number, additive: boolean) => {
-    if (active.kind === 'assign' && data?.openLines?.[i]?.mode === 'skip') {
-      void edit({ lineModes: { [String(i)]: 'outline' } });
+  const clickLine = (i: number, additive: boolean, at?: [number, number]) => {
+    const line = data?.openLines?.[i];
+    if (active.kind === 'assign' && line) {
+      const off = line.mode === 'skip';
+      // Estlcam reads right and left from the end nearest to the click; stored is the side seen
+      // in the drawn direction.
+      const points = data?.lines?.[i];
+      const side = at && points ? sideFromClick(points, at, engraveSide) : engraveSide;
+      const sideChange = active.mode === 'outline' && (line.side ?? 'centre') !== side;
+      if (off || sideChange) {
+        void edit({
+          ...(off ? { lineModes: { [String(i)]: 'outline' } } : {}),
+          ...(sideChange ? { lineSides: { [String(i)]: side } } : {}),
+        });
+      }
     }
     if (!additive) setSelection(new Set());
     setLineSelection((cur) => {
@@ -745,6 +813,7 @@ export function CamWorkbench() {
     ...(showSide ? (['side'] as const) : []),
     ...(panel ? [panel] : []),
     ...(activeId === 'drill-plain' ? [drillPoint] : []),
+    ...(mainId === 'engrave' ? [`engrave-${engraveSide}` as PaletteId] : []),
   ]);
   const workArea = model.workpiece
     ? { widthMm: model.workpiece.widthMm, depthMm: model.workpiece.depthMm }

@@ -82,6 +82,8 @@ export interface Shape {
   pocketing?: 'linear' | 'parallel';
   /** Thread variant (Estlcam's four thread buttons). */
   thread?: ThreadKind;
+  /** Engraving on the contour or right or left of it (Estlcam Gravur rechts, links). */
+  side?: EngraveSide;
   /** A problem the job would refuse, shown at once (a circular pocket smaller than its tool). */
   warning?: string;
   /** Each hole as [centre x, centre y, width, height] in drawing mm. */
@@ -90,6 +92,7 @@ export interface Shape {
 
 /** Per-object settings stored with the artwork (keys: shape index). */
 export type ThreadKind = 'inside-right' | 'inside-left' | 'outside-right' | 'outside-left';
+export type EngraveSide = 'centre' | 'right' | 'left';
 
 export interface ShapeSettings {
   depthMm?: number;
@@ -99,6 +102,7 @@ export interface ShapeSettings {
   toolId?: string;
   pocketing?: 'linear' | 'parallel';
   thread?: ThreadKind;
+  side?: EngraveSide;
   tabs?: Partial<Tabs>;
 }
 
@@ -159,6 +163,8 @@ export interface Artwork {
     depthMm?: number | null;
     /** The end the line is cut from on every pass (Estlcam Startpunkt); null: back and forth. */
     start?: [number, number] | null;
+    /** Where the tool runs: on the line, or right or left of it. */
+    side?: EngraveSide;
     bounds: number[];
     fromText?: number;
   }[];

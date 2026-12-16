@@ -1,3 +1,4 @@
+import { grooveCentre } from './side-band';
 import {
   type ReactNode,
   useMemo,
@@ -116,7 +117,8 @@ export function CamCanvas({
   onContourClick?(shape: Shape, loop: number, additive: boolean): void;
   /** Click on an open line (Select: engrave or leave it out; Engrave: engrave it). */
   /** A click on an open line; `additive` with Shift or Ctrl. */
-  onLineClick?(line: number, additive: boolean): void;
+  /** `at`: where the line was clicked, in drawing mm. */
+  onLineClick?(line: number, additive: boolean, at: [number, number]): void;
   /** Open lines in the selection (Estlcam: a line selected for its depth). */
   selectedLines?: ReadonlySet<number>;
   onBackgroundClick(): void;
@@ -433,25 +435,40 @@ export function CamCanvas({
                 const info = data.openLines?.[i];
                 const engraved = info?.mode !== 'skip';
                 const depth = info?.depthMm ?? data.depthMm;
+                const stroke = selectedLines?.has(i)
+                  ? STATE_COLOUR.selected
+                  : !engraved
+                    ? STATE_COLOUR.none
+                    : depth === null
+                      ? STATE_COLOUR.missing
+                      : depthColour(depth, depthRange[0], depthRange[1]);
+                const centre = grooveCentre(l, info?.side, groove);
                 return (
+                  <g key={i}>
+                  {engraved && (
+                    // The groove the tool leaves, on the line or beside it (Estlcam).
+                    <path
+                      data-testid="cam-line-band"
+                      data-side={info?.side ?? 'centre'}
+                      d={`M${centre.map(([x, y]) => `${x},${y}`).join('L')}`}
+                      fill="none"
+                      stroke={stroke}
+                      strokeOpacity={0.25}
+                      strokeWidth={groove}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  )}
                   <path
-                    key={i}
                     data-engraved={engraved || undefined}
                     data-selected={selectedLines?.has(i) || undefined}
                     d={`M${l.map(([x, y]) => `${x},${y}`).join('L')}`}
                     fill="none"
-                    stroke={
-                      selectedLines?.has(i)
-                        ? STATE_COLOUR.selected
-                        : !engraved
-                          ? STATE_COLOUR.none
-                          : depth === null
-                            ? STATE_COLOUR.missing
-                            : depthColour(depth, depthRange[0], depthRange[1])
-                    }
+                    stroke={stroke}
                     strokeWidth={engraved ? 1.5 : 1}
                     vectorEffect="non-scaling-stroke"
                   />
+                  </g>
                 );
               })}
             </g>
@@ -536,7 +553,12 @@ export function CamCanvas({
                 className="cursor-pointer"
                 onClick={(e) => {
                   e.stopPropagation();
-                  onLineClick(i, e.shiftKey || e.ctrlKey || e.metaKey);
+                  const svg = e.currentTarget.ownerSVGElement;
+                  onLineClick(
+                    i,
+                    e.shiftKey || e.ctrlKey || e.metaKey,
+                    svg ? toDrawing(svg, e.clientX, e.clientY) : l[0]!,
+                  );
                 }}
               >
                 <title>{`Open line ${i + 1}: ${
@@ -730,7 +752,14 @@ function ObjectPath({
       {/* The groove the tool leaves, at its real width. */}
       {band && (shape.mode === 'outline' || through) && (
         <path
-          d={shape.mode === 'outline' || shape.mode === 'part-open' ? d : outer}
+          data-side={shape.mode === 'outline' ? (shape.side ?? 'centre') : undefined}
+          d={
+            shape.mode === 'outline' && shape.side && shape.side !== 'centre'
+              ? shape.loops.map((l) => loopPath(grooveCentre(l, shape.side, groove, true))).join('')
+              : shape.mode === 'outline' || shape.mode === 'part-open'
+                ? d
+                : outer
+          }
           fill="none"
           stroke={shade}
           strokeOpacity={0.25}

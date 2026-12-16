@@ -318,6 +318,44 @@ describe('DXF artwork: defaults like Estlcam', () => {
     );
   }, 60_000);
 
+  it('engraves beside a line or contour, right or left of its drawn direction (Estlcam Gravur rechts, links)', async () => {
+    const h = harness();
+    await h.act('set_workpiece', { ...STOCK, spoilboard: SPOILBOARD });
+    // The line runs upwards right of the square: its groove is the rightmost cut.
+    const dxf = file(square('0', 0, 40), line('0', 50, 0, 50, 30));
+    await h.act('stage_engraving_artwork', { name: 'Side', dxf });
+    await h.act('update_artwork', { allModes: 'outline', allLines: 'outline', depthMm: 1 });
+    const maxX = async () => {
+      const job = await h.act('create_engraving_job', {});
+      expect(job.status, JSON.stringify(job.json)).toBe(200);
+      const { gcode } = (await h.act('get_job', { jobId: job.json.jobId })).json as {
+        gcode: string;
+      };
+      const xs = [...gcode.matchAll(/^G1[^\n]*X(-?[\d.]+)/gm)].map((m) => Number(m[1]));
+      return Math.max(...xs);
+    };
+    const centre = await maxX();
+    const right = await h.act('update_artwork', { lineSides: { '0': 'right' } });
+    expect(right.status, JSON.stringify(right.json)).toBe(200);
+    expect(right.json.openLines[0].side).toBe('right');
+    const rightX = await maxX();
+    await h.act('update_artwork', { lineSides: { '0': 'left' } });
+    const leftX = await maxX();
+    expect(rightX - centre).toBeGreaterThan(0.5);
+    expect(rightX - centre).toBeCloseTo(centre - leftX, 3);
+    // centre stores nothing and goes back to the line.
+    const back = await h.act('update_artwork', { lineSides: { '0': 'centre' } });
+    expect(back.json.openLines[0].side).toBe('centre');
+    expect(await maxX()).toBeCloseTo(centre, 3);
+    // A contour takes its side as a setting of the object.
+    const shape = await h.act('update_artwork', { shapeSettings: { '0': { side: 'left' } } });
+    expect(shape.status, JSON.stringify(shape.json)).toBe(200);
+    expect(shape.json.shapes[0].side).toBe('left');
+    expect((await h.act('update_artwork', { lineSides: { '4': 'left' } })).json.error).toBe(
+      'LINE_UNKNOWN',
+    );
+  }, 60_000);
+
   it('keeps the lines of a drawing that has nothing else', async () => {
     const h = harness();
     await h.act('set_workpiece', STOCK);

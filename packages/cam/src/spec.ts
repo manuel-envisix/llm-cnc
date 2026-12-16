@@ -248,6 +248,10 @@ export const OperationSchema = z.discriminatedUnion('type', [
     regionThread: z
       .record(z.string(), z.enum(['inside-right', 'inside-left', 'outside-right', 'outside-left']))
       .default({}),
+    /** Engraving side per shape index (Estlcam Gravur rechts, links); missing = on the line. */
+    regionSide: z.record(z.string(), z.enum(['left', 'right'])).default({}),
+    /** Engraving side per open line (by index); missing = on the line. */
+    lineSides: z.record(z.string(), z.enum(['left', 'right'])).default({}),
     /** Shapes cut along their outer outline only (their holes are left alone). */
     outerOnly: z.array(z.number().int().min(0)).max(2000).default([]),
     /** Open lines of the drawing (by index) that are not engraved. */
