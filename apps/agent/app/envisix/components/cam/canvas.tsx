@@ -29,12 +29,29 @@ export const STATE_COLOUR = {
   none: 'oklch(0.15 0 0)',
   missing: 'oklch(0.76 0.16 85)',
   engrave: 'oklch(0.52 0.17 255)',
-  through: 'oklch(0.55 0.15 150)',
+  // Estlcam shades objects with a depth from green (shallowest) to blue (deepest); see depthColour.
+  through: 'oklch(0.52 0.17 255)',
   selected: 'oklch(0.58 0.22 27)',
   pick: 'oklch(0.7 0.15 175)',
 } as const;
 
 export type ObjectState = 'none' | 'missing' | 'engrave' | 'through';
+
+/**
+ * Colour of an object `depthMm` deep among objects from `minMm` to `maxMm` deep: green for the
+ * shallowest, blue for the deepest, blue when all are equally deep (Estlcam).
+ */
+export function depthColour(depthMm: number, minMm: number, maxMm: number): string {
+  const t = maxMm > minMm ? Math.min(1, Math.max(0, (depthMm - minMm) / (maxMm - minMm))) : 1;
+  const mix = (a: number, b: number, k = 1) => Math.round((a + (b - a) * t) * k) / k;
+  return `oklch(${mix(0.62, 0.52, 1000)} ${mix(0.17, 0.17, 1000)} ${mix(150, 255)})`;
+}
+
+/** Depth of an object that has one, for its colour. */
+const depthOf = (s: Shape): number | null => {
+  const st = objectState(s);
+  return st === 'engrave' || st === 'through' ? (s.depthMm ?? null) : null;
+};
 
 export function objectState(s: Shape): ObjectState {
   if (s.mode === 'skip' || s.mode === 'island') return 'none';
@@ -135,6 +152,16 @@ export function CamCanvas({
 }) {
   const placing = tool.kind === 'place' || tool.kind === 'trace' || tool.kind === 'stamp';
   const widthMm = data.widthMm;
+  // Shallowest and deepest object and engraved line, for the colours by depth (Estlcam).
+  const depths = [
+    ...data.shapes.map(depthOf),
+    ...(data.lines ?? []).map((_, i) =>
+      data.openLines?.[i]?.mode === 'skip' ? null : (data.openLines?.[i]?.depthMm ?? data.depthMm),
+    ),
+  ].filter((d): d is number => d !== null && d !== undefined);
+  const depthRange: [number, number] = depths.length
+    ? [Math.min(...depths), Math.max(...depths)]
+    : [0, 0];
   const heightMm = data.heightMm;
   const area = workArea ?? { x: 0, y: 0, w: widthMm, h: heightMm };
   const zoomBase = useMemo(() => {
@@ -377,26 +404,6 @@ export function CamCanvas({
               vectorEffect="non-scaling-stroke"
             />
           </pattern>
-          {(['engrave', 'through', 'missing'] as const).map((k) => (
-            <pattern
-              key={k}
-              id={`cam-hatch-${k}`}
-              width={Math.max(0.8, widthMm / 120)}
-              height={Math.max(0.8, widthMm / 120)}
-              patternUnits="userSpaceOnUse"
-              patternTransform="rotate(45)"
-            >
-              <line
-                x1={0}
-                y1={0}
-                x2={0}
-                y2={Math.max(0.8, widthMm / 120)}
-                stroke={STATE_COLOUR[k]}
-                strokeWidth={Math.max(0.8, widthMm / 120) * 0.3}
-                opacity={0.55}
-              />
-            </pattern>
-          ))}
         </defs>
         {/* SVG Y points down; the drawing uses Y up. */}
         <g transform={`translate(0 ${heightMm}) scale(1 -1)`}>
@@ -436,7 +443,7 @@ export function CamCanvas({
                           ? STATE_COLOUR.none
                           : depth === null
                             ? STATE_COLOUR.missing
-                            : STATE_COLOUR.engrave
+                            : depthColour(depth, depthRange[0], depthRange[1])
                     }
                     strokeWidth={engraved ? 1.5 : 1}
                     vectorEffect="non-scaling-stroke"
@@ -449,6 +456,8 @@ export function CamCanvas({
             <ObjectPath
               key={s.index}
               shape={s}
+              tint={depthOf(s) === null ? null : depthColour(depthOf(s)!, depthRange[0], depthRange[1])}
+              step={Math.max(0.8, widthMm / 120)}
               groove={groove}
               selected={selected.has(s.index)}
               picking={hover === s.index && tool.kind === 'select'}
@@ -624,6 +633,8 @@ export function CamCanvas({
 /** One contour or object, coloured by its state; the band shows the real groove width. */
 function ObjectPath({
   shape,
+  tint,
+  step,
   groove,
   selected,
   picking,
@@ -632,6 +643,10 @@ function ObjectPath({
   onHover,
 }: {
   shape: Shape;
+  /** Colour by depth when the object has one (depthColour). */
+  tint: string | null;
+  /** Spacing of the hatch lines, in mm. */
+  step: number;
   groove: number;
   selected: boolean;
   picking: boolean;
@@ -642,7 +657,9 @@ function ObjectPath({
   // A copy has no outlines until the full geometry is fetched again.
   if (!shape.loops[0]) return null;
   const state = objectState(shape);
-  const colour = selected ? STATE_COLOUR.selected : STATE_COLOUR[state];
+  const shade = state === 'missing' ? STATE_COLOUR.missing : (tint ?? STATE_COLOUR[state]);
+  const colour = selected ? STATE_COLOUR.selected : state === 'none' ? STATE_COLOUR.none : shade;
+  const hatch = `cam-hatch-object-${shape.index}`;
   const d = shape.loops.map(loopPath).join('');
   const outer = loopPath(shape.loops[0]);
   const through = THROUGH.includes(shape.mode);
@@ -665,21 +682,42 @@ function ObjectPath({
       <title>{`${shape.label}: ${shape.mode === 'skip' ? 'no operation' : MODE_LABEL[shape.mode]}${
         shape.depthMm ? `, ${fmt(shape.depthMm)} mm deep` : state === 'missing' ? ', depth missing' : ''
       }`}</title>
+      {band && (
+        <defs>
+          <pattern
+            id={hatch}
+            width={step}
+            height={step}
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <line
+              x1={0}
+              y1={0}
+              x2={0}
+              y2={step}
+              stroke={shade}
+              strokeWidth={step * 0.3}
+              opacity={0.55}
+            />
+          </pattern>
+        </defs>
+      )}
       {/* Area: pockets and V-carves hatched, through parts' holes when milled out. */}
       {band &&
         (shape.mode === 'pocket' || shape.mode === 'vcarve' || shape.mode === 'circle-pocket') && (
-        <path d={d} fillRule="evenodd" fill={`url(#cam-hatch-${band})`} pointerEvents="none" />
+        <path d={d} fillRule="evenodd" fill={`url(#${hatch})`} pointerEvents="none" />
       )}
       {band && shape.mode === 'part' && shape.cutsHoles !== false &&
         shape.loops.slice(1).map((loop, i) => (
-          <path key={i} d={loopPath(loop)} fill={`url(#cam-hatch-${band})`} pointerEvents="none" />
+          <path key={i} d={loopPath(loop)} fill={`url(#${hatch})`} pointerEvents="none" />
         ))}
       {/* The groove the tool leaves, at its real width. */}
       {band && (shape.mode === 'outline' || through) && (
         <path
           d={shape.mode === 'outline' || shape.mode === 'part-open' ? d : outer}
           fill="none"
-          stroke={STATE_COLOUR[band]}
+          stroke={shade}
           strokeOpacity={0.25}
           strokeWidth={groove}
           strokeLinejoin="round"
@@ -691,7 +729,7 @@ function ObjectPath({
           cx={(x0 + x1) / 2}
           cy={(y0 + y1) / 2}
           r={Math.max(groove / 2, 0.5)}
-          fill={STATE_COLOUR[band]}
+          fill={shade}
           fillOpacity={0.5}
           pointerEvents="none"
         />

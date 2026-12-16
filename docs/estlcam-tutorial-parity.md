@@ -5,7 +5,10 @@ Source: the Estlcam 12 beginner tutorial by the author of Estlcam
 hand in the video works the same way on the Envisix CAM page, and from chat and MCP.
 
 Status per step: **same** (works like the video), **other way** (possible, different handling),
-**missing**. Machine control parts of the video (jogging, touch-off, pause, broken tool) are
+**missing**. Since ADR-0013 the steps are replayed in Estlcam 12 in the lab
+(`scripts/estlcam-lab`) and compared with Envisix; "replayed" marks a step checked that way, and
+`docs/estlcam-parity.md` lists what was seen. The video itself was not watched again: its steps
+come from the transcript. Machine control parts of the video (jogging, touch-off, pause, broken tool) are
 listed at the end; this page is about CAM.
 
 ## Tool list (1:42–9:00)
@@ -24,18 +27,18 @@ listed at the end; this page is about CAM.
 
 | Step | Envisix | Status |
 |---|---|---|
-| Part: click a contour, path outside | Part → Auto | same |
-| Cut-out: path inside | Cut-out → Auto | same |
-| Select by rectangle, Ctrl+A, Shift for more | Select | same |
-| Tabs: click on the path, length 8, height 4 | Tabs tool, tab length and height | same |
-| Delete an object (Entf) | Delete: the contour loses its operation | same |
-| Drill → Kreistasche, click the circle | Drill → Circular pocket (B-41) | same |
-| Stamp copies of the selection | Stamp | same |
+| Part: click a contour, path outside | Part → Auto: the contour nearest the pointer | same, replayed |
+| Cut-out: path inside | Cut-out → Auto | same, replayed |
+| Select by rectangle, Ctrl+A, Shift for more | Select; Ctrl+A takes the objects with an operation | same, replayed (Ctrl+A; the lab cannot drag a box) |
+| Tabs: click on the path, length 8, height 4 | Tabs tool with the green dot on the path, tab length and height | same, replayed (the tab height "Full" is missing) |
+| Delete an object (Entf) | Delete: the contour loses its operation | same, replayed |
+| Drill → Kreistasche, click the circle | Drill → Circular pocket (B-41); circles are taken from a distance | same, replayed |
+| Stamp copies of the selection | Stamp with the point column; the copy snaps onto drawing points | same, replayed |
 | Work area 200 × 150, Zero point → Centre | workpiece size, origin `stock`; the white area shows where the G-code lies | same |
 | Move objects on the work area; it stays where it is | the workpiece is pinned once objects move; "Centre on workpiece" centres it again | same |
 | Zero point in the work area's centre | origin `stock-centre` | same |
 | Save CNC program asks for the depth of objects without one (20 mm on 19 mm) | job depth; may reach into the spoilboard allowance (B-41) | same |
-| Preview, simulation | toolpath preview | same |
+| Preview, simulation | toolpath preview | other way: Estlcam's preview lists the order and time and plays the cut |
 | Save project (.E12) | every change is stored at once (B-33) | other way |
 
 ## Unterteil inside (28:35–36:55)
@@ -44,10 +47,10 @@ listed at the end; this page is about CAM.
 |---|---|---|
 | Cut-out, then "Pocket" button | Cut-out, Pocket | same |
 | Manual contour along helper lines, jump gaps, Backspace | Part/Cut-out → Manual (B-29) | same |
-| Tile 3 × 3 at 44 mm | Tile | same |
-| Depth 10.5 for 9 selected pockets; yellow = no depth, blue = depth | depth field for the selection, colours by state | same |
+| Tile 3 × 3 at 44 mm | Tile with count and spacing per axis, blue preview | same, replayed |
+| Depth 10.5 for 9 selected pockets; yellow = no depth, blue = depth | depth field for the selection; yellow without depth, green to blue by depth | same, replayed |
 | Finishing −0.3 makes pockets bigger | Finishing field, negative | same |
-| Part + Cut-out, both selected, "Island" | Island | same |
+| Part + Cut-out, both selected, "Island" | Island; with objects inside selected only those stay standing | same, replayed |
 | Circular pockets for magnets: depth 10, start depth 5 | Circular pocket, depth and start | same |
 | Engrave 4 lines, select them, depth 1 mm | Engrave: click the lines; Select with Shift; depth in the line panel (`lineDepths`) | same |
 | Part 20 mm deep, 4 tabs | Part, tabs | same |
@@ -59,8 +62,8 @@ listed at the end; this page is about CAM.
 | Circular pockets for felt pads, depth 1 | Circular pocket | same |
 | Text along a line: 18 mm, centred, italic, font Estlcam Geo1, depth 1 | text along a line, six single-stroke fonts (Sans is close to Geo1), italic | same |
 | QR code from a PNG | – | **missing** |
-| Drag with Move, snapping to the centre mark | with Move open, drag the selection; its centre and corners snap to centres and corners of other objects, else to the grid | same |
-| Zero at the crossing of the left and front edge | origin `front-left` | same |
+| Drag with Move, snapping to the centre mark | Move: green frame with centre cross, borders and corner circles; snaps to centres and corners of other objects, else to the grid; X, Y and turn fields | same, replayed (the lab cannot drag; frame and fields compared) |
+| Zero at the crossing of the left and front edge | Zero → Crossing, or origin `front-left` | same, replayed |
 
 ## Deckel inside (51:10–57:48)
 

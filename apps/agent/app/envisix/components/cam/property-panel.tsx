@@ -23,7 +23,7 @@ import {
 } from '@/envisix/components/cam/properties';
 import { PATH_EDITS, type PaletteId, type PaletteTool } from '@/envisix/components/cam/operations';
 import { Tile } from '@/envisix/components/cam/palette';
-import { STATE_COLOUR, objectState } from '@/envisix/components/cam/canvas';
+import { STATE_COLOUR, depthColour, objectState } from '@/envisix/components/cam/canvas';
 
 /** Operations the installed tool and the drawing allow. */
 export function allowedModes(data: Artwork, vbit: boolean, current?: Mode): Mode[] {
@@ -350,8 +350,7 @@ export function Legend() {
   const rows: [string, string, boolean?][] = [
     [STATE_COLOUR.none, 'No operation', false],
     [STATE_COLOUR.missing, 'Depth missing'],
-    [STATE_COLOUR.engrave, 'Engrave, pocket, carve, drill'],
-    [STATE_COLOUR.through, 'Cut through'],
+    ['url(#cam-legend-depth)', 'Depth: green shallow, blue deep'],
     [STATE_COLOUR.selected, 'Selected'],
   ];
   return (
@@ -359,6 +358,12 @@ export function Legend() {
       {rows.map(([c, text, dashed]) => (
         <li key={text} className="flex items-center gap-1">
           <svg width="18" height="8" aria-hidden>
+            <defs>
+              <linearGradient id="cam-legend-depth" gradientUnits="userSpaceOnUse" x1="1" x2="17">
+                <stop offset="0" stopColor={depthColour(0, 0, 1)} />
+                <stop offset="1" stopColor={depthColour(1, 0, 1)} />
+              </linearGradient>
+            </defs>
             <line
               x1="1"
               x2="17"

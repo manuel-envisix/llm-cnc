@@ -18,6 +18,16 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | A work area of 0 × 0 shows no white area at all | the workpiece of the Prepare page is always shown | differs on purpose: the workpiece size comes from the machine setup, not from the CAM page | – |
 | The zero starts at the drawing's origin; the work area sits there until the zero moves | the workpiece is centred on the cut until an object moves or a zero is picked | differs on purpose: a centred workpiece needs no step for the common case | – |
 
+## Colours, selection and Delete
+
+| Behaviour in Estlcam | Envisix | Status | Test |
+| --- | --- | --- | --- |
+| An object without a depth is yellow; with a depth it is shaded from green (shallowest) to blue (deepest), blue when all are equally deep | the same, parts going through included | same | – |
+| The selection is red | the same | same | `e2e/cam-contours.spec.ts` |
+| Ctrl+A selects every object with an operation, not the plain drawing lines | the same | same | – |
+| Delete takes the operation from the selected objects; the drawing lines stay | the same | same | – |
+| Preview first asks for a depth for the yellow objects, then shows the toolpaths with rapids in red, the machining time and the operations in order (drill, pocket, engraving, part) | the toolpath preview on the drawing; the job asks for missing depths | not compared in detail yet | – |
+
 ## Operation tools: Part, Hole, Engraving, Drill
 
 | Behaviour in Estlcam | Envisix | Status | Test |
@@ -108,7 +118,7 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 
 ## Not replayed yet
 
-Select and its filters, Preview, Start point, Lead-in point,
+Select filters, Preview in detail, Start point, Lead-in point,
 the property panel fields, the tool table, the edit panel (grid, work
 area, copy, paste, delete, group) and undo. Estlcam's Part flyout holds only Auto and Manual;
 the Envisix entry "Open holes" was removed from the palette, since Part on the outline and Hole
