@@ -9,6 +9,7 @@ import {
   offsetOpenLine,
   overcutLoop,
   startLoopAt,
+  type PocketStrategy,
 } from './artwork.ts';
 import { generateJob } from './generate.ts';
 import { depthLevels, loopFrom, pathLength } from './offset.ts';
@@ -748,7 +749,7 @@ describe('Peel pocketing (Estlcam Schälen)', () => {
 describe('Linear pocketing (Estlcam Ausräumstrategie Linear)', () => {
   // Replayed in the lab: Linear is Estlcam's default; the pocket shows lines across it and the
   // path along the wall.
-  const pocket = (svg: string, width: number, pocketing: 'linear' | 'parallel') =>
+  const pocket = (svg: string, width: number, pocketing: PocketStrategy) =>
     artworkToolpaths(artworkGeometry(svg, width), {
       tool: flat3,
       depthMm: 2,
@@ -778,6 +779,45 @@ describe('Linear pocketing (Estlcam Ausräumstrategie Linear)', () => {
     for (let i = 1; i < rows.length; i++) expect(rows[i]! - rows[i - 1]!).toBeLessThanOrEqual(1.2);
     // Each depth: the lines first, then the wall.
     expect(paths.map((p) => p.closed)).toEqual([false, true, false, true]);
+  });
+
+  /** Directions of the long moves of the first line (unit vectors, x ≥ 0). */
+  const directions = (svg: string, width: number, pocketing: PocketStrategy) => {
+    const line = pocket(svg, width, pocketing).find((p) => !p.closed)!.points;
+    const out = new Set<string>();
+    for (let i = 1; i < line.length; i++) {
+      let dx = line[i]![0] - line[i - 1]![0];
+      let dy = line[i]![1] - line[i - 1]![1];
+      const len = Math.hypot(dx, dy);
+      if (len < 5) continue;
+      if (dx < -1e-9 || (Math.abs(dx) < 1e-9 && dy < 0)) [dx, dy] = [-dx, -dy];
+      out.add(`${(dx / len).toFixed(2)},${(dy / len).toFixed(2)}`);
+    }
+    return [...out];
+  };
+
+  it('runs plain Linear along the longer side (replayed with a tall rectangle)', () => {
+    const tall = '<svg><rect x="0" y="0" width="30" height="60"/></svg>';
+    const wide = '<svg><rect x="0" y="0" width="60" height="30"/></svg>';
+    expect(directions(tall, 30, 'linear')).toEqual(['0.00,1.00']);
+    expect(directions(wide, 60, 'linear')).toEqual(['1.00,0.00']);
+  });
+
+  it('runs at the angle chosen, counted clockwise as in Estlcam', () => {
+    const tall = '<svg><rect x="0" y="0" width="30" height="60"/></svg>';
+    expect(directions(tall, 30, 'linear-0')).toEqual(['1.00,0.00']);
+    expect(directions(tall, 30, 'linear-90')).toEqual(['0.00,1.00']);
+    // 45° falls to the right, −45° rises (lab screenshots).
+    expect(directions(tall, 30, 'linear-45')).toEqual(['0.71,-0.71']);
+    expect(directions(tall, 30, 'linear-m45')).toEqual(['0.71,0.71']);
+    // The lines stay a tool radius inside the pocket.
+    for (const p of pocket(tall, 30, 'linear-45').filter((q) => !q.closed))
+      for (const [x, y] of p.points) {
+        expect(x).toBeGreaterThan(1.4);
+        expect(x).toBeLessThan(28.6);
+        expect(y).toBeGreaterThan(1.4);
+        expect(y).toBeLessThan(58.6);
+      }
   });
 
   it('starts a new line where the straight move would cut the wall', () => {

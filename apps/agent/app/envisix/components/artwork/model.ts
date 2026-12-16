@@ -1,3 +1,13 @@
+/** Pocketing strategies (POCKET_STRATEGIES of @envisix/cam, Estlcam's list). */
+export type PocketStrategy =
+  | 'linear'
+  | 'linear-0'
+  | 'linear-90'
+  | 'linear-45'
+  | 'linear-m45'
+  | 'parallel'
+  | 'peel';
+
 export type Mode =
   | 'outline'
   | 'pocket'
@@ -79,7 +89,7 @@ export interface Shape {
   toolId?: string | null;
   ownToolId?: string | null;
   /** How a pocket is cleared (Estlcam): lines across it, or offset rings. */
-  pocketing?: 'linear' | 'parallel' | 'peel';
+  pocketing?: PocketStrategy;
   /** Thread variant (Estlcam's four thread buttons). */
   thread?: ThreadKind;
   /** Engraving on the contour or right or left of it (Estlcam Gravur rechts, links). */
@@ -107,7 +117,7 @@ export interface ShapeSettings {
   startDepthMm?: number;
   holes?: boolean;
   toolId?: string;
-  pocketing?: 'linear' | 'parallel' | 'peel';
+  pocketing?: PocketStrategy;
   thread?: ThreadKind;
   side?: EngraveSide;
   chamferMm?: number;

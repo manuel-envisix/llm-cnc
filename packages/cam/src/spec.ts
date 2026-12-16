@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { POCKET_STRATEGIES } from './artwork.ts';
 import { FONT_IDS } from './stroke-font.ts';
 
 /**
@@ -242,8 +243,8 @@ export const OperationSchema = z.discriminatedUnion('type', [
     regionFinishMm: z.record(z.string(), z.number().min(-3).max(3)).default({}),
     /** Start depth per shape index (Estlcam "Starttiefe"), mm below the stock top. */
     regionStartDepthMm: z.record(z.string(), z.number().min(0).max(50)).default({}),
-    /** Pocketing strategy per shape index (Estlcam Linear or Parallel). */
-    regionPocketing: z.record(z.string(), z.enum(['linear', 'parallel', 'peel'])).default({}),
+    /** Pocketing strategy per shape index (Estlcam's list). */
+    regionPocketing: z.record(z.string(), z.enum(POCKET_STRATEGIES)).default({}),
     /** Thread variant per shape index (Estlcam's four thread buttons). */
     regionThread: z
       .record(z.string(), z.enum(['inside-right', 'inside-left', 'outside-right', 'outside-left']))

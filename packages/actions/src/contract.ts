@@ -1,4 +1,4 @@
-import { AddedShapeSchema, FONT_IDS, MachiningSpecSchema } from '@envisix/cam';
+import { AddedShapeSchema, FONT_IDS, MachiningSpecSchema, POCKET_STRATEGIES } from '@envisix/cam';
 import {
   ProbeProfileSchema,
   JobBundleSchema,
@@ -911,11 +911,11 @@ export const ACTIONS = {
             holes: z.boolean().nullable().optional(),
             toolId: z.string().min(1).max(40).nullable().optional(),
             pocketing: z
-              .enum(['linear', 'parallel', 'peel'])
+              .enum(POCKET_STRATEGIES)
               .nullable()
               .optional()
               .describe(
-                'How a pocket is cleared (Estlcam Ausräumstrategie): linear in lines across it, then along the wall; parallel (the default) in offset rings from the inside out; peel in arcs that never cut wider than the stepover (for hard materials, allows a bigger depth per pass).',
+                'How a pocket is cleared (Estlcam Ausräumstrategie): linear in lines along its longer side, then along the wall; linear-0, linear-90, linear-45 and linear-m45 in lines at that angle, counted clockwise as in Estlcam (45 falls to the right, m45 is −45 and rises); parallel (the default) in offset rings from the inside out; peel in arcs that never cut wider than the stepover (for hard materials, allows a bigger depth per pass).',
               ),
             thread: z
               .enum(['inside-right', 'inside-left', 'outside-right', 'outside-left'])

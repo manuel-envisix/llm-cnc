@@ -657,7 +657,19 @@ function fieldAt(field: RegionField, [x, y]: Pt): number {
  * overlapping piece of the next row where the straight move between them stays at least `reach`
  * from the outline; otherwise a new line starts.
  */
-function linearChains(walls: Pt[][], field: RegionField, step: number, reach: number): Pt[][] {
+function linearChains(
+  wallsIn: Pt[][],
+  field: RegionField,
+  step: number,
+  reach: number,
+  angle = 0,
+): Pt[][] {
+  // Rows run along x: the walls turn by −angle, the lines turn back by +angle.
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const turn = ([x, y]: Pt, k: number): Pt => [x * cos + k * y * sin, -k * x * sin + y * cos];
+  const walls = angle ? wallsIn.map((loop) => loop.map((p) => turn(p, 1))) : wallsIn;
+  const back = (p: Pt): Pt => (angle ? turn(p, -1) : p);
   const box = walls.map(bbox).reduce((a, c) => ({
     minX: Math.min(a.minX, c.minX),
     minY: Math.min(a.minY, c.minY),
@@ -693,7 +705,7 @@ function linearChains(walls: Pt[][], field: RegionField, step: number, reach: nu
     for (let i = 0; i <= count; i++) {
       const t = i / count;
       const at: Pt = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-      if (fieldAt(field, at) < reach - 1.5 * field.cell) return false;
+      if (fieldAt(field, back(at)) < reach - 1.5 * field.cell) return false;
     }
     return true;
   };
@@ -728,7 +740,7 @@ function linearChains(walls: Pt[][], field: RegionField, step: number, reach: nu
       chains.push(chain);
     }),
   );
-  return chains;
+  return angle ? chains.map((chain) => chain.map(back)) : chains;
 }
 
 /**
@@ -1395,8 +1407,37 @@ function chamferAt(
   });
 }
 
-export type PocketStrategy = 'linear' | 'parallel' | 'peel';
-export const POCKET_STRATEGIES: readonly PocketStrategy[] = ['linear', 'parallel', 'peel'];
+/**
+ * Pocketing strategies (Estlcam's list): Linear along the longer side, Linear at a fixed angle
+ * (Estlcam counts it clockwise: 45° falls to the right, `linear-m45` is −45° and rises),
+ * Parallel rings and Peel.
+ */
+export const POCKET_STRATEGIES = [
+  'linear',
+  'linear-0',
+  'linear-90',
+  'linear-45',
+  'linear-m45',
+  'parallel',
+  'peel',
+] as const;
+export type PocketStrategy = (typeof POCKET_STRATEGIES)[number];
+
+/** Direction of the lines of a Linear pocket in the drawing (radians, counter-clockwise). */
+function linearAngle(strategy: PocketStrategy, walls: Pt[][]): number {
+  if (strategy === 'linear-90') return Math.PI / 2;
+  if (strategy === 'linear-45') return -Math.PI / 4;
+  if (strategy === 'linear-m45') return Math.PI / 4;
+  if (strategy === 'linear-0' || !walls.length) return 0;
+  // Plain Linear runs along the longer side, so there are fewer lines (replayed in the lab).
+  const b = walls.map(bbox).reduce((a, c) => ({
+    minX: Math.min(a.minX, c.minX),
+    minY: Math.min(a.minY, c.minY),
+    maxX: Math.max(a.maxX, c.maxX),
+    maxY: Math.max(a.maxY, c.maxY),
+  }));
+  return b.maxY - b.minY > b.maxX - b.minX + 1e-9 ? Math.PI / 2 : 0;
+}
 
 /** Estlcam "Automatic → Add corner overcuts": the range of corner angles that get one. */
 export interface AutoOvercutSettings {
@@ -1727,7 +1768,7 @@ export function artworkToolpaths(
     if (left) {
       for (let l = 0; l < levels.length; l++) levels[l] = levels[l]!.filter(left.loop);
     }
-    const strategy = regionSetting(options.regionPocketing, region);
+    const strategy = regionSetting(options.regionPocketing, region) ?? 'parallel';
     // Peel (Estlcam): the stepover stays under 45 % of the tool, as Estlcam limits it.
     const peel =
       strategy === 'peel'
@@ -1767,11 +1808,11 @@ export function artworkToolpaths(
           });
         }
       });
-    } else if (strategy === 'linear') {
+    } else if (strategy.startsWith('linear')) {
       // Estlcam Linear: lines across the pocket, joined where the tool can go straight on, then
       // once along the wall at each depth.
       const walls = levels[0]!;
-      const all = linearChains(walls, field, step, first);
+      const all = linearChains(walls, field, step, first, linearAngle(strategy, walls));
       const chains = left ? all.flatMap(left.open) : all;
       depthLevels(options.depthPerPassMm, depthMm).forEach((depth, p) => {
         chains.forEach((points, l) =>

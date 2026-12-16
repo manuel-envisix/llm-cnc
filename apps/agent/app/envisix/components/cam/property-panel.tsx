@@ -10,6 +10,7 @@ import {
   THROUGH,
   type Artwork,
   type Mode,
+  type PocketStrategy,
   type Shape,
   type ThreadKind,
 } from '@/envisix/components/artwork/model';
@@ -54,7 +55,7 @@ export interface SettingsChange {
   startDepthMm?: number | null;
   holes?: boolean | null;
   toolId?: string | null;
-  pocketing?: 'linear' | 'parallel' | 'peel' | null;
+  pocketing?: PocketStrategy | null;
   thread?: ThreadKind | null;
   chamferMm?: number | null;
   chamferToolId?: string | null;
@@ -422,11 +423,15 @@ function FieldRow({
         className={cn('h-7 rounded border px-1 text-xs', TONE[field.tone])}
         value={own === 'mixed' || own === undefined ? '' : own}
         onChange={(e) =>
-          e.target.value && onSettings({ pocketing: e.target.value as 'linear' | 'parallel' | 'peel' })
+          e.target.value && onSettings({ pocketing: e.target.value as PocketStrategy })
         }
       >
         {own === 'mixed' && <option value="">mixed</option>}
         <option value="linear">Linear</option>
+        <option value="linear-0">Linear 0°</option>
+        <option value="linear-90">Linear 90°</option>
+        <option value="linear-45">Linear 45°</option>
+        <option value="linear-m45">Linear −45°</option>
         <option value="parallel">Parallel</option>
         <option value="peel">Peel</option>
       </select>,
