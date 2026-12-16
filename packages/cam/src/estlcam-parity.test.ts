@@ -875,6 +875,40 @@ describe('chamfer (Estlcam Fase)', () => {
   });
 });
 
+describe('finishing tool of its own (Estlcam: Tool next to Schlichten)', () => {
+  const geo = artworkGeometry(`<svg>${square(0, 0, 40)}</svg>`, 40);
+  const cut = (tool: { type: 'flat-end-mill'; diameterMm: number }, extra: object) =>
+    artworkToolpaths(geo, {
+      tool,
+      depthMm: 1,
+      depthPerPassMm: 3,
+      stepoverPercent: 40,
+      modes: ['part'],
+      defaultMode: 'part',
+      throughDepthMm: 9.5,
+      stockThicknessMm: 9,
+      tabs: { count: 0, widthMm: 6, heightMm: 3 },
+      finishMm: 0.5,
+      ...extra,
+    }).paths;
+
+  it('roughs with the object tool and leaves the finishing pass to the other tool', () => {
+    const all = cut({ type: 'flat-end-mill', diameterMm: 6 }, {});
+    expect(all.some((p) => p.finish)).toBe(true);
+    const rough = cut({ type: 'flat-end-mill', diameterMm: 6 }, { finishElsewhere: [0] });
+    expect(rough.length).toBeGreaterThan(0);
+    expect(rough.some((p) => p.finish)).toBe(false);
+  });
+
+  it('the finishing tool cuts only the wall at size, with its own radius', () => {
+    const finish = cut({ type: 'flat-end-mill', diameterMm: 3 }, { finishOnly: [0] });
+    expect(finish.length).toBeGreaterThan(0);
+    expect(finish.every((p) => p.finish)).toBe(true);
+    const xs = finish.flatMap((p) => p.points.map((q) => q[0]));
+    expect(Math.min(...xs)).toBeCloseTo(-1.5, 1);
+  });
+});
+
 describe('thread (Estlcam Gewinde)', () => {
   // A 5 mm tap hole for M6 × 1, with a 3 mm thread mill.
   const hole = '<svg><circle cx="10" cy="10" r="2.5"/></svg>';

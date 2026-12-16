@@ -7,6 +7,7 @@ import {
   type PocketStrategy,
   type EngraveSide,
   CHAMFER_MODES,
+  FINISH_MODES,
   type ThreadKind,
   autoTabPoints,
   addedRegion,
@@ -52,6 +53,8 @@ export interface ShapeSettings {
   chamferMm?: number;
   /** The V-bit that cuts the chamfer. */
   chamferToolId?: string;
+  /** Tool of the finishing pass (Estlcam: Tool next to Schlichten); missing = the object's tool. */
+  finishToolId?: string;
   tabs?: Partial<TabSettings>;
 }
 
@@ -67,6 +70,7 @@ export interface ShapeSettingsChange {
   side?: EngraveSide | 'centre' | null | undefined;
   chamferMm?: number | null | undefined;
   chamferToolId?: string | null | undefined;
+  finishToolId?: string | null | undefined;
   tabs?:
     | {
         count?: number | undefined;
@@ -885,6 +889,8 @@ export class ArtworkService {
         else if (set.chamferMm !== undefined) current.chamferMm = set.chamferMm;
         if (set.chamferToolId === null) delete current.chamferToolId;
         else if (set.chamferToolId !== undefined) current.chamferToolId = set.chamferToolId;
+        if (set.finishToolId === null) delete current.finishToolId;
+        else if (set.finishToolId !== undefined) current.finishToolId = set.finishToolId;
         if (set.tabs === null) delete current.tabs;
         else if (set.tabs !== undefined) {
           const fields = Object.fromEntries(
@@ -1176,6 +1182,26 @@ export class ArtworkService {
     return { widthMm, toolId: own?.chamferToolId ?? source?.chamferToolId ?? null };
   }
 
+  /**
+   * The tool of an object's finishing pass when it is not the object's own: only with a finishing
+   * allowance, and only for operations that have a finishing pass.
+   */
+  shapeFinishTool(
+    item: StagedArtwork,
+    region: { index: number; copyOf?: number },
+    mode: RegionMode | undefined,
+  ): string | null {
+    if (!mode || !FINISH_MODES.includes(mode)) return null;
+    const pick = (i: number | undefined) =>
+      i === undefined ? undefined : item.shapeSettings?.[String(i)];
+    const own = pick(region.index);
+    const source = pick(region.copyOf);
+    const toolId = own?.finishToolId ?? source?.finishToolId;
+    const allowance = own?.finishMm ?? source?.finishMm ?? item.finishMm ?? 0;
+    if (!toolId || !(allowance > 0)) return null;
+    return toolId === (this.shapeToolId(item, region) ?? 'installed') ? null : toolId;
+  }
+
   /** Objects chamfered with this tool, with their width (keys: shape index). */
   chamfersOf(
     item: StagedArtwork,
@@ -1215,6 +1241,8 @@ export class ArtworkService {
       if (!m || m === 'skip' || m === 'island') continue;
       const c = this.shapeChamfer(item, r);
       if (c?.toolId) ids.add(c.toolId);
+      const f = this.shapeFinishTool(item, r, m);
+      if (f) ids.add(f);
     }
     return [...ids];
   }
@@ -1224,10 +1252,12 @@ export class ArtworkService {
     const { geometry, modes } = this.analyze(item, stock, tool);
     return this.toolsUsed(item, geometry, modes).map((toolId) => ({
       toolId,
+      // A finishing tool of a part cuts through too, after the roughing (the order of toolsUsed).
       through: geometry.regions.some(
         (r) =>
           THROUGH_MODES.includes(modes[r.index]!) &&
-          (this.shapeToolId(item, r) ?? 'installed') === toolId,
+          ((this.shapeToolId(item, r) ?? 'installed') === toolId ||
+            this.shapeFinishTool(item, r, modes[r.index]) === toolId),
       ),
       thread: geometry.regions.some(
         (r) => modes[r.index] === 'thread' && (this.shapeToolId(item, r) ?? 'installed') === toolId,
@@ -1245,7 +1275,8 @@ export class ArtworkService {
     return modes.map((m, i) =>
       m === 'island' ||
       (this.shapeToolId(item, geometry.regions[i]!) ?? 'installed') === toolId ||
-      this.shapeChamfer(item, geometry.regions[i]!)?.toolId === toolId
+      this.shapeChamfer(item, geometry.regions[i]!)?.toolId === toolId ||
+      this.shapeFinishTool(item, geometry.regions[i]!, m) === toolId
         ? m
         : 'skip',
     );
@@ -1470,6 +1501,8 @@ export class ArtworkService {
         /** Chamfer width and its V-bit (Estlcam Fase); 0 = none. */
         chamferMm: this.shapeChamfer(item, region)?.widthMm ?? 0,
         chamferToolId: this.shapeChamfer(item, region)?.toolId ?? null,
+        /** Tool of the finishing pass when another one than the object's (Estlcam). */
+        finishToolId: item.shapeSettings?.[String(index)]?.finishToolId ?? null,
         /** Engraving on the contour or beside it, right or left of its drawn direction. */
         side:
           item.shapeSettings?.[String(index)]?.side ??
@@ -1713,6 +1746,18 @@ export class ArtworkService {
       .filter(
         (i) => (this.shapeToolId(item, analyzed.geometry.regions[i]!) ?? 'installed') !== forTool,
       );
+    // A finishing tool of its own: this job roughs those objects, or only finishes them.
+    const finishElsewhere: number[] = [];
+    const finishOnly: number[] = [];
+    if (forTool) {
+      for (const r of analyzed.geometry.regions) {
+        const f = this.shapeFinishTool(item, r, modes[r.index]);
+        if (!f) continue;
+        const own = (this.shapeToolId(item, r) ?? 'installed') === forTool;
+        if (own && f !== forTool) finishElsewhere.push(r.index);
+        else if (!own && f === forTool && !chamferOnly.includes(r.index)) finishOnly.push(r.index);
+      }
+    }
     // X0 Y0 on the drawing: the CAM places the drawing centre at (centre − zero). The bounds
     // come from all objects, so the jobs of a drawing cut with two tools share one zero.
     const [zx, zy] = this.zeroInDrawing(
@@ -1803,6 +1848,8 @@ export class ArtworkService {
           regionSide: this.shapeSides(item),
           regionChamferMm: chamfers,
           chamferOnly,
+          finishElsewhere,
+          finishOnly,
           regionThread: this.shapeThreads(item),
           outerOnly: this.outerOnly(item, analyzed.geometry),
           skipLines: linesHere ? (item.skipLines ?? []) : analyzed.geometry.lines.map((_, i) => i),

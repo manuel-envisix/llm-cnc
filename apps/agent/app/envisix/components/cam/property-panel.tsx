@@ -55,6 +55,7 @@ export interface SettingsChange {
   thread?: ThreadKind | null;
   chamferMm?: number | null;
   chamferToolId?: string | null;
+  finishToolId?: string | null;
   tabs?: Record<string, number> | null;
 }
 
@@ -316,6 +317,27 @@ function FieldRow({
         min={0}
         onCommit={(v) => onSettings({ chamferMm: v })}
       />,
+    );
+  }
+
+  if (field.id === 'finishTool') {
+    if (!appliesToAll(field, selected)) return na();
+    const own = common(selected, (s) => s.finishToolId ?? null);
+    return row(
+      <select
+        id={id}
+        aria-label="Finishing tool of the selected objects"
+        className={cn('h-7 rounded border px-1 text-xs', TONE[field.tone])}
+        value={own === 'mixed' || own === undefined || own === null ? '' : own}
+        onChange={(e) => onSettings({ finishToolId: e.target.value || null })}
+      >
+        <option value="">{own === 'mixed' ? 'mixed' : 'Object tool'}</option>
+        {tools.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.name}
+          </option>
+        ))}
+      </select>,
     );
   }
 

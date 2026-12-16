@@ -330,6 +330,11 @@ test('Chamfer: a width and a V-bit per object, shown as a grey band on the edge'
   await page.getByLabel('Chamfer tool of the selected objects').selectOption('e2e-chamfer');
   await expect.poll(async () => (await shape())?.chamferToolId).toBe('e2e-chamfer');
   await expect(page.getByText(/has a chamfer but no chamfer tool/)).toHaveCount(0);
+  // The finishing pass can get a tool of its own too (Estlcam: Tool next to Finishing).
+  await page.getByLabel('Finishing tool of the selected objects').selectOption('e2e-chamfer');
+  await expect
+    .poll(async () => ((await shape()) as { finishToolId?: string | null })?.finishToolId)
+    .toBe('e2e-chamfer');
 });
 
 test('Corner overcut: a click on an inside corner adds it, a second click removes it, Automatic adds all', async ({

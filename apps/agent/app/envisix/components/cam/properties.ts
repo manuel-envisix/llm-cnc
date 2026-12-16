@@ -173,10 +173,10 @@ export const FIELDS: readonly PropertyField[] = [
     id: 'finishTool',
     label: 'Tool',
     estlcam: 'Wkz.',
-    hint: 'Finishing tool.',
-    appliesTo: CUT,
-    tone: 'plain',
-    status: 'planned',
+    hint: 'Tool of the finishing pass, e.g. a thin end mill for the wall after a thick one roughed. Needs a finishing allowance. It becomes a job of its own in the program, after the roughing. Empty: the object tool finishes.',
+    appliesTo: ['pocket', 'circle-pocket', ...THROUGH],
+    tone: 'finish',
+    status: 'ready',
   },
 ];
 

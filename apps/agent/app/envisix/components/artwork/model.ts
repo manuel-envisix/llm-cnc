@@ -87,6 +87,8 @@ export interface Shape {
   /** Chamfer width (Estlcam Fase), 0 = none, and the V-bit that cuts it. */
   chamferMm?: number;
   chamferToolId?: string | null;
+  /** Tool of the finishing pass when not the object's own (Estlcam). */
+  finishToolId?: string | null;
   /** A problem the job would refuse, shown at once (a circular pocket smaller than its tool). */
   warning?: string;
   /** Each hole as [centre x, centre y, width, height] in drawing mm. */
@@ -108,6 +110,7 @@ export interface ShapeSettings {
   side?: EngraveSide;
   chamferMm?: number;
   chamferToolId?: string;
+  finishToolId?: string;
   tabs?: Partial<Tabs>;
 }
 

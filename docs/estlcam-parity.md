@@ -110,6 +110,12 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | Drilled holes and helical drills can be chamfered with their own tool | not yet | missing | – |
 | Engravings take a chamfer too | not yet | missing | – |
 
+## Finishing tool
+
+| Behaviour in Estlcam | Envisix | Status | Test |
+|---|---|---|---|
+| Next to Finishing the panel has a Tool: the wall is roughed with the object tool and finished with this one | the same; the finishing pass is a job of its own in the program, after the roughing | same | `apps/server/src/finish-tool.test.ts` |
+
 ## Thread
 
 Replayed on a circle inside a square, with and without a thread mill in the tool list.

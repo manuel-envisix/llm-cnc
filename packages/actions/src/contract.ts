@@ -924,6 +924,15 @@ export const ACTIONS = {
               .describe(
                 "Thread variant of a thread object (Estlcam's four thread buttons): inside-right (the default, a tapped hole), inside-left, outside-right or outside-left (a stud: the circle is its outside, the thread mill cuts down to the ISO core diameter).",
               ),
+            finishToolId: z
+              .string()
+              .min(1)
+              .max(40)
+              .nullable()
+              .optional()
+              .describe(
+                'Tool of the finishing pass (Estlcam: Tool next to Schlichten), e.g. a thin end mill for the wall after a thick one roughed. Needs a finishing allowance (finishMm). It becomes a job of its own in the program; null: the object tool finishes.',
+              ),
             chamferMm: z
               .number()
               .min(0)

@@ -799,6 +799,13 @@ export interface ArtworkCutOptions {
   regionChamferMm?: Readonly<Record<number, number>>;
   /** Shapes this job only chamfers: their own cut belongs to the job of another tool. */
   chamferOnly?: readonly number[];
+  /**
+   * Finishing tool per object (Estlcam: the Tool next to Schlichten): shapes this job roughs while
+   * another tool finishes them; their finishing pass is left out here.
+   */
+  finishElsewhere?: readonly number[];
+  /** Shapes this job only finishes: the roughing is done by another tool. */
+  finishOnly?: readonly number[];
   /** Engraving side per shape index (outline mode); missing = on the line. */
   regionSide?: Readonly<Record<number, EngraveSide>>;
   /** Engraving side per open line (by index); missing = on the line. */
@@ -1017,6 +1024,15 @@ export function sideLoops(loop: Pt[], side: EngraveSide, r: number): Pt[][] {
   const moved = offsetLoop(loop, inward ? -r : r);
   return ccw ? moved : moved.map((l) => [...l].reverse());
 }
+
+/** Operations with a finishing pass when they have a finishing allowance (Estlcam Schlichten). */
+export const FINISH_MODES: readonly RegionMode[] = [
+  'part',
+  'part-open',
+  'cutout',
+  'pocket',
+  'circle-pocket',
+];
 
 /**
  * Operations whose edges can be chamfered with a V-bit. Estlcam also chamfers drilled holes with
@@ -1486,6 +1502,20 @@ export function artworkToolpaths(
     }
   }
   lowerSince();
+  // Finishing tool of its own: the roughing job leaves the finishing pass out, the finishing job
+  // keeps only that pass.
+  const elsewhere = new Set((options.finishElsewhere ?? []).map((i) => `s${i}`));
+  const finishOnly = new Set((options.finishOnly ?? []).map((i) => `s${i}`));
+  if (elsewhere.size || finishOnly.size) {
+    const keep = paths.filter((p) =>
+      p.object && elsewhere.has(p.object)
+        ? !p.finish
+        : p.object && finishOnly.has(p.object)
+          ? p.finish
+          : true,
+    );
+    paths.splice(0, paths.length, ...keep);
+  }
   if (!vbit) skipClearedDepth(paths, owner, islands, r);
   // Lead-in points: the contour of the shape whose start lies nearest to the point takes it; it
   // starts at the point of the contour nearest to the lead-in point unless a start was chosen.

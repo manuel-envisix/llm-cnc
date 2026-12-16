@@ -252,6 +252,10 @@ export const OperationSchema = z.discriminatedUnion('type', [
     regionChamferMm: z.record(z.string(), z.number().positive().max(20)).default({}),
     /** Shapes this job only chamfers; their cut belongs to the job of another tool. */
     chamferOnly: z.array(z.number().int().min(0)).max(2000).default([]),
+    /** Shapes roughed here and finished by another tool. */
+    finishElsewhere: z.array(z.number().int().min(0)).max(2000).default([]),
+    /** Shapes this job only finishes. */
+    finishOnly: z.array(z.number().int().min(0)).max(2000).default([]),
     /** Engraving side per shape index (Estlcam Gravur rechts, links); missing = on the line. */
     regionSide: z.record(z.string(), z.enum(['left', 'right'])).default({}),
     /** Engraving side per open line (by index); missing = on the line. */
