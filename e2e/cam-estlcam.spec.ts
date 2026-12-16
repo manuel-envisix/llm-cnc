@@ -453,3 +453,31 @@ test('Preview asks for a depth when objects have none, as Estlcam does', async (
   await expect.poll(async () => (await act(request, 'get_artwork')).json.depthMm).toBe(2);
   await expect(page.getByTestId('cam-preview-time')).toBeVisible();
 });
+
+test('Preview: the arrows tilt and turn the toolpaths, the middle button goes back', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const dxf = file(square('A', 0, 30), circle('B', 60, 15, 8));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Turn', dxf })).status).toBe(200);
+  const set = await act(request, 'update_artwork', { allModes: 'pocket', depthMm: 3 });
+  expect(set.status, JSON.stringify(set.json)).toBe(200);
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(2, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-preview').click();
+  await expect(page.getByTestId('cam-preview-time')).toBeVisible();
+  const turned = page.getByTestId('cam-preview-turned');
+  await expect(turned).toHaveCount(0);
+  await page.getByRole('button', { name: 'Tilt up' }).click();
+  await page.getByRole('button', { name: 'Tilt up' }).click();
+  await page.getByRole('button', { name: 'Tilt up' }).click();
+  await page.getByRole('button', { name: 'Turn right' }).click();
+  await page.getByRole('button', { name: 'Turn right' }).click();
+  await expect(turned).toHaveAttribute('aria-label', 'Toolpaths turned 30°, tilted 45°');
+  await expect(turned.locator('path').nth(1)).not.toHaveAttribute('d', '');
+  await page.screenshot({ path: process.env.TURN_SHOT ?? 'test-results/preview-turned.png' });
+  await page.getByRole('button', { name: 'Top view' }).click();
+  await expect(turned).toHaveCount(0);
+});

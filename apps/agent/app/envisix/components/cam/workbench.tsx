@@ -1485,6 +1485,7 @@ export function CamWorkbench() {
               showRapids={showRapids}
               onShowRapids={setShowRapids}
               onSelect={selectKey}
+              moves={toolpath?.segments}
               playing={play?.running ?? false}
               speed={SPEEDS[play?.speed ?? 2]!}
               onPlay={() =>
