@@ -55,6 +55,9 @@ import {
 import { PreviewPanel } from '@/envisix/components/cam/preview-panel';
 import { MovePanel } from '@/envisix/components/cam/move-panel';
 
+/** Objects drilled at a point (Estlcam's Drill flyout). */
+const DRILL_MODES: readonly Mode[] = ['drill', 'circle-pocket', 'thread'];
+
 type Pt = [number, number];
 const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
@@ -233,6 +236,7 @@ export function CamWorkbench() {
     [data, selection],
   );
 
+
   /** Ready tools that cannot be used now, with the reason. */
   const disabled = useMemo(() => {
     const d: Partial<Record<PaletteId, string>> = {};
@@ -252,6 +256,11 @@ export function CamWorkbench() {
     if (chosen.length && chosen.every((s) => s.mode === 'outline')) {
       for (const id of ['start', 'lead-in', 'pocket', 'island'] as const)
         d[id] = 'Not for engravings: the tool follows the line itself.';
+    }
+    // Drill, helical drill and thread are holes at a point: Estlcam greys out every path edit.
+    if (chosen.length && chosen.every((s) => DRILL_MODES.includes(s.mode))) {
+      for (const id of ['tabs', 'start', 'lead-in', 'overcut', 'pocket', 'island'] as const)
+        d[id] = 'Not for drilled holes: the tool path follows from the hole itself.';
     }
     if (selection.size === 0) {
       for (const id of ['stamp', 'stamp-auto', 'stamp-intersect', 'stamp-circle'] as const)

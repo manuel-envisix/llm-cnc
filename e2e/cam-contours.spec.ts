@@ -573,10 +573,11 @@ test('Stamp: the copy snaps onto drawing points, red when free and blue when sna
     .toMatchObject({ dxMm: 90, dyMm: 30 });
 });
 
-test('an engraving greys out Start point, Lead in, Pocket and Island', async ({
+test('an engraving greys out Start point, Lead in, Pocket and Island; a drilled hole all edits', async ({
   page,
   request,
 }) => {
+  test.setTimeout(120_000);
   await act(request, 'set_workpiece', {
     widthMm: 200,
     depthMm: 150,
@@ -603,6 +604,16 @@ test('an engraving greys out Start point, Lead in, Pocket and Island', async ({
   const again = await hover(page, 20, 0.3);
   await page.mouse.click(again.x, again.y);
   await expect(page.getByTestId('cam-tool-start')).toBeEnabled();
+
+  // A helical drill (circular pocket) greys out every path edit, as in Estlcam.
+  await act(request, 'update_artwork', { allModes: 'circle-pocket' });
+  await page.reload();
+  await expect(page.getByTestId('cam-object')).toHaveCount(1, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-select').click();
+  const hole = await hover(page, 20, 0.3);
+  await page.mouse.click(hole.x, hole.y);
+  for (const id of ['tabs', 'start', 'lead-in', 'overcut', 'pocket', 'island'])
+    await expect(page.getByTestId(`cam-tool-${id}`)).toBeDisabled();
 });
 
 test('Ref: flipping goes about the picked reference point until another is set', async ({

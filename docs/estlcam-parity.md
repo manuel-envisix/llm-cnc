@@ -67,6 +67,7 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | Island: select the outer object; it becomes a pocket and the objects inside it stay standing | the same; contours inside without an operation are cleared over | same | `e2e/cam-contours.spec.ts`, `contour-pick.test.ts` |
 | Islands selected with Shift as well as the outer object: only those stay standing, other objects in the area are not islands | the same | same | `contour-pick.test.ts` |
 | Island on an existing pocket breaks it back into its objects: they get their operation from before and stay selected | the same while the page is open; after a reload the objects become holes | same | `e2e/cam-contours.spec.ts`, `contour-pick.test.ts` |
+| Drill, Helical drill and Thread grey out every path edit; Helical drill keeps Start and Finishing, Drill has no Finishing | the same | same | `e2e/cam-contours.spec.ts` |
 | An engraving keeps Tabs and Overcut; Start point, Lead in, Pocket and Island are greyed out | Start point, Lead in, Pocket and Island are greyed out; tabs are for parts and cut-outs only | differs: no tabs on engravings | `e2e/cam-contours.spec.ts` |
 
 ## Path edits: Start point and Lead in

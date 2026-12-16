@@ -49,9 +49,9 @@ listed at the end; this page is about CAM.
 | Manual contour along helper lines, jump gaps, Backspace | Part/Cut-out → Manual (B-29) | same |
 | Tile 3 × 3 at 44 mm | Tile with count and spacing per axis, blue preview | same, replayed |
 | Depth 10.5 for 9 selected pockets; yellow = no depth, blue = depth | depth field for the selection; yellow without depth, green to blue by depth | same, replayed |
-| Finishing −0.3 makes pockets bigger | Finishing field, negative | same |
+| Finishing −0.3 makes pockets bigger | Finishing field, negative | same, replayed |
 | Part + Cut-out, both selected, "Island" | Island; with objects inside selected only those stay standing | same, replayed |
-| Circular pockets for magnets: depth 10, start depth 5 | Circular pocket, depth and start | same |
+| Circular pockets for magnets: depth 10, start depth 5 | Circular pocket, depth and start; the path edits are greyed out | same, replayed |
 | Engrave 4 lines, select them, depth 1 mm | Engrave: click the lines; Select with Shift; depth in the line panel (`lineDepths`) | same |
 | Part 20 mm deep, 4 tabs | Part, tabs | same |
 
