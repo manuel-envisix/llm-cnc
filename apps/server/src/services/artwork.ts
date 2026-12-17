@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import {
+  planOutlineText,
+  planQr,
+  readQrGrid,
+  type QrStyle,
+  unsupportedOutlineCharacters,
+  type OutlineFrame,
+  type OutlineTextStyle,
   analyzeArtwork,
   artworkGeometry,
   artworkTabMarks,
@@ -30,6 +37,7 @@ import {
   THROUGH_MODES,
 } from '@envisix/cam';
 import type { ToolRecord } from '@envisix/persistence';
+import { decodeImage } from './image-decode.ts';
 import { remapArtwork, type ReplaceReport } from './artwork-replace.ts';
 import type { Workpiece } from './workspace.ts';
 
@@ -726,6 +734,30 @@ export class ArtworkService {
           }
         | undefined;
       toolpathToDrawing?: number[] | undefined;
+      outlineText?:
+        | {
+            text: string;
+            sizeMm: number;
+            xMm: number;
+            yMm: number;
+            style: OutlineTextStyle;
+            align?: 'left' | 'centre' | 'right' | undefined;
+            frame?: OutlineFrame | undefined;
+            depthMm?: number | undefined;
+          }
+        | undefined;
+      qrCode?:
+        | {
+            pngBase64: string;
+            style: QrStyle;
+            sizeMm: number;
+            overlapMm?: number | undefined;
+            invert?: boolean | undefined;
+            xMm: number;
+            yMm: number;
+            depthMm?: number | undefined;
+          }
+        | undefined;
       zeroCentre?: boolean | undefined;
       zeroMargin?: ZeroMargin | undefined;
     },
@@ -831,6 +863,79 @@ export class ArtworkService {
       const drawnCount = this.drawing?.geometry.regions.length ?? 0;
       turnedOff.push(...contours.map((_, k) => drawnCount + before.length + k));
       copies = [...before, ...contours];
+    }
+    // Text in an outline font (Estlcam text styles): its contours are added as drawn contours, each
+    // with the operation of the style, and grouped.
+    let outline: {
+      first: number;
+      operations: { mode: RegionMode; side?: 'left' | 'right' | undefined }[];
+      depthMm?: number | undefined;
+    } | null = null;
+    if (change.outlineText) {
+      const t = change.outlineText;
+      const bad = unsupportedOutlineCharacters(t.text).filter((c) => c !== ' ');
+      if (bad.length) {
+        throw new ArtworkError(
+          'TEXT_UNSUPPORTED',
+          `The outline font has no ${bad.map((c) => `"${c}"`).join(', ')}`,
+        );
+      }
+      const plan = planOutlineText(t.text, {
+        sizeMm: t.sizeMm,
+        style: t.style,
+        x: t.xMm,
+        y: t.yMm,
+        ...(t.align ? { align: t.align } : {}),
+        ...(t.frame ? { frame: t.frame } : {}),
+      });
+      if (!plan.contours.length) {
+        throw new ArtworkError('TEXT_EMPTY', 'The text has no letters to draw');
+      }
+      // The number of drawn shapes comes from the parsed drawing: parse this one now.
+      this.analyze(item, stock, tool);
+      const before = copies ?? item.copies ?? [];
+      const first = (this.drawing?.geometry.regions.length ?? 0) + before.length;
+      copies = [
+        ...before,
+        ...plan.contours.map((c) => ({
+          points: c.points.map(([x, y]) => [r3(x), r3(y)] as [number, number]),
+        })),
+      ];
+      outline = { first, operations: plan.operations, depthMm: t.depthMm };
+    }
+    // QR code (Estlcam QR function): a picture of a code, one area per dark module.
+    if (change.qrCode) {
+      const q = change.qrCode;
+      let grid;
+      try {
+        grid = readQrGrid(decodeImage(Buffer.from(q.pngBase64, 'base64'), 800), q.invert ?? false);
+      } catch (e) {
+        throw new ArtworkError('QR_UNREADABLE', e instanceof Error ? e.message : String(e));
+      }
+      this.analyze(item, stock, tool);
+      const plan = planQr(grid, {
+        style: q.style,
+        sizeMm: q.sizeMm,
+        toolDiameterMm: tool.diameterMm,
+        overlapMm: q.overlapMm ?? 0,
+        x: q.xMm,
+        y: q.yMm,
+      });
+      if (!plan.contours.length)
+        throw new ArtworkError('QR_EMPTY', 'The picture has no module to cut');
+      const before = copies ?? item.copies ?? [];
+      const first = (this.drawing?.geometry.regions.length ?? 0) + before.length;
+      copies = [
+        ...before,
+        ...plan.contours.map((c) => ({
+          points: c.map(([x, y]) => [r3(x), r3(y)] as [number, number]),
+        })),
+      ];
+      outline = {
+        first,
+        operations: plan.contours.map(() => ({ mode: plan.mode })),
+        depthMm: q.depthMm,
+      };
     }
     const previousCopies = item.copies;
     if (copies !== undefined) item.copies = copies;
@@ -939,6 +1044,23 @@ export class ArtworkService {
       });
     }
     for (const i of turnedOff) next[i] = 'skip';
+    if (outline) {
+      const settings = { ...(item.shapeSettings ?? {}) };
+      outline.operations.forEach((op, k) => {
+        const index = outline.first + k;
+        next[index] = op.mode;
+        const own: ShapeSettings = { ...settings[String(index)] };
+        if (op.side) own.side = op.side;
+        if (outline.depthMm !== undefined && op.mode !== 'island') own.depthMm = outline.depthMm;
+        if (Object.keys(own).length) settings[String(index)] = own;
+      });
+      item.shapeSettings = settings;
+      // One text is one group: a click takes all its letters (Estlcam).
+      item.groups = normalGroups([
+        ...(item.groups ?? []),
+        outline.operations.map((_, k) => outline.first + k),
+      ]);
+    }
     for (const i of change.partOrder ?? []) {
       if (i >= geometry.regions.length) {
         throw new ArtworkError(

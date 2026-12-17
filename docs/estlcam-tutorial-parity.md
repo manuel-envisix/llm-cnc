@@ -61,7 +61,7 @@ listed at the end; this page is about CAM.
 |---|---|---|
 | Circular pockets for felt pads, depth 1 | Circular pocket: like Estlcam's Helical drill it enters on a helix in the middle, clears ring by ring outwards and finishes the wall; Drill makes a hole of the tool size in the centre | same, replayed |
 | Text along a line: 18 mm, centred, italic, font Estlcam Geo1, depth 1 | a click on the line puts the text along it from the nearer end; Centre, italic, six single-stroke fonts (Sans is close to Geo1) | same, replayed |
-| QR code from a PNG | – | **missing** |
+| QR code from a PNG | the Text panel's QR code section: a PNG is read into its modules; Pocket joins the dark modules of a row, Drill makes a hole per module as wide as the tool; size, overlap, invert and depth as in Estlcam's QR dialog | same, replayed (the help texts and the dialog fields; the code is made by another program; the engrave and carve styles are not built) |
 | Drag with Move, snapping to the centre mark | Move: green frame with centre cross, borders and corner circles; snaps to centres and corners of other objects, else to the grid; X, Y and turn fields | same, replayed (the lab cannot drag; frame and fields compared) |
 | Zero at the crossing of the left and front edge | Zero → Crossing, or origin `front-left` | same, replayed |
 

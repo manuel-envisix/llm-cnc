@@ -8,3 +8,5 @@ export * from './artwork.ts';
 export * from './contour.ts';
 export * from './dxf.ts';
 export * from './offset.ts';
+export * from './outline-text.ts';
+export * from './qr-modules.ts';

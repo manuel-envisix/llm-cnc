@@ -10,6 +10,31 @@ import {
   type TextFont,
 } from '@/envisix/components/artwork/model';
 import { NumberField } from '@/envisix/components/cam/number-field';
+import { QrCode, type QrRequest } from '@/envisix/components/cam/qr-code';
+
+/** Estlcam's text styles for outline fonts, in the order of its buttons. */
+export const OUTLINE_STYLES = [
+  ['engraving', 'Engraving', 'The tool runs centred on the outline of the letters; their inside stays hollow.'],
+  ['inner', 'Inner shape', 'The tool runs inside the outline of the letters.'],
+  ['outer', 'Outer shape', 'The tool runs outside the outline of the letters.'],
+  ['pocket', 'Pocket', 'The inside of the letters is cleared completely.'],
+  ['pocket-outside', 'Pocket, outside', 'A negative: the area round the text is cleared, the letters stay. Needs no pointed tool.'],
+  ['carve', 'Carve', 'The letters are V-carved. Needs a tool with a pointed tip.'],
+  ['carve-outside', 'Carve, outside', 'A negative: the area round the text is V-carved, the letters stay.'],
+  ['layer', 'Drawing layer', 'The letters are added as drawn contours without an operation; the text cannot be changed afterwards.'],
+] as const;
+export type OutlineStyle = (typeof OUTLINE_STYLES)[number][0];
+
+export interface OutlineTextRequest {
+  text: string;
+  sizeMm: number;
+  xMm: number;
+  yMm: number;
+  style: OutlineStyle;
+  align: 'left' | 'centre' | 'right';
+  frame?: 'rectangle' | 'rounded';
+  depthMm?: number;
+}
 
 /**
  * Text in an engraving font, upright or italic (Estlcam: Text, Schriftart, kursiv). A click on the drawing sets where it starts; it can
@@ -23,6 +48,8 @@ export function TextPanel({
   busy,
   className,
   onChange,
+  onOutline,
+  onQr,
   onClose,
 }: {
   data: Artwork;
@@ -32,6 +59,10 @@ export function TextPanel({
   busy: boolean;
   className?: string;
   onChange(texts: ArtworkText[]): void;
+  /** Text in an outline font with one of Estlcam's styles; its contours are added as objects. */
+  onOutline(text: OutlineTextRequest): void;
+  /** A QR code from a PNG: one area per dark module. */
+  onQr(request: QrRequest): void;
   onClose(): void;
 }) {
   const texts = data.texts ?? [];
@@ -44,6 +75,11 @@ export function TextPanel({
   // Estlcam starts left aligned, at the end of the line nearest the click.
   const [align, setAlign] = useState<NonNullable<ArtworkText['align']>>('left');
   const [reverse, setReverse] = useState(false);
+  // 'lines': the single-stroke fonts (open lines); else an outline style.
+  const [style, setStyle] = useState<OutlineStyle | 'lines'>('lines');
+  const [frame, setFrame] = useState<'rectangle' | 'rounded'>('rounded');
+  const [depth, setDepth] = useState<number | null>(null);
+  const outline = style !== 'lines';
   useEffect(() => {
     setLine(picked ? String(picked.line) : '');
     setReverse(picked?.reverse ?? false);
@@ -52,19 +88,33 @@ export function TextPanel({
   const own = (data.openLines ?? []).filter((l) => l.fromText === undefined);
   const add = () => {
     if (!text.trim() || !height) return;
-    const style = { font, ...(italic ? { italic } : {}), align };
+    if (style !== 'lines') {
+      onOutline({
+        text: text.trim(),
+        sizeMm: height,
+        xMm: at?.[0] ?? 0,
+        yMm: at?.[1] ?? 0,
+        style,
+        align: align === 'justify' ? 'left' : align,
+        ...(style.endsWith('-outside') ? { frame } : {}),
+        ...(depth ? { depthMm: depth } : {}),
+      });
+      setText('');
+      return;
+    }
+    const look = { font, ...(italic ? { italic } : {}), align };
     const entry: ArtworkText = line
       ? {
           text: text.trim(),
           heightMm: height,
           line: Number(line),
-          ...style,
+          ...look,
           ...(reverse ? { reverse } : {}),
         }
       : {
           text: text.trim(),
           heightMm: height,
-          ...style,
+          ...look,
           xMm: at?.[0] ?? 0,
           yMm: at?.[1] ?? 0,
           ...(angle ? { angleDeg: angle } : {}),
@@ -92,9 +142,54 @@ export function TextPanel({
             e.stopPropagation();
           }}
         />
-        <span>Height mm</span>
+        <span>Size mm</span>
         <NumberField aria-label="Text height" value={height} onCommit={setHeight} />
-        <span>Font</span>
+        <span>Style</span>
+        <select
+          aria-label="Text style"
+          title="Estlcam's text styles for outline fonts; the single stroke fonts are always engraved as lines"
+          className="h-7 rounded border px-1 text-xs"
+          value={style}
+          onChange={(e) => {
+            setStyle(e.target.value as OutlineStyle | 'lines');
+            if (e.target.value !== 'lines') setLine('');
+          }}
+        >
+          <option value="lines">Single stroke font, engraved lines</option>
+          {OUTLINE_STYLES.map(([id, label, hint]) => (
+            <option key={id} value={id} title={hint}>
+              {`Outline font: ${label}`}
+            </option>
+          ))}
+        </select>
+        {outline && (
+          <>
+            <span>Depth mm</span>
+            <NumberField
+              aria-label="Text depth"
+              value={depth}
+              placeholder="job depth"
+              onCommit={setDepth}
+            />
+            {style.endsWith('-outside') && (
+              <>
+                <span>Frame</span>
+                <select
+                  aria-label="Text frame"
+                  title="The area that is cut round the text (Estlcam: select frame)"
+                  className="h-7 rounded border px-1 text-xs"
+                  value={frame}
+                  onChange={(e) => setFrame(e.target.value as 'rectangle' | 'rounded')}
+                >
+                  <option value="rounded">Rounded rectangle</option>
+                  <option value="rectangle">Rectangle</option>
+                </select>
+              </>
+            )}
+          </>
+        )}
+        {!outline && <span>Font</span>}
+        {!outline && (
         <div className="flex items-center gap-2">
           <select
             aria-label="Font"
@@ -119,7 +214,9 @@ export function TextPanel({
             <span className="italic">Italic</span>
           </label>
         </div>
-        <span>Along</span>
+        )}
+        {!outline && <span>Along</span>}
+        {!outline && (
         <select
           aria-label="Text along an open line"
           className="h-7 rounded border px-1 text-xs"
@@ -136,6 +233,7 @@ export function TextPanel({
             </option>
           ))}
         </select>
+        )}
         <span>Align</span>
         <div className="flex items-center gap-1" role="group" aria-label="Text alignment">
           {(
@@ -152,7 +250,7 @@ export function TextPanel({
               aria-label={`Align ${id}`}
               aria-pressed={align === id}
               title={hint}
-              disabled={id === 'justify' && !line}
+              disabled={id === 'justify' && (!line || outline)}
               onClick={() => setAlign(id)}
               className={cn(
                 'flex size-7 items-center justify-center rounded border disabled:opacity-40',
@@ -179,8 +277,10 @@ export function TextPanel({
         </div>
         {!line && (
           <>
-            <span>Angle °</span>
-            <NumberField aria-label="Text angle" value={angle} min={-360} onCommit={setAngle} />
+            {!outline && <span>Angle °</span>}
+            {!outline && (
+              <NumberField aria-label="Text angle" value={angle} min={-360} onCommit={setAngle} />
+            )}
             <span>Start</span>
             <span className="font-mono">
               {at ? `X ${at[0].toFixed(1)} Y ${at[1].toFixed(1)}` : 'click on the drawing'}
@@ -191,6 +291,7 @@ export function TextPanel({
       <Button size="sm" className="mt-1" disabled={busy || !text.trim()} onClick={add}>
         Add text
       </Button>
+      <QrCode at={at} busy={busy} onAdd={onQr} />
       {texts.length > 0 && (
         <ul className="mt-1 space-y-0.5 text-xs">
           {texts.map((t, i) => (

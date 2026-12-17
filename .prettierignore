@@ -9,3 +9,4 @@ docs
 apps/agent
 !apps/agent/server/envisix
 .claude
+packages/cam/src/outline-font.data.ts

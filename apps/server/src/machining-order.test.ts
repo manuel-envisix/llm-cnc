@@ -157,6 +157,249 @@ describe('Object name (Estlcam name box)', () => {
   });
 });
 
+describe('Text in an outline font (Estlcam text styles)', () => {
+  const stage = async (h: ReturnType<typeof harness>) => {
+    await h.act('set_workpiece', {
+      widthMm: 200,
+      depthMm: 150,
+      thicknessMm: 9,
+      material: 'MDF',
+      spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+    });
+    // A drawing with one far away square, so the text is the only thing near the origin.
+    const staged = await h.act(
+      'stage_engraving_artwork',
+      {
+        name: 'Text',
+        dxf: [
+          '0',
+          'SECTION',
+          '2',
+          'ENTITIES',
+          square(150, 100, 10),
+          '0',
+          'ENDSEC',
+          '0',
+          'EOF',
+        ].join('\n'),
+      },
+      { as: 'agent' as const },
+    );
+    expect(staged.status, JSON.stringify(staged.json)).toBe(200);
+  };
+  const add = (h: ReturnType<typeof harness>, style: string, extra: object = {}) =>
+    h.act(
+      'update_artwork',
+      {
+        allModes: 'skip',
+        outlineText: { text: 'Oa', sizeMm: 10, xMm: 20, yMm: 30, style, depthMm: 1, ...extra },
+      },
+      { as: 'agent' as const },
+    );
+  const shapes = async (h: ReturnType<typeof harness>) =>
+    (await h.act('get_artwork', {}, { as: 'agent' as const })).json as {
+      shapes: { mode: string; side?: string; label: string }[];
+      groups: number[][];
+    };
+
+  it('adds the letters as one group with the operations of the style', async () => {
+    const h = harness();
+    await stage(h);
+    const set = await add(h, 'pocket');
+    expect(set.status, JSON.stringify(set.json)).toBe(200);
+    const art = await shapes(h);
+    // Shape 0 is the square; then O, its counter, a, its counter.
+    expect(art.shapes.map((s) => s.mode)).toEqual(['skip', 'pocket', 'island', 'pocket', 'island']);
+    expect(art.groups).toEqual([[1, 2, 3, 4]]);
+  });
+
+  it('runs inner and outer beside the outline, and the outside styles cut a frame', async () => {
+    const h = harness();
+    await stage(h);
+    await add(h, 'inner');
+    expect((await shapes(h)).shapes.slice(1).map((s) => [s.mode, s.side])).toEqual([
+      ['outline', 'left'],
+      ['outline', 'left'],
+      ['outline', 'left'],
+      ['outline', 'left'],
+    ]);
+    const g2 = harness();
+    await stage(g2);
+    await add(g2, 'carve-outside', { frame: 'rectangle' });
+    const out = await shapes(g2);
+    expect(out.shapes.slice(1).map((s) => s.mode)).toEqual([
+      'vcarve',
+      'island',
+      'vcarve',
+      'island',
+      'vcarve',
+    ]);
+  });
+
+  it('cuts inner paths inside the letters and outer paths outside them', async () => {
+    const extent = async (style: string) => {
+      const h = harness();
+      await stage(h);
+      await add(h, style);
+      const job = await h.act('create_engraving_job', { name: 'Text' }, { as: 'agent' as const });
+      expect(job.status, JSON.stringify(job.json)).toBe(200);
+      const b = job.json.summary.bounds as {
+        minX: number;
+        maxX: number;
+        minY: number;
+        maxY: number;
+      };
+      return { w: b.maxX - b.minX, h: b.maxY - b.minY };
+    };
+    const [inner, centre, outer] = [
+      await extent('inner'),
+      await extent('engraving'),
+      await extent('outer'),
+    ];
+    expect(inner.w).toBeLessThan(centre.w);
+    expect(outer.w).toBeGreaterThan(centre.w);
+    expect(outer.h).toBeGreaterThan(centre.h);
+  });
+
+  it('creates jobs for pocket and for the negative with its frame', async () => {
+    for (const style of ['pocket', 'pocket-outside']) {
+      const h = harness();
+      await stage(h);
+      await add(h, style, { sizeMm: 20 });
+      const job = await h.act('create_engraving_job', { name: 'Text' }, { as: 'agent' as const });
+      expect(job.status, `${style}: ${JSON.stringify(job.json).slice(0, 300)}`).toBe(200);
+      expect(job.json.summary.pathLines.length, style).toBeGreaterThan(0);
+    }
+  });
+
+  it('refuses characters the font lacks', async () => {
+    const h = harness();
+    await stage(h);
+    const bad = await add(h, 'pocket', { text: 'A€' });
+    expect(bad.status).toBe(400);
+  });
+});
+
+describe('QR code from a picture (Estlcam QR function)', () => {
+  // A 5 × 5 module code, 4 pixels per module, as a PNG.
+  const png = async () => {
+    const { PNG } = await import('pngjs');
+    const rows = ['#.###', '.#.#.', '###.#', '.#..#', '#####'];
+    const px = 4;
+    const img = new PNG({ width: 5 * px + 8, height: 5 * px + 8 });
+    img.data.fill(255);
+    rows.forEach((row, r) =>
+      [...row].forEach((ch, c) => {
+        if (ch !== '#') return;
+        for (let y = 0; y < px; y++) {
+          for (let x = 0; x < px; x++) {
+            const i = ((4 + r * px + y) * img.width + 4 + c * px + x) * 4;
+            img.data[i] = img.data[i + 1] = img.data[i + 2] = 0;
+          }
+        }
+      }),
+    );
+    return PNG.sync.write(img).toString('base64');
+  };
+  const stage = async (h: ReturnType<typeof harness>) => {
+    await h.act('set_workpiece', {
+      widthMm: 200,
+      depthMm: 150,
+      thicknessMm: 9,
+      material: 'MDF',
+      spoilboard: { thicknessMm: 9, cutThroughAllowanceMm: 2 },
+    });
+    await h.act(
+      'stage_engraving_artwork',
+      {
+        name: 'QR',
+        dxf: [
+          '0',
+          'SECTION',
+          '2',
+          'ENTITIES',
+          square(150, 100, 10),
+          '0',
+          'ENDSEC',
+          '0',
+          'EOF',
+        ].join('\n'),
+      },
+      { as: 'agent' as const },
+    );
+  };
+  it('turns the dark modules into pockets and holes, grouped', async () => {
+    const agent = { as: 'agent' as const };
+    const h = harness();
+    await stage(h);
+    const set = await h.act(
+      'update_artwork',
+      {
+        allModes: 'skip',
+        qrCode: {
+          pngBase64: await png(),
+          style: 'pocket',
+          sizeMm: 25,
+          overlapMm: 0.2,
+          xMm: 20,
+          yMm: 20,
+          depthMm: 1,
+        },
+      },
+      agent,
+    );
+    expect(set.status, JSON.stringify(set.json)).toBe(200);
+    const art = (await h.act('get_artwork', {}, agent)).json as {
+      shapes: { mode: string }[];
+      groups: number[][];
+    };
+    // The square, then the 9 runs of dark modules.
+    expect(art.shapes.map((s) => s.mode)).toEqual(['skip', ...Array(9).fill('pocket')]);
+    expect(art.groups[0]!.length).toBe(9);
+    const job = await h.act('create_engraving_job', { name: 'QR' }, agent);
+    expect(job.status, JSON.stringify(job.json).slice(0, 300)).toBe(200);
+
+    const d = harness();
+    await stage(d);
+    await d.act(
+      'update_artwork',
+      {
+        allModes: 'skip',
+        qrCode: {
+          pngBase64: await png(),
+          style: 'drill',
+          sizeMm: 25,
+          xMm: 20,
+          yMm: 20,
+          depthMm: 1,
+        },
+      },
+      agent,
+    );
+    const holes = (await d.act('get_artwork', {}, agent)).json.shapes as { mode: string }[];
+    expect(holes.filter((s) => s.mode === 'drill').length).toBe(17);
+  });
+
+  it('refuses a picture that is not a PNG', async () => {
+    const h = harness();
+    await stage(h);
+    const bad = await h.act(
+      'update_artwork',
+      {
+        qrCode: {
+          pngBase64: Buffer.from('not a picture at all really').toString('base64'),
+          style: 'pocket',
+          sizeMm: 25,
+          xMm: 0,
+          yMm: 0,
+        },
+      },
+      { as: 'agent' as const },
+    );
+    expect(bad.status).toBe(400);
+  });
+});
+
 describe('Toolpath to drawing (Estlcam)', () => {
   it('turns the contour paths into drawn contours without operation', async () => {
     const h = harness();

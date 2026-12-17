@@ -1462,6 +1462,8 @@ export function CamWorkbench() {
               busy={busy}
               className={cn(CARD, 'w-[30rem] p-2')}
               onChange={(texts) => void edit({ texts })}
+              onOutline={(outlineText) => void edit({ outlineText })}
+              onQr={(qrCode) => void edit({ qrCode })}
               onClose={() => {
                 setActiveId('select');
                 setMainId('select');

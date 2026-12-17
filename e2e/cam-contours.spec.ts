@@ -627,6 +627,78 @@ test('Text: a click on a line puts the text along it, from the nearer end', asyn
     .toMatchObject({ text: 'AB', line: lineIndex, reverse: true, align: 'centre' });
 });
 
+test('Text in an outline font: a style gives the letters their operation, grouped', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const dxf = file(rect(0, 0, 100, 80));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Outline', dxf })).status).toBe(
+    200,
+  );
+  await act(request, 'update_artwork', { allModes: 'skip' });
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(1, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-text').click();
+  const p = await hover(page, 20, 30);
+  await page.mouse.click(p.x, p.y);
+  await page.getByLabel('Text style').selectOption('pocket');
+  await page.getByLabel('Text to engrave').fill('Oa');
+  await page.getByLabel('Text to engrave').press('Enter');
+  // The rectangle, then the O with its counter, the a with its counter.
+  await expect(page.getByTestId('cam-object')).toHaveCount(5);
+  const art = (await act(request, 'get_artwork')).json as {
+    shapes: { mode: string }[];
+    groups: number[][];
+  };
+  expect(art.shapes.map((s) => s.mode)).toEqual(['skip', 'pocket', 'island', 'pocket', 'island']);
+  expect(art.groups).toEqual([[1, 2, 3, 4]]);
+});
+
+test('QR code from a PNG: the dark modules become pockets', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const dxf = file(rect(0, 0, 100, 80));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'QR', dxf })).status).toBe(200);
+  await act(request, 'update_artwork', { allModes: 'skip' });
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/cam');
+  await expect(page.getByTestId('cam-object')).toHaveCount(1, { timeout: 90_000 });
+  await page.getByTestId('cam-tool-text').click();
+  const p = await hover(page, 20, 30);
+  await page.mouse.click(p.x, p.y);
+  // A 5 x 5 module picture drawn in the page, put into the file field.
+  await page.evaluate(async () => {
+    const rows = ['#.###', '.#.#.', '###.#', '.#..#', '#####'];
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 5 * 6 + 8;
+    const g = canvas.getContext('2d')!;
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.fillStyle = '#000';
+    rows.forEach((row, r) =>
+      [...row].forEach((ch, c) => ch === '#' && g.fillRect(4 + c * 6, 4 + r * 6, 6, 6)),
+    );
+    const blob: Blob = await new Promise((done) => canvas.toBlob((b) => done(b!), 'image/png'));
+    const dt = new DataTransfer();
+    dt.items.add(new File([blob], 'qr.png', { type: 'image/png' }));
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="QR code picture"]')!;
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await page.getByLabel('QR code size').fill('25');
+  await page.getByLabel('QR code size').press('Enter');
+  await page.getByRole('button', { name: 'Add QR code' }).click();
+  // The rectangle and nine pockets, in one group.
+  await expect(page.getByTestId('cam-object')).toHaveCount(10);
+  const art = (await act(request, 'get_artwork')).json as {
+    shapes: { mode: string }[];
+    groups: number[][];
+  };
+  expect(art.shapes.filter((s) => s.mode === 'pocket').length).toBe(9);
+  expect(art.groups[0]!.length).toBe(9);
+});
+
 test('Tabs: a dot follows the path of the selected part and a click leaves a tab there', async ({
   page,
   request,

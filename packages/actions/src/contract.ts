@@ -2,6 +2,9 @@ import {
   AddedShapeSchema,
   FONT_IDS,
   MachiningSpecSchema,
+  OUTLINE_FRAMES,
+  OUTLINE_TEXT_STYLES,
+  QR_STYLES,
   POCKET_STRATEGIES,
   TEXT_ALIGNS,
 } from '@envisix/cam';
@@ -1111,6 +1114,36 @@ export const ACTIONS = {
         .boolean()
         .optional()
         .describe('Estlcam Alle entsperren: unlocks every object and open line.'),
+      qrCode: z
+        .object({
+          pngBase64: z.string().min(20).max(4_000_000),
+          style: z.enum(QR_STYLES),
+          sizeMm: z.number().min(5).max(1000),
+          overlapMm: z.number().min(0).max(10).optional(),
+          invert: z.boolean().optional(),
+          xMm: z.number(),
+          yMm: z.number(),
+          depthMm: z.number().positive().max(100).optional(),
+        })
+        .optional()
+        .describe(
+          'Adds a QR code from a PNG picture of one (Estlcam QR function): the picture is read into its modules and each dark module (light with invert) becomes an area to cut, grouped as one object set; xMm, yMm is the lower left corner. style pocket: neighbouring modules of a row join into one pocket, sizeMm is the width of the code, overlapMm makes them overlap so the code reads better. style drill: one hole per module as wide as the tool; the size follows from the tool diameter (sizeMm is ignored), overlapMm brings the holes closer. Create the code with another program first; this tool does not make QR codes.',
+        ),
+      outlineText: z
+        .object({
+          text: z.string().min(1).max(200),
+          sizeMm: z.number().min(1).max(500),
+          xMm: z.number(),
+          yMm: z.number(),
+          style: z.enum(OUTLINE_TEXT_STYLES),
+          align: z.enum(['left', 'centre', 'right']).optional(),
+          frame: z.enum(OUTLINE_FRAMES).optional(),
+          depthMm: z.number().positive().max(100).optional(),
+        })
+        .optional()
+        .describe(
+          'Adds text in an outline font as drawn contours with the operation of a style (Estlcam text tool, regular fonts), grouped as one text; it starts at xMm, yMm on its baseline (align: where that point lies on the text). Styles: engraving (tool centre on the letter outlines, the letters stay hollow), inner and outer (the tool beside the outline, inside or outside the letter), pocket (letters cleared), carve (V-carve, needs a pointed tool), pocket-outside and carve-outside (a negative: the frame area is cut and the letters stand; frame: rectangle or rounded, 0.75 of the size round the text), layer (only drawn contours without an operation). sizeMm: the size field of Estlcam, a capital O is 1.37 times as tall. depthMm: the depth of the cutting objects. Single stroke fonts use texts instead.',
+        ),
       erase: z
         .object({
           shapes: z.record(z.string().regex(/^\d+$/), z.boolean()).optional(),
