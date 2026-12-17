@@ -446,6 +446,32 @@ test('Select filters: Object leaves plain drawings alone, Drawing and Layer take
   await expect(objects.nth(0)).not.toHaveAttribute('data-selected', 'true');
 });
 
+test('Name box: the selected object gets the typed name', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const dxf = file(square('A', 0, 30), square('B', 60, 30));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Names', dxf })).status).toBe(200);
+  await act(request, 'update_artwork', { allModes: 'pocket', depthMm: 1 });
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/cam');
+  const objects = page.getByTestId('cam-object');
+  await expect(objects).toHaveCount(2, { timeout: 90_000 });
+  await objects.nth(0).click();
+  const box = page.getByRole('textbox', { name: 'Name of the selected object' });
+  await box.fill('Lid');
+  await box.press('Enter');
+  await expect
+    .poll(
+      async () =>
+        ((await act(request, 'get_artwork')).json.shapes as { label: string }[])[0]!.label,
+    )
+    .toBe('Lid');
+  // The other object keeps its own label; back on the first, the name is there.
+  await objects.nth(1).click();
+  await expect(box).not.toHaveValue('Lid');
+  await objects.nth(0).click();
+  await expect(box).toHaveValue('Lid');
+});
+
 test('Toolpath to drawing: the part path becomes a drawn contour', async ({ page, request }) => {
   test.setTimeout(120_000);
   await act(request, 'set_workpiece', {

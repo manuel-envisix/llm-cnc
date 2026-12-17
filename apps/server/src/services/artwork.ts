@@ -46,6 +46,8 @@ export interface ShapeSettings {
   locked?: boolean;
   /** Erased drawing (Estlcam Delete with the Drawing filter): not shown and not cut. */
   erased?: boolean;
+  /** The operator's name of the object (Estlcam: the name box of the object panel). */
+  name?: string;
   /** false: only the outer outline is cut; its holes are left alone. */
   holes?: boolean;
   /** Tool of this object (Estlcam: per object); missing = the drawing's tool. */
@@ -74,6 +76,7 @@ export interface ShapeSettingsChange {
   startDepthMm?: number | null | undefined;
   order?: number | null | undefined;
   locked?: boolean | null | undefined;
+  name?: string | null | undefined;
   holes?: boolean | null | undefined;
   toolId?: string | null | undefined;
   pocketing?: PocketStrategy | null | undefined;
@@ -963,6 +966,8 @@ export class ArtworkService {
         else if (set.startDepthMm !== undefined) current.startDepthMm = set.startDepthMm;
         if (set.order === null || set.order === 0) delete current.order;
         else if (set.order !== undefined) current.order = set.order;
+        if (set.name === null || set.name?.trim() === '') delete current.name;
+        else if (set.name !== undefined) current.name = set.name.trim();
         if (set.locked === null || set.locked === false) delete current.locked;
         else if (set.locked === true) current.locked = true;
         if (set.holes === null || set.holes === true) delete current.holes;
@@ -1830,7 +1835,9 @@ export class ArtworkService {
       ].map(([name, shapes]) => ({ name, shapes })),
       shapes: analysis.regions.map((r) => ({
         index: r.index,
-        label: r.label,
+        /** The operator's name if given, else the drawing's description. */
+        label: item.shapeSettings?.[String(r.index)]?.name ?? r.label,
+        name: item.shapeSettings?.[String(r.index)]?.name ?? null,
         mode: modes[r.index]!,
         suggestedMode: suggested[r.index]!,
         strokeWidthMm: r2(r.strokeWidthMm),

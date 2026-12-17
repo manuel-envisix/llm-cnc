@@ -50,6 +50,7 @@ const TONE = {
 } as const;
 
 export interface SettingsChange {
+  name?: string | null;
   depthMm?: number | null;
   finishMm?: number | null;
   startDepthMm?: number | null;
@@ -122,12 +123,32 @@ export function SelectionPanel({
       className="pointer-events-auto w-[30rem] space-y-1.5 rounded-lg border border-line-strong bg-[oklch(0.92_0.003_250)] p-2 text-xs shadow-sm"
     >
       <div className="grid grid-cols-2 gap-x-3">
-        <div
-          className="truncate rounded border bg-[oklch(0.93_0.03_250)] px-2 py-1 font-medium"
-          title={name}
-        >
-          {name}
-        </div>
+        {selected.length === 1 ? (
+          // Estlcam: the name box renames the object; empty goes back to the automatic label.
+          <input
+            key={`${selected[0]!.index}-${name}`}
+            aria-label="Name of the selected object"
+            className="h-7 min-w-0 truncate rounded border bg-[oklch(0.93_0.03_250)] px-2 font-medium"
+            defaultValue={name}
+            maxLength={40}
+            title={name}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur();
+              e.stopPropagation();
+            }}
+            onBlur={(e) => {
+              const next = e.currentTarget.value.trim();
+              if (next !== name) onSettings({ name: next || null });
+            }}
+          />
+        ) : (
+          <div
+            className="truncate rounded border bg-[oklch(0.93_0.03_250)] px-2 py-1 font-medium"
+            title={name}
+          >
+            {name}
+          </div>
+        )}
         <div className="flex gap-1">
           <select
             id="cam-field-operation"

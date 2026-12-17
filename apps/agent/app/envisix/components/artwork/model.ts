@@ -94,6 +94,8 @@ export interface Shape {
   locked?: boolean;
   /** Erased with the Drawing filter (Estlcam Delete): not shown, not cut. */
   erased?: boolean;
+  /** The operator's name of the object; `label` shows it. */
+  name?: string | null;
   /** false: only the outer outline is cut; its holes are left alone. */
   cutsHoles?: boolean;
   /** Its tool (own or the drawing's; null = installed) and its own choice. */

@@ -924,6 +924,14 @@ export const ACTIONS = {
               .describe(
                 'Machining order (Estlcam Nr.): positive numbers are cut first from the smallest up, then the objects without a number, then negative ones from the most negative up. Count 10, 20, 30 to leave room. null or 0 = automatic. Works within the job of one tool.',
               ),
+            name: z
+              .string()
+              .max(40)
+              .nullable()
+              .optional()
+              .describe(
+                'Name of the object (Estlcam: the name box of the object panel), shown as its label in the panel and the preview. Empty or null goes back to the automatic label.',
+              ),
             locked: z
               .boolean()
               .nullable()

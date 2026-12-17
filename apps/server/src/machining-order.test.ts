@@ -138,6 +138,25 @@ describe('Erase with the Drawing filter (Estlcam Delete)', () => {
   });
 });
 
+describe('Object name (Estlcam name box)', () => {
+  it('labels the object with its name, and an empty name goes back to the automatic label', async () => {
+    const h = harness();
+    const agent = { as: 'agent' as const };
+    await h.act('stage_engraving_artwork', { name: 'Name', dxf: DXF }, agent);
+    const auto = (await h.act('get_artwork', {}, agent)).json.shapes as { label: string }[];
+    await h.act('update_artwork', { shapeSettings: { '0': { name: ' Lid ' } } }, agent);
+    const named = (await h.act('get_artwork', {}, agent)).json.shapes as {
+      label: string;
+      name: string | null;
+    }[];
+    expect(named[0]).toMatchObject({ label: 'Lid', name: 'Lid' });
+    expect(named[1]!.label).toBe(auto[1]!.label);
+    await h.act('update_artwork', { shapeSettings: { '0': { name: '' } } }, agent);
+    const back = (await h.act('get_artwork', {}, agent)).json.shapes as { label: string }[];
+    expect(back[0]!.label).toBe(auto[0]!.label);
+  });
+});
+
 describe('Toolpath to drawing (Estlcam)', () => {
   it('turns the contour paths into drawn contours without operation', async () => {
     const h = harness();
