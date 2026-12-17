@@ -916,7 +916,7 @@ export const ACTIONS = {
           z.object({
             depthMm: z.number().positive().max(50).nullable().optional(),
             finishMm: z.number().min(-3).max(3).nullable().optional(),
-            startDepthMm: z.number().min(0).max(50).nullable().optional(),
+            startDepthMm: z.number().min(-20).max(50).nullable().optional(),
             order: z
               .number()
               .int()

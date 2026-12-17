@@ -245,7 +245,7 @@ export const OperationSchema = z.discriminatedUnion('type', [
     /** Finishing allowance per shape index; missing ones use `finishMm`. */
     regionFinishMm: z.record(z.string(), z.number().min(-3).max(3)).default({}),
     /** Start depth per shape index (Estlcam "Starttiefe"), mm below the stock top. */
-    regionStartDepthMm: z.record(z.string(), z.number().min(0).max(50)).default({}),
+    regionStartDepthMm: z.record(z.string(), z.number().min(-20).max(50)).default({}),
     /**
      * Machining order per object (Estlcam "Nr."), keyed `s<shape>` or `l<line>`: positive numbers
      * are cut first from the smallest up, then the objects without one, then the negative ones from

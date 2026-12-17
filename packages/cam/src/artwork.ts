@@ -1737,7 +1737,7 @@ export function artworkToolpaths(
         p.object = `s${current.region.index}`;
       }
     }
-    if (startDepth <= 0) return;
+    if (startDepth === 0) return;
     for (const p of paths.slice(mark)) {
       p.depthMm += startDepth;
       p.startDepthMm = startDepth;
@@ -2400,7 +2400,7 @@ function skipClearedDepth(
       if (!later(pocket.region)) continue;
       if (p.points.every((pt) => inside(pt, pocket.loops))) cleared = pocket.floor;
     }
-    if (cleared <= (p.startDepthMm ?? 0) + 1e-9) continue;
+    if (cleared === 0 || cleared <= (p.startDepthMm ?? 0) + 1e-9) continue;
     if (p.depthMm <= cleared + 1e-9) {
       drop.add(p);
       continue;

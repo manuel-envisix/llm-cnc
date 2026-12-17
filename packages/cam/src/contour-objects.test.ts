@@ -81,6 +81,19 @@ describe('start depth (Estlcam Starttiefe)', () => {
     expect(paths.every((p) => p.startDepthMm === 5)).toBe(true);
   });
 
+  it('lifts an object above the stock with a negative start level', () => {
+    const { paths } = artworkToolpaths(geo, {
+      ...base,
+      modes: ['pocket'],
+      regionDepthMm: { 0: 3 },
+      regionStartDepthMm: { 0: -5 },
+    });
+    expect(paths.length).toBeGreaterThan(0);
+    expect(paths.every((p) => p.startDepthMm === -5)).toBe(true);
+    // Total depth is the cutting depth plus the start level: -2 mm, so the tool stays 2 mm above the stock.
+    expect(Math.max(...paths.map((p) => p.depthMm))).toBeCloseTo(-2, 6);
+  });
+
   it('steps an outline down from the start depth in the G-code', () => {
     const spec: MachiningSpecInput = {
       version: 1,
@@ -109,6 +122,38 @@ describe('start depth (Estlcam Starttiefe)', () => {
     expect(Math.min(...zs)).toBe(-9);
     expect(zs.every((z) => z <= -5)).toBe(true);
     expect(zs).toContain(-7);
+  });
+});
+
+describe('negative start level in the G-code', () => {
+  it('keeps every cut above the stock top and reports no cut into the material', () => {
+    const spec: MachiningSpecInput = {
+      version: 1,
+      name: 'air',
+      stock: { widthMm: 40, depthMm: 40, thicknessMm: 19, material: 'MDF' },
+      tool: { id: 't', name: 't', ...flat3 },
+      cutting: { feedRateMmPerMin: 500, plungeRateMmPerMin: 200, depthPerPassMm: 2, safeZMm: 5 },
+      operations: [
+        {
+          type: 'engrave-artwork',
+          svg: svg(rect(0, 0, 20, 20)),
+          widthMm: 20,
+          depthMm: 3,
+          regionModes: ['outline'],
+          regionStartDepthMm: { '0': -4 },
+        },
+      ],
+    };
+    const job = generateJob(spec);
+    expect(job.ok).toBe(true);
+    const zs = job.gcode
+      .map((l) => /^G1 .*Z(-?[\d.]+)/.exec(l)?.[1])
+      .filter((z): z is string => z !== undefined)
+      .map(Number);
+    expect(zs.length).toBeGreaterThan(0);
+    // 3 mm deep from 4 mm above the stock top ends 1 mm above it.
+    expect(Math.min(...zs)).toBeCloseTo(1, 6);
+    expect(zs.every((z) => z > 0 && z <= 4)).toBe(true);
   });
 });
 

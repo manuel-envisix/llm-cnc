@@ -505,7 +505,7 @@ export class ArtworkService {
   shapeStartDepths(item: StagedArtwork): Record<string, number> {
     const out: Record<string, number> = {};
     for (const [k, v] of Object.entries(item.shapeSettings ?? {})) {
-      if (typeof v.startDepthMm === 'number' && v.startDepthMm > 0) out[k] = v.startDepthMm;
+      if (typeof v.startDepthMm === 'number' && v.startDepthMm !== 0) out[k] = v.startDepthMm;
     }
     return out;
   }
