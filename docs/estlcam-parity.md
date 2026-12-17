@@ -262,7 +262,7 @@ Replayed on a circle inside a square, with and without a thread mill in the tool
 ## Not replayed yet
 
 The File select filter (Envisix holds one drawing file per artwork),
-the property panel fields and the work area fields of the edit panel. Estlcam's Part flyout holds only Auto and Manual;
+the property panel fields. Estlcam's Part flyout holds only Auto and Manual;
 the Envisix entry "Open holes" was removed from the palette, since Part on the outline and Hole
 on each hole give the same cut. The rows of
 `docs/estlcam-tutorial-parity.md` that have no row here have not been replayed in the lab.
