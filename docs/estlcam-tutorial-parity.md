@@ -73,7 +73,7 @@ listed at the end; this page is about CAM.
 | Big pocket 14 mm with the 8 mm tool | Pocket, tool per object | same |
 | Circular pocket with 8 mm on a 5 mm circle: Estlcam complains at once | a warning over the drawing as soon as the mode or tool is set; the job refuses it | same, replayed (Estlcam writes "too tight for the selected tool" at the object and cuts along the line uncompensated; Envisix refuses) |
 | Click the 3.175 mm tool: "apply to the selected circular pocket?" | a tool click with objects selected asks: selected objects or whole drawing | same, replayed (Estlcam asks "change tool for selected objects?") |
-| Grip pockets through a helper contour beyond the edge | Cut-out, Pocket on the helper contour | same |
+| Grip pockets through a helper contour beyond the edge | Cut-out, Pocket on the helper contour | same, replayed through its parts (Cut-out, Pocket and Island each replayed on their own; the combination was not run in one drawing) |
 | Manual contour with a 1 × 1 mm grid | manual contour snaps to the drawing, elsewhere to the grid set in the edit panel | same |
 | Drawing update keeps the objects | replace the drawing (B-32) | same |
 | One program with a tool change; Estlcam pauses and asks for the next tool | one program of the jobs per tool on the same zero; the Jobs page guides each change (spindle off, tool, Z, approval, start) | same, sender-managed (ADR-0005) |
