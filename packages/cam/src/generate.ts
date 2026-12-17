@@ -906,6 +906,15 @@ export function generateJob(input: MachiningSpecInput): CamResult {
       message: `Toolpath (${fmt(bounds.minX)}..${fmt(bounds.maxX)} × ${fmt(bounds.minY)}..${fmt(bounds.maxY)} mm incl. tool radius) exceeds the stock ${fmt(stock.widthMm)} × ${fmt(stock.depthMm)} mm`,
     });
   }
+  // A negative start level lifts an object above the stock; it must stay below the travel height.
+  const highest = Math.min(...paths.map((p) => p.startDepthMm ?? 0), 0);
+  if (highest < 0 && -highest >= cutting.safeZMm - 1e-9) {
+    diagnostics.push({
+      severity: 'error',
+      code: 'START_ABOVE_SAFE_HEIGHT',
+      message: `A start level of ${fmt(highest)} mm lifts an object to ${fmt(-highest)} mm above the stock, not below the ${fmt(cutting.safeZMm)} mm travel height`,
+    });
+  }
   if (paths.length === 0 && !diagnostics.some((d) => d.severity === 'error')) {
     diagnostics.push({
       severity: 'error',

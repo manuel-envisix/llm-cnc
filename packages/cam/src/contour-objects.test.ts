@@ -155,6 +155,29 @@ describe('negative start level in the G-code', () => {
     expect(Math.min(...zs)).toBeCloseTo(1, 6);
     expect(zs.every((z) => z > 0 && z <= 4)).toBe(true);
   });
+
+  it('refuses a start level at or above the travel height', () => {
+    const spec: MachiningSpecInput = {
+      version: 1,
+      name: 'too high',
+      stock: { widthMm: 40, depthMm: 40, thicknessMm: 19, material: 'MDF' },
+      tool: { id: 't', name: 't', ...flat3 },
+      cutting: { feedRateMmPerMin: 500, plungeRateMmPerMin: 200, depthPerPassMm: 2, safeZMm: 5 },
+      operations: [
+        {
+          type: 'engrave-artwork',
+          svg: svg(rect(0, 0, 20, 20)),
+          widthMm: 20,
+          depthMm: 3,
+          regionModes: ['outline'],
+          regionStartDepthMm: { '0': -6 },
+        },
+      ],
+    };
+    const job = generateJob(spec);
+    expect(job.ok).toBe(false);
+    expect(job.diagnostics.some((d) => d.code === 'START_ABOVE_SAFE_HEIGHT')).toBe(true);
+  });
 });
 
 describe('cleared depth: no passes in the air over a pocket (B-35)', () => {
