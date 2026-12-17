@@ -16,9 +16,17 @@ interface Snapshot {
   copies: AddedShape[];
   layout: Artwork['layout'];
   drawnLines: [number, number][][];
+  /** Drawing elements erased with the Drawing filter. */
+  erased: { shapes: number[]; lines: number[] };
 }
 
 const NO_PLACEMENT = { dxMm: 0, dyMm: 0, rotateDeg: 0 };
+
+/** Shapes and open lines erased with the Drawing filter. */
+const erasedOf = (a: Artwork) => ({
+  shapes: a.shapes.filter((s) => s.erased).map((s) => s.index),
+  lines: (a.openLines ?? []).flatMap((l, i) => (l?.erased ? [i] : [])),
+});
 
 /** Changes that alter the outlines; the geometry is fetched again after them. */
 const GEOMETRY_KEYS = ['copies', 'layout', 'widthMm', 'toolId', 'texts', 'drawnLines'];
@@ -102,6 +110,7 @@ export function useArtwork() {
       copies: [...a.copies],
       layout: structuredClone(a.layout ?? {}),
       drawnLines: structuredClone(a.drawnLines ?? []),
+      erased: erasedOf(a),
     }),
     [],
   );
@@ -135,6 +144,18 @@ export function useArtwork() {
       }
       if (JSON.stringify(data.drawnLines ?? []) !== JSON.stringify(target.drawnLines)) {
         await update({ drawnLines: target.drawnLines });
+      }
+      const now = erasedOf(data);
+      const flip = (cur: number[], want: number[]) =>
+        Object.fromEntries(
+          [...new Set([...cur, ...want])]
+            .filter((i) => cur.includes(i) !== want.includes(i))
+            .map((i) => [String(i), want.includes(i)]),
+        );
+      const shapes = flip(now.shapes, target.erased.shapes);
+      const lines = flip(now.lines, target.erased.lines);
+      if (Object.keys(shapes).length || Object.keys(lines).length) {
+        await update({ erase: { shapes, lines } });
       }
       const keys = new Set([...Object.keys(data.shapeSettings ?? {}), ...Object.keys(target.settings)]);
       const tabKeys = new Set([...Object.keys(data.tabPoints ?? {}), ...Object.keys(target.tabPoints)]);

@@ -61,6 +61,8 @@ test('a tool click with a circular pocket selected asks, and a too big tool warn
     .getByTestId('cam-tool-row')
     .locator('tbody tr', { hasText: big!.name })
     .first()
+    // The name cell: the number cells edit in place.
+    .getByRole('cell', { name: big!.name, exact: true })
     .click();
   const ask = page.getByTestId('cam-tool-apply');
   await expect(ask).toContainText('selected object');
@@ -405,6 +407,37 @@ test('Lock: a locked object is pale and not selected; Unlock all frees it', asyn
   await expect(objects.nth(0)).not.toHaveAttribute('data-selected', 'true');
   await page.getByRole('button', { name: 'Unlock all' }).click();
   await expect(objects.nth(0)).not.toHaveAttribute('data-locked', 'true');
+});
+
+test('Select filters: Object leaves plain drawings alone, Drawing selects and erases them', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const dxf = file(square('A', 0, 30), square('B', 60, 30));
+  expect((await act(request, 'stage_engraving_artwork', { name: 'Filter', dxf })).status).toBe(200);
+  await act(request, 'update_artwork', { allModes: 'skip', modes: { '0': 'pocket' }, depthMm: 1 });
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/cam');
+  const objects = page.getByTestId('cam-object');
+  await expect(objects).toHaveCount(2, { timeout: 90_000 });
+  // A click inside the plain square B.
+  const clickB = async () => {
+    const box = (await objects.nth(1).boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  };
+  await page.getByTestId('cam-tool-select').click();
+  await clickB();
+  await expect(objects.nth(1)).not.toHaveAttribute('data-selected', 'true');
+
+  await page.getByTestId('cam-tool-filter-drawing').click();
+  await clickB();
+  await expect(objects.nth(1)).toHaveAttribute('data-selected', 'true');
+  await page.keyboard.press('Delete');
+  await expect(objects).toHaveCount(1);
+  // Undo brings the drawing back.
+  await page.keyboard.press('Control+z');
+  await expect(objects).toHaveCount(2);
 });
 
 test('Toolpath to drawing: the part path becomes a drawn contour', async ({ page, request }) => {

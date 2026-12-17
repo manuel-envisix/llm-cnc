@@ -1103,6 +1103,15 @@ export const ACTIONS = {
         .boolean()
         .optional()
         .describe('Estlcam Alle entsperren: unlocks every object and open line.'),
+      erase: z
+        .object({
+          shapes: z.record(z.string().regex(/^\d+$/), z.boolean()).optional(),
+          lines: z.record(z.string().regex(/^\d+$/), z.boolean()).optional(),
+        })
+        .optional()
+        .describe(
+          'Erase drawing elements (Estlcam Delete with the Drawing filter), {"shapes": {"<shape index>": true}, "lines": {"<line index>": true}}: they are no longer shown and never cut, whatever their operation. false brings one back with the operation it had. To take only the operation away, set the mode to skip instead.',
+        ),
       toolpathToDrawing: z
         .array(z.number().int().min(0))
         .max(100)

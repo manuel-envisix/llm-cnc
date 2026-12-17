@@ -145,6 +145,14 @@ export function remapArtwork(
         }),
       )
     : null;
+  item.erasedLines = item.erasedLines
+    ? Object.fromEntries(
+        Object.entries(item.erasedLines).flatMap(([k, v]) => {
+          const j = lines.get(Number(k));
+          return j === undefined ? [] : [[String(j), v]];
+        }),
+      )
+    : null;
   item.lineSides = item.lineSides
     ? Object.fromEntries(
         Object.entries(item.lineSides).flatMap(([k, v]) => {

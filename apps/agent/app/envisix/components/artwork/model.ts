@@ -92,6 +92,8 @@ export interface Shape {
   order?: number | null;
   /** Locked (Estlcam Sperren): pale, left out of selection and edits, still cut. */
   locked?: boolean;
+  /** Erased with the Drawing filter (Estlcam Delete): not shown, not cut. */
+  erased?: boolean;
   /** false: only the outer outline is cut; its holes are left alone. */
   cutsHoles?: boolean;
   /** Its tool (own or the drawing's; null = installed) and its own choice. */
@@ -200,6 +202,8 @@ export interface Artwork {
     order?: number | null;
     /** Locked (Estlcam Sperren): left out of selection. */
     locked?: boolean;
+    /** Erased with the Drawing filter: not shown, not cut. */
+    erased?: boolean;
     bounds: number[];
     fromText?: number;
   }[];

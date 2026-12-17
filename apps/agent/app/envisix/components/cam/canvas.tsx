@@ -94,6 +94,7 @@ export function CamCanvas({
   onTabRemove,
   onTabMove,
   onBox,
+  selectsDrawing = false,
   workArea = null,
   onCursor,
   onDrag,
@@ -122,6 +123,11 @@ export function CamCanvas({
   onLineClick?(line: number, additive: boolean, at: [number, number]): void;
   /** Open lines in the selection (Estlcam: a line selected for its depth). */
   selectedLines?: ReadonlySet<number>;
+  /**
+   * Select filter Drawing (Estlcam Zeichnung): clicks also take drawing elements without an
+   * operation. With the Object filter (false) only objects with an operation are picked.
+   */
+  selectsDrawing?: boolean;
   onBackgroundClick(): void;
   /**
    * Click with a place, trace or stamp tool, in drawing millimetres (Y up). `right` is a right
@@ -190,7 +196,9 @@ export function CamCanvas({
     : { x: auto, y: auto, at: [0, 0] };
 
   /** Locked objects (Estlcam Sperren) take no part in picking and selection. */
-  const free = useMemo(() => data.shapes.filter((s) => !s.locked), [data.shapes]);
+  const free = useMemo(() => data.shapes.filter((s) => !s.locked && !s.erased), [data.shapes]);
+  /** What Select may pick: with the Object filter only objects that have an operation. */
+  const pickable = (s: Shape) => selectsDrawing || s.mode !== 'skip';
   /** The selection box: start and current point, in SVG user units. */
   const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   /** Operation tools pick single contours by their line (Estlcam Auto). */
@@ -322,7 +330,7 @@ export function CamCanvas({
       const crossing = box.x1 < box.x0;
       const hit = free
         .filter((sh) => {
-          if (!sh.loops[0]) return false;
+          if (!sh.loops[0] || (tool.kind === 'select' && !pickable(sh))) return false;
           const [a, b, c, d] = sh.bounds;
           return crossing
             ? a <= x1 && c >= x0 && b <= y1 && d >= y0
@@ -447,6 +455,7 @@ export function CamCanvas({
             <g data-testid="cam-open-lines" pointerEvents="none">
               {data.lines.map((l, i) => {
                 const info = data.openLines?.[i];
+                if (info?.erased) return null;
                 const engraved = info?.mode !== 'skip';
                 const depth = info?.depthMm ?? data.depthMm;
                 const stroke = selectedLines?.has(i)
@@ -489,7 +498,7 @@ export function CamCanvas({
               })}
             </g>
           )}
-          {data.shapes.map((s) => (
+          {data.shapes.filter((s) => !s.erased).map((s) => (
             <ObjectPath
               key={s.index}
               shape={s}
@@ -497,8 +506,10 @@ export function CamCanvas({
               step={Math.max(0.8, widthMm / 120)}
               groove={groove}
               selected={selected.has(s.index)}
-              picking={hover === s.index && tool.kind === 'select'}
-              clickable={!placing && !picksContours && !s.locked}
+              picking={hover === s.index && tool.kind === 'select' && pickable(s)}
+              clickable={
+                !placing && !picksContours && !s.locked && (tool.kind !== 'select' || pickable(s))
+              }
               locked={s.locked === true}
               onClick={(additive, single) => onObjectClick(s, additive, single)}
               onHover={(on) => onHover(on ? s.index : null)}
@@ -559,10 +570,16 @@ export function CamCanvas({
             !placing &&
             (tool.kind === 'select' || (tool.kind === 'assign' && tool.mode === 'outline')) &&
             (data.lines ?? []).map((l, i) =>
-              data.openLines?.[i]?.locked ? null : (
+              data.openLines?.[i]?.locked || data.openLines?.[i]?.erased ? null : (
               <path
                 key={`line-hit-${i}`}
                 data-testid="cam-open-line"
+                // The Object filter leaves plain drawing lines alone (Estlcam).
+                pointerEvents={
+                  tool.kind === 'select' && !selectsDrawing && data.openLines?.[i]?.mode === 'skip'
+                    ? 'none'
+                    : undefined
+                }
                 d={`M${l.map(([x, y]) => `${x},${y}`).join('L')}`}
                 fill="none"
                 stroke="transparent"

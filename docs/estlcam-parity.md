@@ -26,7 +26,10 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | The selection is red | the same | same | `e2e/cam-contours.spec.ts` |
 | Ctrl+A selects every object with an operation, not the plain drawing lines | the same | same | – |
 | Delete takes the operation from the selected objects; the drawing lines stay | the same | same | – |
-| Preview first asks for a depth for the yellow objects | the preview leaves objects without a depth out; the job asks for missing depths | differs | – |
+| Select filter Object: a click or box takes objects with an operation; a plain drawing contour or line is not selected | the same | same | `e2e/cam-estlcam.spec.ts` |
+| Select filter Drawing: a click takes the drawing contour or line, with or without an operation, one element at a time | the same | same | `e2e/cam-estlcam.spec.ts` |
+| Delete with the Drawing filter removes the drawing lines themselves | the same; they are no longer shown or cut, and undo brings them back with their operation | same | `apps/server/src/machining-order.test.ts`, `e2e/cam-estlcam.spec.ts` |
+| Preview first asks for a depth for the yellow objects | the same question before the preview and before the job | same | `e2e/cam-estlcam.spec.ts` |
 | Preview shows the toolpaths with dashed rapids, the machining time, and per tool change the operations in cutting order | the same in a Preview panel; a click on an operation selects its object | same | `e2e/cam-estlcam.spec.ts`, `apps/server/src/side-view.test.ts` |
 | "Show rapid moves" hides the rapids | the same | same | `e2e/cam-estlcam.spec.ts` |
 | Play draws the toolpath as far as the tool has come, the tool as a red dot, at about machining speed; a second click pauses | the same; the moves are timed from the estimated machining time | same | `e2e/cam-estlcam.spec.ts`, `playback.test.ts` |
@@ -253,7 +256,7 @@ Replayed on a circle inside a square, with and without a thread mill in the tool
 
 ## Not replayed yet
 
-Select filters,
+The File select filter (Envisix holds one drawing file per artwork),
 the property panel fields and the work area fields of the edit panel. Estlcam's Part flyout holds only Auto and Manual;
 the Envisix entry "Open holes" was removed from the palette, since Part on the outline and Hole
 on each hole give the same cut. The rows of

@@ -44,6 +44,8 @@ export interface ShapeSettings {
   order?: number;
   /** Locked (Estlcam Sperren): pale, ignored by selection and edits, still cut. */
   locked?: boolean;
+  /** Erased drawing (Estlcam Delete with the Drawing filter): not shown and not cut. */
+  erased?: boolean;
   /** false: only the outer outline is cut; its holes are left alone. */
   holes?: boolean;
   /** Tool of this object (Estlcam: per object); missing = the drawing's tool. */
@@ -200,6 +202,8 @@ export interface StagedArtwork {
   lineOrders?: Record<string, number> | null;
   /** Locked open lines (by index, Estlcam Sperren). */
   lineLocks?: number[] | null;
+  /** Erased open lines (by index) with the operation they had, for bringing them back. */
+  erasedLines?: Record<string, 'outline' | 'skip'> | null;
 }
 
 export type ArtworkOrigin = 'stock' | 'stock-centre' | 'front-left' | 'centre' | 'point';
@@ -625,6 +629,18 @@ export class ArtworkService {
   }
 
   modes(item: StagedArtwork, geometry: ArtworkGeometry, tool: ArtworkTool): RegionMode[] {
+    // An erased drawing element is never cut; its operation stays stored for undo.
+    return this.storedModes(item, geometry, tool).map((m, i) =>
+      item.shapeSettings?.[String(i)]?.erased ? 'skip' : m,
+    );
+  }
+
+  /** The operations as set, erased elements included. */
+  private storedModes(
+    item: StagedArtwork,
+    geometry: ArtworkGeometry,
+    tool: ArtworkTool,
+  ): RegionMode[] {
     const fallback = this.defaultMode(tool, item);
     // A DXF contour inside a shape on another layer is a bore of that shape: cut out, not a part
     // with tabs (Estlcam cuts it as "Ausschnitt").
@@ -700,6 +716,12 @@ export class ArtworkService {
       lineOrders?: Record<string, number | null> | undefined;
       lineLocks?: Record<string, boolean> | undefined;
       unlockAll?: boolean | undefined;
+      erase?:
+        | {
+            shapes?: Record<string, boolean> | undefined;
+            lines?: Record<string, boolean> | undefined;
+          }
+        | undefined;
       toolpathToDrawing?: number[] | undefined;
       zeroCentre?: boolean | undefined;
       zeroMargin?: ZeroMargin | undefined;
@@ -864,7 +886,7 @@ export class ArtworkService {
         item.cornerOvercuts = {};
       item.widthMm = change.widthMm;
     }
-    const { geometry, analysis, modes } = this.analyze(item, stock, tool);
+    const { geometry, analysis } = this.analyze(item, stock, tool);
     const originals = this.drawing?.geometry.regions.length ?? 0;
     if (copies?.some((c) => typeof c === 'number' && c >= originals)) {
       item.copies = previousCopies ?? null;
@@ -888,7 +910,7 @@ export class ArtworkService {
         Object.entries(item.layout ?? {}).filter(([k]) => Number(k) < last),
       );
     }
-    let next = [...modes];
+    let next = this.storedModes(item, geometry, tool);
     if (change.allModes) next = next.map(() => change.allModes!);
     if (change.useSuggestions) next = this.suggested(item, analysis, tool, geometry);
     for (const [index, mode] of Object.entries(change.modes ?? {})) {
@@ -1006,6 +1028,8 @@ export class ArtworkService {
         if (mode === 'skip') skip.add(i);
         else skip.delete(i);
       }
+      // An erased line stays out of the job whatever its operation says.
+      for (const k of Object.keys(item.erasedLines ?? {})) skip.add(Number(k));
       item.skipLines = [...skip].sort((a, b) => a - b);
     }
     if (change.lineDepths !== undefined) {
@@ -1066,6 +1090,42 @@ export class ArtworkService {
         else locks.delete(i);
       }
       item.lineLocks = locks.size ? [...locks].sort((a, b) => a - b) : null;
+    }
+    // Estlcam Delete with the Drawing filter: the drawing itself goes (not shown, not cut). An
+    // erased line remembers its operation, so undo brings it back as it was.
+    if (change.erase?.shapes) {
+      const count = geometry.regions.length;
+      const settings = { ...(item.shapeSettings ?? {}) };
+      for (const [k, on] of Object.entries(change.erase.shapes)) {
+        if (!(Number(k) < count)) {
+          throw new ArtworkError('SHAPE_UNKNOWN', `Shape ${k} does not exist (0..${count - 1})`);
+        }
+        const { erased: _, ...rest } = settings[k] ?? {};
+        if (on) settings[k] = { ...rest, erased: true };
+        else if (Object.keys(rest).length) settings[k] = rest;
+        else delete settings[k];
+      }
+      item.shapeSettings = settings;
+    }
+    if (change.erase?.lines) {
+      const count = geometry.lines.length;
+      const erased = { ...(item.erasedLines ?? {}) };
+      const skip = new Set(item.skipLines ?? []);
+      for (const [k, on] of Object.entries(change.erase.lines)) {
+        const i = Number(k);
+        if (!(i < count)) {
+          throw new ArtworkError('LINE_UNKNOWN', `Open line ${k} does not exist (0..${count - 1})`);
+        }
+        if (on && !erased[k]) {
+          erased[k] = skip.has(i) ? 'skip' : 'outline';
+          skip.add(i);
+        } else if (!on && erased[k]) {
+          if (erased[k] === 'outline') skip.delete(i);
+          delete erased[k];
+        }
+      }
+      item.erasedLines = Object.keys(erased).length ? erased : null;
+      item.skipLines = [...skip].sort((a, b) => a - b);
     }
     // Estlcam Alle entsperren: every object and line can be selected again.
     if (change.unlockAll) {
@@ -1609,6 +1669,8 @@ export class ArtworkService {
         order: item.shapeSettings?.[String(index)]?.order ?? null,
         /** Locked (Estlcam Sperren): left out of selection and edits, still cut. */
         locked: item.shapeSettings?.[String(index)]?.locked === true,
+        /** Erased with the Drawing filter: not shown, not cut. */
+        erased: item.shapeSettings?.[String(index)]?.erased === true,
         /** Where its cut starts below the stock top (Estlcam "Starttiefe"). */
         startDepthMm:
           item.shapeSettings?.[String(index)]?.startDepthMm ??
@@ -1836,6 +1898,7 @@ export class ArtworkService {
           side: item.lineSides?.[String(index)] ?? 'centre',
           order: item.lineOrders?.[String(index)] ?? null,
           locked: (item.lineLocks ?? []).includes(index),
+          erased: item.erasedLines?.[String(index)] !== undefined,
           ...(index >= own ? { fromText: textOf(index) } : {}),
           ...(index < own && index >= own - (item.drawnLines?.length ?? 0)
             ? { fromHand: index - (own - (item.drawnLines?.length ?? 0)) }

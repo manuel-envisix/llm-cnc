@@ -203,8 +203,8 @@ const autoManual = (
 ];
 
 const FILTERS = [
-  ['filter-object', 'Object', 'Objekt', 'A click selects one CAM object.', Shapes, 'ready'],
-  ['filter-drawing', 'Drawing', 'Zeichnung', 'A click selects drawing elements.', SquareDashed, 'planned'],
+  ['filter-object', 'Object', 'Objekt', 'A click selects objects with an operation; plain drawing lines are left alone.', Shapes, 'ready'],
+  ['filter-drawing', 'Drawing', 'Zeichnung', 'A click selects drawing elements, with or without an operation; Delete then removes them from the drawing.', SquareDashed, 'ready'],
   ['filter-layer', 'Layer', 'Ebene', 'A click selects every object on that DXF layer.', Layers, 'ready'],
   ['filter-file', 'File', 'Datei', 'A click selects everything from that drawing file.', File, 'planned'],
 ] as const;

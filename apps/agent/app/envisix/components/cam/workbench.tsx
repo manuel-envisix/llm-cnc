@@ -495,8 +495,10 @@ export function CamWorkbench() {
       setSelection((cur) => new Set([...(additive ? cur : []), ...layer]));
       return;
     }
-    // A click takes the whole group; Ctrl+click the one object inside it (Estlcam).
-    const members = single ? [shape.index] : membersOf(data.groups ?? [], shape.index);
+    // A click takes the whole group; Ctrl+click the one object inside it (Estlcam). The Drawing
+    // filter picks single drawing elements.
+    const members =
+      single || filter === 'filter-drawing' ? [shape.index] : membersOf(data.groups ?? [], shape.index);
     if (members.length === 1) return selectOne(shape.index, additive);
     setSelection((cur) => {
       if (!additive) return new Set(members);
@@ -760,8 +762,19 @@ export function CamWorkbench() {
     }
   };
 
-  /** Delete: selected shapes lose their operation, selected lines are left out. */
+  /**
+   * Delete: selected shapes lose their operation, selected lines are left out. With the Drawing
+   * filter the drawing elements themselves go (Estlcam), and undo brings them back.
+   */
   const removeSelected = () => {
+    if (filter === 'filter-drawing') {
+      if (!selection.size && !lineSelection.size) return;
+      const on = (keys: Iterable<number>) => Object.fromEntries([...keys].map((i) => [String(i), true]));
+      void edit({ erase: { shapes: on(selection), lines: on(lineSelection) } });
+      setSelection(new Set());
+      setLineSelection(new Set());
+      return;
+    }
     if (selection.size) setModes([...selection], 'skip');
     if (lineSelection.size) {
       void edit({
@@ -1043,7 +1056,7 @@ export function CamWorkbench() {
   const boxSelect = (indexes: number[], additive: boolean) => {
     if (!additive) setLineSelection(new Set());
     if (active.kind === 'assign' && active.mode) setModes(indexes, active.mode);
-    const whole = withGroups(data?.groups ?? [], indexes);
+    const whole = filter === 'filter-drawing' ? indexes : withGroups(data?.groups ?? [], indexes);
     setSelection((cur) => new Set([...(additive ? cur : []), ...whole]));
   };
 
@@ -1123,6 +1136,7 @@ export function CamWorkbench() {
           tool={activeId === 'drill-plain' && drillPoint !== 'drill-auto' ? { ...active, kind: 'place' } : active}
           selected={selection}
           selectedLines={lineSelection}
+          selectsDrawing={filter === 'filter-drawing'}
           hover={hover}
           toolpath={showPath ? toolpath : null}
           toolAt={showPath && played?.at ? [played.at[0], played.at[1]] : null}

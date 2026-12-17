@@ -92,6 +92,52 @@ describe('Lock and Unlock all (Estlcam Sperren)', () => {
   });
 });
 
+describe('Erase with the Drawing filter (Estlcam Delete)', () => {
+  it('removes drawing elements from the cut and brings them back with their operation', async () => {
+    const h = harness();
+    const agent = { as: 'agent' as const };
+    await h.act('stage_engraving_artwork', { name: 'Erase', dxf: DXF }, agent);
+    await h.act('update_artwork', { allModes: 'outline', allLines: 'outline', depthMm: 1 }, agent);
+    const full = await h.act('create_engraving_job', { name: 'Erase' }, agent);
+    const set = await h.act(
+      'update_artwork',
+      { erase: { shapes: { '1': true }, lines: { '0': true } } },
+      agent,
+    );
+    expect(set.status, JSON.stringify(set.json)).toBe(200);
+    const art = await h.act('get_artwork', {}, agent);
+    const shapes = art.json.shapes as { erased: boolean; mode: string }[];
+    expect(shapes.map((s) => [s.erased, s.mode])).toEqual([
+      [false, 'outline'],
+      [true, 'skip'],
+    ]);
+    const lines = art.json.openLines as { erased: boolean; mode: string }[];
+    expect([lines[0]!.erased, lines[0]!.mode]).toEqual([true, 'skip']);
+    // An operation set on an erased element does not bring it back.
+    await h.act('update_artwork', { allModes: 'outline', lineModes: { '0': 'outline' } }, agent);
+    const still = await h.act('get_artwork', {}, agent);
+    expect((still.json.shapes as { mode: string }[])[1]!.mode).toBe('skip');
+    expect((still.json.openLines as { mode: string }[])[0]!.mode).toBe('skip');
+    const cut = await h.act('create_engraving_job', { name: 'Erase' }, agent);
+    expect(cut.json.summary.pathLines.length).toBeLessThan(full.json.summary.pathLines.length);
+
+    await h.act(
+      'update_artwork',
+      { erase: { shapes: { '1': false }, lines: { '0': false } } },
+      agent,
+    );
+    const back = await h.act('get_artwork', {}, agent);
+    expect((back.json.shapes as { mode: string }[]).map((s) => s.mode)).toEqual([
+      'outline',
+      'outline',
+    ]);
+    expect((back.json.openLines as { mode: string; erased: boolean }[])[0]).toMatchObject({
+      mode: 'outline',
+      erased: false,
+    });
+  });
+});
+
 describe('Toolpath to drawing (Estlcam)', () => {
   it('turns the contour paths into drawn contours without operation', async () => {
     const h = harness();
