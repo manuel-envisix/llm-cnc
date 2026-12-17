@@ -409,7 +409,7 @@ test('Lock: a locked object is pale and not selected; Unlock all frees it', asyn
   await expect(objects.nth(0)).not.toHaveAttribute('data-locked', 'true');
 });
 
-test('Select filters: Object leaves plain drawings alone, Drawing selects and erases them', async ({
+test('Select filters: Object leaves plain drawings alone, Drawing and Layer take them', async ({
   page,
   request,
 }) => {
@@ -438,6 +438,12 @@ test('Select filters: Object leaves plain drawings alone, Drawing selects and er
   // Undo brings the drawing back.
   await page.keyboard.press('Control+z');
   await expect(objects).toHaveCount(2);
+
+  // The Layer filter takes the whole layer of the click, plain drawings included.
+  await page.getByTestId('cam-tool-filter-layer').click();
+  await clickB();
+  await expect(objects.nth(1)).toHaveAttribute('data-selected', 'true');
+  await expect(objects.nth(0)).not.toHaveAttribute('data-selected', 'true');
 });
 
 test('Toolpath to drawing: the part path becomes a drawn contour', async ({ page, request }) => {

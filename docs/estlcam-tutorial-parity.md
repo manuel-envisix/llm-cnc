@@ -31,7 +31,7 @@ listed at the end; this page is about CAM.
 | Cut-out: path inside | Cut-out → Auto | same, replayed |
 | Select by rectangle, Ctrl+A, Shift for more | Select; Ctrl+A takes the objects with an operation | same, replayed (Ctrl+A; the lab cannot drag a box) |
 | Tabs: click on the path, length 8, height 4 | Tabs tool with the green dot on the path, tab length and height | same, replayed (tab height "Full": any height at or above the cut depth) |
-| Delete an object (Entf) | Delete: the contour loses its operation | same, replayed |
+| Delete an object (Entf) | Delete: the contour loses its operation; with the Drawing filter the drawing lines go too | same, replayed |
 | Drill → Kreistasche, click the circle | Drill → Circular pocket (B-41); circles are taken from a distance | same, replayed |
 | Stamp copies of the selection | Stamp with the point column; the copy snaps onto drawing points | same, replayed |
 | Work area 200 × 150, Zero point → Centre | workpiece size, origin `stock`; the white area shows where the G-code lies | same |
@@ -53,7 +53,7 @@ listed at the end; this page is about CAM.
 | Part + Cut-out, both selected, "Island" | Island; with objects inside selected only those stay standing | same, replayed |
 | Circular pockets for magnets: depth 10, start depth 5 | Circular pocket, depth and start; the path edits are greyed out | same, replayed |
 | Engrave 4 lines, select them, depth 1 mm | Engrave: click the lines; Select with Shift; depth in the line panel (`lineDepths`) | same, replayed (the flyout also offers right and left of the line, now in Envisix too) |
-| Part 20 mm deep, 4 tabs | Part, tabs | same |
+| Part 20 mm deep, 4 tabs | Part, its depth field, four tabs clicked on the path; a new part has no tabs, as in Estlcam | same, replayed |
 
 ## Unterteil outside (43:08–46:15)
 

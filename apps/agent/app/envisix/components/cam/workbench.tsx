@@ -1136,7 +1136,8 @@ export function CamWorkbench() {
           tool={activeId === 'drill-plain' && drillPoint !== 'drill-auto' ? { ...active, kind: 'place' } : active}
           selected={selection}
           selectedLines={lineSelection}
-          selectsDrawing={filter === 'filter-drawing'}
+          // Drawing and Layer take plain drawing elements too (Estlcam).
+          selectsDrawing={filter === 'filter-drawing' || filter === 'filter-layer'}
           hover={hover}
           toolpath={showPath ? toolpath : null}
           toolAt={showPath && played?.at ? [played.at[0], played.at[1]] : null}

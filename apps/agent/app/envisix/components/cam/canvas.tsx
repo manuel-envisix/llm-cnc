@@ -124,8 +124,8 @@ export function CamCanvas({
   /** Open lines in the selection (Estlcam: a line selected for its depth). */
   selectedLines?: ReadonlySet<number>;
   /**
-   * Select filter Drawing (Estlcam Zeichnung): clicks also take drawing elements without an
-   * operation. With the Object filter (false) only objects with an operation are picked.
+   * Select filters Drawing and Layer (Estlcam Zeichnung, Ebene): clicks also take drawing elements
+   * without an operation. With the Object filter (false) only objects with an operation are picked.
    */
   selectsDrawing?: boolean;
   onBackgroundClick(): void;

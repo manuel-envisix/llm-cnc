@@ -29,6 +29,7 @@ tutorial (`packages/cam/fixtures/spielfiguren.dxf`) and small test drawings: an 
 | Select filter Object: a click or box takes objects with an operation; a plain drawing contour or line is not selected | the same | same | `e2e/cam-estlcam.spec.ts` |
 | Select filter Drawing: a click takes the drawing contour or line, with or without an operation, one element at a time | the same | same | `e2e/cam-estlcam.spec.ts` |
 | Delete with the Drawing filter removes the drawing lines themselves | the same; they are no longer shown or cut, and undo brings them back with their operation | same | `apps/server/src/machining-order.test.ts`, `e2e/cam-estlcam.spec.ts` |
+| Select filter Layer: a click on any element, plain drawings included, selects everything on its layer | the same | same | `e2e/cam-estlcam.spec.ts` |
 | Preview first asks for a depth for the yellow objects | the same question before the preview and before the job | same | `e2e/cam-estlcam.spec.ts` |
 | Preview shows the toolpaths with dashed rapids, the machining time, and per tool change the operations in cutting order | the same in a Preview panel; a click on an operation selects its object | same | `e2e/cam-estlcam.spec.ts`, `apps/server/src/side-view.test.ts` |
 | "Show rapid moves" hides the rapids | the same | same | `e2e/cam-estlcam.spec.ts` |
