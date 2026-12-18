@@ -1157,6 +1157,34 @@ export function generateJob(input: MachiningSpecInput): CamResult {
         plungeLength += level - previousDepth + (previousDepth === 0 ? Math.min(1, safe) : 0);
       } else if (joined && Math.abs(level - previousDepth) < 1e-9) {
         // Same depth as the ring before: already there.
+      } else if (
+        rampOn &&
+        cutting.rampAngleDeg > 0 &&
+        !path.closed &&
+        !path.drill &&
+        !joined &&
+        !path.tabs?.length &&
+        pts.length >= 2 &&
+        level - previousDepth > 1e-9
+      ) {
+        // An open path (a pocket row, an engraved line) goes down on a ramp out and back along
+        // its first stretch, half the step each way, as Estlcam does, instead of plunging.
+        if (previousDepth === 0) {
+          lines.push(`G1 Z0 F${fmt(cutting.plungeRateMmPerMin)}`);
+          plungeLength += Math.min(1, safe);
+        }
+        const half = Math.min(
+          (level - previousDepth) / Math.tan((cutting.rampAngleDeg * Math.PI) / 180) / 2,
+          pathLength(pts) / 2,
+        );
+        const out = pointAtLength(pts, half);
+        const mid = previousDepth + (level - previousDepth) / 2;
+        lines.push(
+          `G1 X${fmt(out[0])} Y${fmt(out[1])} Z${fmt(-mid)} F${fmt(cutting.plungeRateMmPerMin)}`,
+          `G1 X${fmt(here[0])} Y${fmt(here[1])} Z${fmt(-level)}`,
+        );
+        cutLength += 2 * half;
+        plungeLength += level - previousDepth;
       } else {
         lines.push(`G1 Z${fmt(-level)} F${fmt(cutting.plungeRateMmPerMin)}`);
         plungeLength += level - previousDepth + (previousDepth === 0 ? Math.min(1, safe) : 0);

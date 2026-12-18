@@ -169,6 +169,42 @@ describe('arcs on a part, as Estlcam writes it', () => {
   });
 });
 
+describe('open paths ramp in like Estlcam', () => {
+  it('goes down on a ramp out and back along the first row of a linear pocket', () => {
+    const spec: MachiningSpecInput = {
+      version: 1,
+      name: 'pocket ramp',
+      stock: { widthMm: 70, depthMm: 50, thicknessMm: 19, material: 'MDF' },
+      tool: { id: 't', name: 't', ...flat3 },
+      cutting: {
+        feedRateMmPerMin: 600,
+        plungeRateMmPerMin: 300,
+        depthPerPassMm: 1,
+        safeZMm: 5,
+        spindleRpm: 24000,
+        rampAngleDeg: 20,
+      },
+      operations: [
+        {
+          type: 'engrave-artwork',
+          svg: svg(rect(0, 0, 60, 40)),
+          widthMm: 60,
+          depthMm: 2,
+          regionModes: ['pocket'],
+          defaultMode: 'pocket',
+          regionPocketing: { '0': 'linear' },
+          stepoverPercent: 20,
+        },
+      ],
+    };
+    const job = generateJob(spec);
+    expect(job.ok).toBe(true);
+    // The first row of each depth goes down out and back: half the step each way.
+    const ramps = job.gcode.filter((l) => /^G1 X[\d.]+ Y[\d.]+ Z-[\d.]+ F300$/.test(l));
+    expect(ramps.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
 describe('negative start level in the G-code', () => {
   it('keeps every cut above the stock top and reports no cut into the material', () => {
     const spec: MachiningSpecInput = {
