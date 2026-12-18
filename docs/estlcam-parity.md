@@ -158,6 +158,7 @@ Replayed on a circle inside a square, with and without a thread mill in the tool
 | Thread mill fields: starts, finish, depth per radial pass, tap hole and stud diameters | pitch and thread diameter only, one radial pass | differs | – |
 | The exact G-code: arc direction and where the helix starts | climb milling upward from the bottom, as the preview showed; the saved file was not checked (open question E7) | not verified | – |
 | Saved G-code of a 60 × 40 mm part, 3 mm tool, 3 mm deep, 1 mm per pass, 20° plunge angle, GRBL preset (Save CNC program writes a file once the depth question is answered) | the same ramp (about 2.75 mm at 20°), the same counter-clockwise outside path and one lap per pass; rounded corners are G3 arcs now (arcs are on by default and fitted to any run of chords on a circle); Estlcam prints 4 decimals, Envisix 3, and Estlcam puts the zero on the drawing where Envisix puts it on the workpiece corner | same, replayed | – |
+| Saved G-code of the Hole object on the same rectangle (3 mm tool, 3 mm deep, 1 mm per pass, 20° plunge angle) | the same inside path 1.5 mm in from the edge, the same ramp along the first side (2.75 mm) and three laps; Estlcam starts in the front-left corner, Envisix starts a little further along because its default cut-out tabs sit there (a hole in Estlcam has no tabs) | same, replayed | – |
 
 ## Text
 
