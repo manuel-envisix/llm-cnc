@@ -25,6 +25,8 @@ listed at the end; this page is about CAM.
 
 ## Spielfiguren (9:15–17:56)
 
+The parts of this section run end to end on the simulated machine (`apps/server/src/tutorial-run.test.ts`): all nine Spielfiguren of the drawing as parts with two tabs each, a 20° plunge angle and G2/G3 arcs, a job without blocking diagnostics, approval, start, and the program completes.
+
 | Step | Envisix | Status |
 |---|---|---|
 | Part: click a contour, path outside | Part → Auto: the contour nearest the pointer | same, replayed |
