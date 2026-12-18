@@ -368,7 +368,7 @@ export function PathOptions({
           checked={arcs}
           onChange={(e) => onChange({ arcs: e.target.checked })}
         />
-        Circles as arcs (G2/G3)
+        Arcs for circles and rounded corners (G2/G3)
       </label>
     </fieldset>
   );

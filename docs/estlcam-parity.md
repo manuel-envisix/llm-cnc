@@ -157,6 +157,7 @@ Replayed on a circle inside a square, with and without a thread mill in the tool
 | Outside threads cut down to the stud core diameter set in the thread mill | the core is the ISO value d − 1.22687 P, not a tool field | differs | `estlcam-parity.test.ts` |
 | Thread mill fields: starts, finish, depth per radial pass, tap hole and stud diameters | pitch and thread diameter only, one radial pass | differs | – |
 | The exact G-code: arc direction and where the helix starts | climb milling upward from the bottom, as the preview showed; the saved file was not checked (open question E7) | not verified | – |
+| Saved G-code of a 60 × 40 mm part, 3 mm tool, 3 mm deep, 1 mm per pass, 20° plunge angle, GRBL preset (Save CNC program writes a file once the depth question is answered) | the same ramp (about 2.75 mm at 20°), the same counter-clockwise outside path and one lap per pass; rounded corners are G3 arcs now (arcs are on by default and fitted to any run of chords on a circle); Estlcam prints 4 decimals, Envisix 3, and Estlcam puts the zero on the drawing where Envisix puts it on the workpiece corner | same, replayed | – |
 
 ## Text
 

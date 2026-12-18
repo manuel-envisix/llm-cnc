@@ -1,3 +1,4 @@
+import { fitArcs } from './arc-fit.ts';
 import {
   layoutText,
   textWidthUnits,
@@ -1236,6 +1237,12 @@ export function generateJob(input: MachiningSpecInput): CamResult {
     // The next ring of the same hole continues from here at depth: no lift.
     if (linked[pathIndex + 1] !== true) lines.push(`G0 Z${fmt(safe)}`);
     cursor = (!path.closed && path.fixedStart ? pts[pts.length - 1] : pts[0]) ?? cursor;
+    if (cutting.arcs) {
+      // Rounded corners and curves come out as G2 and G3, as in Estlcam's files.
+      const fitted = fitArcs(lines, fromLine - 1);
+      lines.length = fromLine - 1;
+      lines.push(...fitted);
+    }
     if (lines.length >= fromLine) {
       pathLines.push({
         ...(path.object ? { object: path.object } : {}),

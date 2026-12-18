@@ -139,7 +139,7 @@ export interface StagedArtwork {
   rotationDeg?: number | null;
   /** Pivot of the angle correction in work coordinates (mm); null = X0 Y0. */
   rotationCenterMm?: [number, number] | null;
-  /** Circles as G2/G3 arcs (CAM-08). */
+  /** Circles and rounded corners as G2/G3 arcs (CAM-08); on unless set to false. */
   arcs?: boolean | null;
   /** Straight approach before a closed contour (mm); 0 or null plunges on the line. */
   leadInMm?: number | null;
@@ -1894,7 +1894,7 @@ export class ArtworkService {
       rotationDeg: item.rotationDeg ?? 0,
       /** Pivot of the angle correction, work coordinates (mm). */
       rotationCenterMm: item.rotationCenterMm ?? [0, 0],
-      arcs: item.arcs ?? false,
+      arcs: item.arcs ?? true,
       leadInMm: item.leadInMm ?? 0,
       startPoints: item.startPoints ?? {},
       leadPoints: item.leadPoints ?? {},
@@ -2163,7 +2163,7 @@ export class ArtworkService {
         direction: item.direction ?? 'as-drawn',
         rampMm: item.rampMm ?? 0,
         rampAngleDeg: item.rampAngleDeg ?? 0,
-        arcs: item.arcs ?? false,
+        arcs: item.arcs ?? true,
         leadInMm: item.leadInMm ?? 0,
       },
       operations: [

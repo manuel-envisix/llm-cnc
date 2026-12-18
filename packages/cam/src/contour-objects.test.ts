@@ -125,6 +125,50 @@ describe('start depth (Estlcam Starttiefe)', () => {
   });
 });
 
+describe('arcs on a part, as Estlcam writes it', () => {
+  it('cuts the rounded corners of a rectangle as G3 and keeps the ramp', () => {
+    const spec: MachiningSpecInput = {
+      version: 1,
+      name: 'rect part',
+      stock: {
+        widthMm: 70,
+        depthMm: 50,
+        thicknessMm: 3,
+        material: 'MDF',
+        spoilboard: { thicknessMm: 10, cutThroughAllowanceMm: 1 },
+      },
+      tool: { id: 't', name: 't', ...flat3 },
+      cutting: {
+        feedRateMmPerMin: 600,
+        plungeRateMmPerMin: 300,
+        depthPerPassMm: 1,
+        safeZMm: 5,
+        spindleRpm: 24000,
+        arcs: true,
+        rampAngleDeg: 20,
+        direction: 'climb',
+      },
+      operations: [
+        {
+          type: 'engrave-artwork',
+          svg: svg(rect(0, 0, 60, 40)),
+          widthMm: 60,
+          depthMm: 3,
+          regionModes: ['part'],
+          defaultMode: 'part',
+          tabs: { count: 0, widthMm: 3, heightMm: 1 },
+        },
+      ],
+    };
+    const job = generateJob(spec);
+    expect(job.ok).toBe(true);
+    // Four corners a lap, four laps (three passes and the ramp stretch): 16 arcs instead of chords.
+    expect(job.gcode.filter((l) => l.startsWith('G3 ')).length).toBe(16);
+    expect(job.gcode.length).toBeLessThan(120);
+    expect(job.gcode.some((l) => /^G1 .*Z-3 /.test(l))).toBe(true);
+  });
+});
+
 describe('negative start level in the G-code', () => {
   it('keeps every cut above the stock top and reports no cut into the material', () => {
     const spec: MachiningSpecInput = {
