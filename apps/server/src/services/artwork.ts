@@ -129,7 +129,7 @@ export interface StagedArtwork {
   overcutMm?: number | null;
   /** Finishing allowance of walls (Estlcam "Schlichten"); null or 0 = no finishing pass. */
   finishMm?: number | null;
-  /** Cut direction of contours with a side (CAM-04); null = as drawn. */
+  /** Cut direction of contours with a side (CAM-04); null = climb, as Estlcam always cuts. */
   direction?: 'as-drawn' | 'climb' | 'conventional' | null;
   /** Ramp length for plunging along closed contours (CAM-07); null = plunge straight. */
   rampMm?: number | null;
@@ -1887,7 +1887,7 @@ export class ArtworkService {
       tabs: this.tabs(item),
       overcutMm: item.overcutMm ?? DEFAULT_OVERCUT_MM,
       finishMm: item.finishMm ?? 0,
-      direction: item.direction ?? 'as-drawn',
+      direction: item.direction ?? 'climb',
       rampMm: item.rampMm ?? 0,
       rampAngleDeg: item.rampAngleDeg ?? 0,
       /** Angle correction of the job about `rotationCenterMm` (degrees, counter-clockwise positive). */
@@ -2160,7 +2160,7 @@ export class ArtworkService {
       tool: { id: tool.id, name: tool.name, ...at },
       cutting: {
         ...cutting,
-        direction: item.direction ?? 'as-drawn',
+        direction: item.direction ?? 'climb',
         rampMm: item.rampMm ?? 0,
         rampAngleDeg: item.rampAngleDeg ?? 0,
         arcs: item.arcs ?? true,
