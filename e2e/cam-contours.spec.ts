@@ -592,7 +592,7 @@ test('Text: the start point snaps like the zero point', async ({ page, request }
   await expect(page.getByTestId('cam-zero-target')).toHaveAttribute('cx', '60');
   await page.mouse.click(p.x, p.y);
   // The text panel starts the text there.
-  await expect(page.getByText('X 60.0 Y 40.0')).toBeVisible();
+  await expect(page.getByText('X 60.0 Y 40.0').first()).toBeVisible();
 });
 
 test('Text: a click on a line puts the text along it, from the nearer end', async ({
@@ -667,6 +667,8 @@ test('QR code from a PNG: the dark modules become pockets', async ({ page, reque
   await page.getByTestId('cam-tool-text').click();
   const p = await hover(page, 20, 30);
   await page.mouse.click(p.x, p.y);
+  // The QR section is folded away until it is needed, so the text panel stays small.
+  await page.getByText('QR code from a PNG').click();
   // A 5 x 5 module picture drawn in the page, put into the file field.
   await page.evaluate(async () => {
     const rows = ['#.###', '.#.#.', '###.#', '.#..#', '#####'];

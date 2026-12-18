@@ -48,8 +48,8 @@ export function QrCode({
   };
 
   return (
-    <div className="mt-2 border-t pt-2" role="group" aria-label="QR code">
-      <h4 className="mb-1 text-xs font-semibold">QR code from a PNG</h4>
+    <details className="mt-2 border-t pt-2" role="group" aria-label="QR code">
+      <summary className="mb-1 cursor-pointer text-xs font-semibold">QR code from a PNG</summary>
       <div className="grid grid-cols-[auto_1fr] items-center gap-1 text-xs">
         <span>Picture</span>
         <label className="flex items-center gap-2">
@@ -124,6 +124,6 @@ export function QrCode({
       >
         Add QR code
       </Button>
-    </div>
+    </details>
   );
 }
